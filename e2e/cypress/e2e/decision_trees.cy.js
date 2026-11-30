@@ -158,6 +158,10 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
     cy.get("#tab-plans").click();
     cy.get("#btn-layer-electrical").click();
     cy.get("#btn-layer-plumbing").click();
+    cy.get("#btn-layer-bracing").click();
+    cy.get('[data-layer="acoustics"]').should("be.visible");
+    cy.get("#btn-layer-acoustics").click();
+    cy.get('[data-layer="acoustics"]').should("not.exist");
 
     // 4. Verify Live Control & Telemetry tab receives live SSE state and handles fault/reset.
     cy.get("#tab-control").click();

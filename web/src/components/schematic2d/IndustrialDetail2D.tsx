@@ -11,6 +11,8 @@ export interface Detail2DProps {
   showPlumbing: boolean;
   showControls: boolean;
   showDimensions: boolean;
+  showBracing?: boolean;
+  showAcoustics?: boolean;
   svgRef?: React.RefObject<SVGSVGElement | null>;
 }
 
@@ -30,10 +32,19 @@ export function IndustrialDetail2D({
   showPlumbing,
   showControls,
   showDimensions,
+  showBracing = true,
+  showAcoustics = true,
   svgRef,
 }: Detail2DProps) {
-  const { project, design, cots, urban, architecture_options: arch, recirculation: recirc } =
-    evaluation;
+  const {
+    project,
+    design,
+    cots,
+    urban,
+    architecture_options: arch,
+    recirculation: recirc,
+    shop_plan: shopPlan,
+  } = evaluation;
 
   const isDeluxe = project.build_path === "custom_fab_deluxe";
   const isEductor = project.stage_alignment === "eductor_dry_fan";
@@ -232,16 +243,20 @@ export function IndustrialDetail2D({
       </text>
 
       {/* Structural Steel Skid Deck Line (y = 398) */}
-      <rect x="148" y="394" width="958" height="10" rx="2" fill="#1e293b" stroke="#64748b" strokeWidth="1.3" />
-      {[175, 420, 660, 880, 1080].map((ax) => (
-        <g key={ax}>
-          <rect x={ax - 10} y="404" width="20" height="5" fill="#475569" />
-          <line x1={ax} y1="392" x2={ax} y2="411" stroke="#94a3b8" strokeWidth="1.4" />
+      {showBracing && (
+        <g data-layer="bracing">
+          <rect x="148" y="394" width="958" height="10" rx="2" fill="#1e293b" stroke="#64748b" strokeWidth="1.3" />
+          {[175, 420, 660, 880, 1080].map((ax) => (
+            <g key={ax}>
+              <rect x={ax - 10} y="404" width="20" height="5" fill="#475569" />
+              <line x1={ax} y1="392" x2={ax} y2="411" stroke="#94a3b8" strokeWidth="1.4" />
+            </g>
+          ))}
+          <text x="160" y="402" fill="#cbd5e1" fontSize="7.5" fontFamily="monospace" fontWeight="700">
+            {isDeluxe ? "WELDED 2\"×2\" FORKLIFT STEEL SKID (6× 316 SS ANCHORS)" : "BASE SKID / CONCRETE PAD (LEVEL ±1/8\"/FT)"}
+          </text>
         </g>
-      ))}
-      <text x="160" y="402" fill="#cbd5e1" fontSize="7.5" fontFamily="monospace" fontWeight="700">
-        {isDeluxe ? "WELDED 2\"×2\" FORKLIFT STEEL SKID (6× 316 SS ANCHORS)" : "BASE SKID / CONCRETE PAD (LEVEL ±1/8\"/FT)"}
-      </text>
+      )}
 
       {/* ================================================================= */}
       {/* INLET: KILN HOT FLUE + NFPA 86 200°F FAIL-OPEN BYPASS DAMPER TEE  */}
@@ -623,7 +638,7 @@ export function IndustrialDetail2D({
           <Flange x={818} y={302} />
 
           {/* Optional Acoustic Blower Baffle Box (2" Rockwool) */}
-          {hasSilencer && (
+          {hasSilencer && showAcoustics && (
             <g>
               <rect
                 x="814"
@@ -692,7 +707,7 @@ export function IndustrialDetail2D({
           <line x1="900" y1="242" x2="900" y2="62" stroke="#34d399" strokeWidth="2.2" markerEnd="url(#arrClean)" />
 
           {/* Inline Stack Silencer */}
-          {hasSilencer && (
+          {hasSilencer && showAcoustics && (
             <g>
               <rect x="876" y="182" width="48" height="54" rx="3" fill="rgba(168,85,247,0.20)" stroke="#c084fc" strokeWidth="1.6" />
               <text x="900" y="212" textAnchor="middle" fill="#e9d5ff" fontSize="7.5" fontWeight="700" fontFamily="monospace">
@@ -754,6 +769,17 @@ export function IndustrialDetail2D({
           <text x="962" y="293" fill="#6ee7b7" fontSize="8" fontFamily="monospace">
             Exit {fmt(urban.plume.exhaust_temp_f, 0)}°F · Min Stack {fmt(urban.plume.min_stack_height_ft, 0)}ft
           </text>
+          {showAcoustics && (
+            <g data-layer="acoustics">
+              <rect x="962" y="308" width="174" height="38" rx="4" fill="rgba(168,85,247,0.14)" stroke="#c084fc" strokeWidth="1.3" />
+              <text x="970" y="324" fill="#e9d5ff" fontSize="7.8" fontWeight="700" fontFamily="monospace">
+                ACOUSTICS (-{fmt(shopPlan.acoustic_summary.total_reduction_dba, 1)} dBA)
+              </text>
+              <text x="970" y="338" fill="#cbd5e1" fontSize="7.3" fontFamily="monospace">
+                {fmt(shopPlan.acoustic_summary.treated_dba_3ft, 1)}@3ft · {fmt(shopPlan.acoustic_summary.property_line_dba, 1)}@{shopPlan.acoustic_summary.property_line_ft}ft
+              </text>
+            </g>
+          )}
         </g>
       )}
 

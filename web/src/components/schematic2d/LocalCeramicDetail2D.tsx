@@ -21,9 +21,11 @@ export function LocalCeramicDetail2D({
   showPlumbing,
   showControls,
   showDimensions,
+  showBracing = true,
+  showAcoustics = true,
   svgRef,
 }: Detail2DProps) {
-  const { project, design, frugal } = evaluation;
+  const { project, design, frugal, shop_plan: shopPlan } = evaluation;
   const fr = frugal;
   const isSteam = !!fr?.steam_enabled;
   const isSubsonic = isSteam && fr?.draft_mode === "steam_ejector_subsonic";
@@ -503,8 +505,12 @@ export function LocalCeramicDetail2D({
         />
         <line x1="839" y1="364" x2="839" y2="70" stroke="#34d399" strokeWidth="2.4" markerEnd="url(#lArrClean)" />
         {/* Guy-wires */}
-        <line x1="822" y1="146" x2="782" y2="396" stroke="#64748b" strokeWidth="1" strokeDasharray="4 3" />
-        <line x1="856" y1="146" x2="898" y2="396" stroke="#64748b" strokeWidth="1" strokeDasharray="4 3" />
+        {showBracing && (
+          <g data-layer="bracing">
+            <line x1="822" y1="146" x2="782" y2="396" stroke="#64748b" strokeWidth="1" strokeDasharray="4 3" />
+            <line x1="856" y1="146" x2="898" y2="396" stroke="#64748b" strokeWidth="1" strokeDasharray="4 3" />
+          </g>
+        )}
 
         <text x="839" y="54" textAnchor="middle" fill="#7dd3fc" fontSize="9.5" fontWeight="700" fontFamily="monospace">
           CHIMNEY {fmt(fr?.chimney_height_m, 1)}m ({fmt(fr?.chimney_height_ft, 0)}ft)
@@ -572,15 +578,19 @@ export function LocalCeramicDetail2D({
             </text>
 
             {/* Diagonally X-Braced 3.5 m Timber/Steel Stand */}
-            <line x1="948" y1="174" x2="948" y2="396" stroke="#b45309" strokeWidth="5" />
-            <line x1="1072" y1="174" x2="1072" y2="396" stroke="#b45309" strokeWidth="5" />
-            <line x1="948" y1="174" x2="1072" y2="285" stroke="#d97706" strokeWidth="2.5" />
-            <line x1="1072" y1="174" x2="948" y2="285" stroke="#d97706" strokeWidth="2.5" />
-            <line x1="948" y1="285" x2="1072" y2="396" stroke="#d97706" strokeWidth="2.5" />
-            <line x1="1072" y1="285" x2="948" y2="396" stroke="#d97706" strokeWidth="2.5" />
-            <text x="1010" y="388" textAnchor="middle" fill="#fcd34d" fontSize="7.4" fontWeight="700" fontFamily="monospace">
-              X-BRACED STAND ({Math.round((fr?.gravity_tank_liters || 250) * 1.05 + 22)} kg)
-            </text>
+            {showBracing && (
+              <g data-layer="bracing">
+                <line x1="948" y1="174" x2="948" y2="396" stroke="#b45309" strokeWidth="5" />
+                <line x1="1072" y1="174" x2="1072" y2="396" stroke="#b45309" strokeWidth="5" />
+                <line x1="948" y1="174" x2="1072" y2="285" stroke="#d97706" strokeWidth="2.5" />
+                <line x1="1072" y1="174" x2="948" y2="285" stroke="#d97706" strokeWidth="2.5" />
+                <line x1="948" y1="285" x2="1072" y2="396" stroke="#d97706" strokeWidth="2.5" />
+                <line x1="1072" y1="285" x2="948" y2="396" stroke="#d97706" strokeWidth="2.5" />
+                <text x="1010" y="388" textAnchor="middle" fill="#fcd34d" fontSize="7.4" fontWeight="700" fontFamily="monospace">
+                  X-BRACED STAND ({Math.round((fr?.gravity_tank_liters || 250) * 1.05 + 22)} kg)
+                </text>
+              </g>
+            )}
 
             {/* P4: Gravity Downcomer -> Stage 3 Brass Spray Rose + Stage 1 Quench Rose */}
             <path d="M 938 164 L 642 164" fill="none" stroke="#22d3ee" strokeWidth="2.6" markerEnd="url(#lArrLiq)" />
@@ -652,6 +662,19 @@ export function LocalCeramicDetail2D({
             </text>
           </g>
         )
+      )}
+
+      {/* Acoustics Readout Badge */}
+      {showAcoustics && (
+        <g data-layer="acoustics">
+          <rect x="946" y="414" width="186" height="38" rx="4" fill="rgba(168,85,247,0.14)" stroke="#c084fc" strokeWidth="1.3" />
+          <text x="1039" y="429" textAnchor="middle" fill="#e9d5ff" fontSize="7.8" fontWeight="700" fontFamily="monospace">
+            ACOUSTICS ({fmt(shopPlan.acoustic_summary.treated_dba_3ft, 1)} dBA @ 3ft)
+          </text>
+          <text x="1039" y="443" textAnchor="middle" fill="#cbd5e1" fontSize="7.3" fontFamily="monospace">
+            {fmt(shopPlan.acoustic_summary.property_line_dba, 1)} dBA @ {shopPlan.acoustic_summary.property_line_ft} ft
+          </text>
+        </g>
       )}
 
       {/* Field Monitoring / Zero-Electronics Callout */}

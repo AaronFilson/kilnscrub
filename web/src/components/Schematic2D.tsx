@@ -14,6 +14,8 @@ interface Schematic2DProps {
   showPlumbing?: boolean;
   showControls?: boolean;
   showDimensions?: boolean;
+  showBracing?: boolean;
+  showAcoustics?: boolean;
   svgRef?: React.RefObject<SVGSVGElement | null>;
 }
 
@@ -25,6 +27,8 @@ export function Schematic2D({
   showPlumbing = true,
   showControls = true,
   showDimensions = true,
+  showBracing = true,
+  showAcoustics = true,
   svgRef,
 }: Schematic2DProps) {
   const { project, design, frugal } = evaluation;
@@ -41,6 +45,8 @@ export function Schematic2D({
         showPlumbing={showPlumbing}
         showControls={showControls}
         showDimensions={showDimensions}
+        showBracing={showBracing}
+        showAcoustics={showAcoustics}
         svgRef={svgRef}
       />
     ) : (
@@ -51,6 +57,8 @@ export function Schematic2D({
         showPlumbing={showPlumbing}
         showControls={showControls}
         showDimensions={showDimensions}
+        showBracing={showBracing}
+        showAcoustics={showAcoustics}
         svgRef={svgRef}
       />
     );
