@@ -9,13 +9,13 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
 
   it("Tree 0: First-time onboarding tour, Guided vs All Controls, and Units toggle", () => {
     // Quick Tour appears on first visit and can be dismissed cleanly.
-    cy.contains("New to kilnscrub?").should("be.visible");
+    cy.contains("New to kiln scrubbers?").should("be.visible");
     cy.contains("button", "Got it").click();
-    cy.contains("New to kilnscrub?").should("not.exist");
+    cy.contains("New to kiln scrubbers?").should("not.exist");
 
     // Reopen tour via "? How It Works".
     cy.contains("button", "? How It Works").click();
-    cy.contains("New to kilnscrub?").should("be.visible");
+    cy.contains("New to kiln scrubbers?").should("be.visible");
     cy.contains("button", "Hide Guide").click();
 
     // Switch Imperial <-> Metric units cleanly.
@@ -25,8 +25,8 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
     // Switch Guided Setup <-> All Controls mode.
     cy.contains("button", "All Controls").click();
     cy.get("#in-studio-name").should("be.visible");
-    cy.get("#in-blower-drive").should("be.visible");
-    cy.contains("button", "Guided Setup").click();
+    cy.get("#in-blower-drive").scrollIntoView().should("be.visible");
+    cy.contains("button", "Guided Setup").scrollIntoView().click();
   });
 
   it("Tree A & C: Build paths, Deluxe eco upgrades, Eductor dry-fan & Budget DIY combo", () => {
@@ -63,7 +63,7 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
     cy.get("#in-fuel-type").select("coal_salt");
     cy.waitForEvalOK();
     cy.get('[data-vapor-mode="salt"]').should("have.class", "active");
-    cy.contains("SO₂").should("be.visible");
+    cy.get(".kpi-grid").contains("SO₂").should("be.visible");
 
     // Switching Vapor Glaze to Soda flips coal_salt -> coal cleanly with 0 salt.
     cy.get('[data-vapor-mode="soda"]').click();
@@ -73,7 +73,7 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
     // Switching to Peat + Salt works cleanly.
     cy.get("#in-fuel-type").select("peat_salt");
     cy.waitForEvalOK();
-    cy.contains("SO₂").should("be.visible");
+    cy.get(".kpi-grid").contains("SO₂").should("be.visible");
 
     // Switching to Ag-Biomass (PKS/Pomace/Husk).
     cy.get("#in-fuel-type").select("biomass_ag");
@@ -94,20 +94,20 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
     cy.contains("button", "Global Coal & Peat Examples").click();
     cy.contains("button", "Khurja Coal+Salt").click();
     cy.waitForEvalOK();
-    cy.contains("Khurja").should("be.visible");
-    cy.contains("SO₂").should("be.visible");
+    cy.get(".studio-heading").should("contain", "Khurja").and("be.visible");
+    cy.get(".kpi-grid").contains("SO₂").should("be.visible");
 
     cy.contains("button", "Cusco 3,400m Peat").click();
     cy.waitForEvalOK();
-    cy.contains("Cusco").should("be.visible");
+    cy.get(".studio-heading").should("contain", "Cusco").and("be.visible");
 
     cy.contains("button", "Lagos PKS+Kanwa").click();
     cy.waitForEvalOK();
-    cy.contains("Lagos").should("be.visible");
+    cy.get(".studio-heading").should("contain", "Lagos").and("be.visible");
 
     cy.contains("button", "Highland Peat+Salt").click();
     cy.waitForEvalOK();
-    cy.contains("Highland").should("be.visible");
+    cy.get(".studio-heading").should("contain", "Highland").and("be.visible");
 
     // Verify Boiler Heat & Water Pump mutual-exclusivity rules across 6 -> 20 -> 60 psig.
     cy.get("#in-local-draft-mode").select("steam_ejector_lp");

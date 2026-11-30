@@ -1649,3 +1649,35 @@ func assertValid11FilePacketZip(t *testing.T, zipBytes []byte) map[string][]byte
 	}
 	return contents
 }
+
+func TestSizingFlagsApplyExplicitSaltFuelToggle(t *testing.T) {
+	cases := []struct {
+		name     string
+		baseFuel string
+		saltRate float64
+		wantFuel string
+	}{
+		{name: "coal_to_coal_salt", baseFuel: model.FuelCoal, saltRate: 2.0, wantFuel: model.FuelCoalSalt},
+		{name: "coal_salt_to_coal", baseFuel: model.FuelCoalSalt, saltRate: 0.0, wantFuel: model.FuelCoal},
+		{name: "peat_to_peat_salt", baseFuel: model.FuelPeat, saltRate: 2.0, wantFuel: model.FuelPeatSalt},
+		{name: "peat_salt_to_peat", baseFuel: model.FuelPeatSalt, saltRate: 0.0, wantFuel: model.FuelPeat},
+		{name: "biomass_ag_to_salt", baseFuel: model.FuelBiomassAg, saltRate: 2.0, wantFuel: model.FuelBiomassAgSalt},
+		{name: "biomass_ag_salt_to_base", baseFuel: model.FuelBiomassAgSalt, saltRate: 0.0, wantFuel: model.FuelBiomassAg},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			base := model.DefaultSaltKilnInput()
+			base.FuelType = tc.baseFuel
+			rate := tc.saltRate
+			sf := sizingFlags{saltRate: &rate}
+			got := sf.applyExplicit(base, map[string]bool{"salt-rate": true})
+			if got.FuelType != tc.wantFuel {
+				t.Fatalf("applyExplicit(%q, salt=%.1f) FuelType = %q, want %q", tc.baseFuel, tc.saltRate, got.FuelType, tc.wantFuel)
+			}
+			if got.SaltRateLbsPerHr != tc.saltRate {
+				t.Fatalf("SaltRateLbsPerHr = %.2f, want %.2f", got.SaltRateLbsPerHr, tc.saltRate)
+			}
+		})
+	}
+}

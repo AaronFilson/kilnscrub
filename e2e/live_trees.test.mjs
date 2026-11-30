@@ -9,7 +9,10 @@ import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
 
-const BINARY = path.resolve(process.cwd(), "bin/kilnscrub");
+const BINARY =
+  process.platform === "win32" && fs.existsSync(path.resolve(process.cwd(), "bin/kilnscrub.exe"))
+    ? path.resolve(process.cwd(), "bin/kilnscrub.exe")
+    : path.resolve(process.cwd(), "bin/kilnscrub");
 
 function getFreePort() {
   return new Promise((resolve, reject) => {

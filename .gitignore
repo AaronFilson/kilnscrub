@@ -18,6 +18,10 @@ web/tsconfig.tsbuildinfo
 # Test binary, built with `go test -c`
 *.test
 
+# Cypress local run artifacts
+e2e/cypress/screenshots/
+e2e/cypress/videos/
+
 # Code coverage profiles and other test artifacts
 *.out
 coverage.html

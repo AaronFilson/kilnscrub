@@ -271,7 +271,7 @@ export function ControlTab({
 
   if (!enabled) {
     return (
-      <div className="page-container">
+      <div className="page-container" style={{ display: active ? "flex" : "none" }}>
         <div className="card">
           <h2 style={{ marginTop: 0 }}>Live Control Backend Disabled</h2>
           <p style={{ color: "var(--text-muted)" }}>

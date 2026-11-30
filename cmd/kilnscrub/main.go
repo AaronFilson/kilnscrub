@@ -106,6 +106,23 @@ func bindSizingFlags(fs *flag.FlagSet, defaults model.DesignInput) sizingFlags {
 	}
 }
 
+var (
+	fuelToSalted = map[string]string{
+		model.FuelGas:       model.FuelGasSalt,
+		model.FuelWood:      model.FuelWoodSalt,
+		model.FuelCoal:      model.FuelCoalSalt,
+		model.FuelPeat:      model.FuelPeatSalt,
+		model.FuelBiomassAg: model.FuelBiomassAgSalt,
+	}
+	fuelToUnsalted = map[string]string{
+		model.FuelGasSalt:       model.FuelGas,
+		model.FuelWoodSalt:      model.FuelWood,
+		model.FuelCoalSalt:      model.FuelCoal,
+		model.FuelPeatSalt:      model.FuelPeat,
+		model.FuelBiomassAgSalt: model.FuelBiomassAg,
+	}
+)
+
 func (f sizingFlags) applyExplicit(base model.DesignInput, setFlags map[string]bool) model.DesignInput {
 	input := base
 	if setFlags["kiln-volume"] {
@@ -118,16 +135,12 @@ func (f sizingFlags) applyExplicit(base model.DesignInput, setFlags map[string]b
 		input.SaltRateLbsPerHr = *f.saltRate
 		if !setFlags["fuel"] {
 			if input.SaltRateLbsPerHr > 0 {
-				if input.FuelType == model.FuelGas {
-					input.FuelType = model.FuelGasSalt
-				} else if input.FuelType == model.FuelWood {
-					input.FuelType = model.FuelWoodSalt
+				if salted, ok := fuelToSalted[input.FuelType]; ok {
+					input.FuelType = salted
 				}
 			} else if input.SaltRateLbsPerHr == 0 {
-				if input.FuelType == model.FuelGasSalt {
-					input.FuelType = model.FuelGas
-				} else if input.FuelType == model.FuelWoodSalt {
-					input.FuelType = model.FuelWood
+				if unsalted, ok := fuelToUnsalted[input.FuelType]; ok {
+					input.FuelType = unsalted
 				}
 			}
 		}
