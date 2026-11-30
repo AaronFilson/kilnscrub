@@ -122,6 +122,8 @@ export function ShopPlansTab({ evaluation, units }: ShopPlansTabProps) {
             showPlumbing={layers.plumbing}
             showControls={layers.electrical}
             showDimensions={layers.clearances}
+            showBracing={layers.bracing}
+            showAcoustics={layers.acoustics}
             svgRef={svgRef}
           />
         ) : (
