@@ -397,7 +397,11 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 	if muG <= 0 {
 		muG = 1.85e-5
 	}
-	specArea := 207.0 * (0.0254 / packDiamM)
+	refArea := 207.0
+	if voidage <= 0.78 {
+		refArea = 185.0
+	}
+	specArea := refArea * (0.0254 / packDiamM)
 	sauterDp := 6.0 * (1.0 - voidage) / specArea
 	bedDPPa := 200.0
 	if dryDP, err := scrubber.ErgunPressureDrop(sauterDp, voidage, vSupMix, rhoMix, muG, packHeightM); err == nil {
@@ -630,7 +634,11 @@ func analyzeParallelBed(project StudioProject, design model.ScrubberDesign, educ
 		packHeightM = 0.65
 	}
 	packDiamM := float64(model.InchesToMeters(geom.packingDiamIn))
-	specArea := 207.0 * (0.0254 / packDiamM)
+	refArea := 207.0
+	if geom.epsSmall <= 0.78 {
+		refArea = 185.0
+	}
+	specArea := refArea * (0.0254 / packDiamM)
 	sauterDp := 6.0 * (1.0 - geom.epsSmall) / specArea
 	bedDPInWC := design.PackedBed.BedPressureDrop.InWC()
 	if dryDP, err := scrubber.ErgunPressureDrop(sauterDp, geom.epsSmall, vSup, rhoG, muG, packHeightM); err == nil {
@@ -1187,7 +1195,7 @@ type packingMediaSpec struct {
 	source       string
 }
 
-func resolvePackingMediaSpec(option string, parallelBed ParallelBedAnalysis) (sel packingMediaSpec, base packingMediaSpec) {
+func resolvePackingMediaSpec(option string, parallelBed ParallelBedAnalysis, design model.ScrubberDesign) (sel packingMediaSpec, base packingMediaSpec) {
 	if parallelBed.Enabled {
 		baseUnitCost := 98.0
 		baseVoidage := 0.87
@@ -1234,7 +1242,7 @@ func resolvePackingMediaSpec(option string, parallelBed ParallelBedAnalysis) (se
 				sku:          "PACK-DIY-CERAMIC-RING",
 				diameterIn:   parallelBed.PackingDiameterIn,
 				voidage:      0.70,
-				specAreaRef:  240.0,
+				specAreaRef:  185.0,
 				unitCostUSD:  18.0,
 				weightKgCuFt: 21.0, // heavy unglazed stoneware rings (~46 lb/cu.ft.)
 				material:     fmt.Sprintf("Unglazed Stoneware Ceramic Raschig Rings (70%% Voidage, 2000 F & Acid Proof, D/d_p=%.2f)", parallelBed.WallRatioDToDp),
@@ -1246,16 +1254,30 @@ func resolvePackingMediaSpec(option string, parallelBed ParallelBedAnalysis) (se
 		return sel, base
 	}
 
+	ppDiamIn := 1.0
+	ppVoidage := 0.90
+	if option == "" || option == PackingMediaPPPallRings {
+		if d := design.Input.PackingDiameter.Inches(); d > 0 {
+			ppDiamIn = d
+		}
+		if v := design.Input.PackingVoidage; v > 0 && v < 1 {
+			ppVoidage = v
+		}
+	}
+	ppSpecArea := 207.0
+	if ppVoidage <= 0.78 {
+		ppSpecArea = 185.0
+	}
 	base = packingMediaSpec{
 		option:       PackingMediaPPPallRings,
 		label:        `Commercial 1" PP Pall Rings`,
 		sku:          "PACK-PP-PALL-1IN",
-		diameterIn:   1.0,
-		voidage:      0.90,
-		specAreaRef:  207.0,
+		diameterIn:   ppDiamIn,
+		voidage:      ppVoidage,
+		specAreaRef:  ppSpecArea,
 		unitCostUSD:  88.0, // small-lot US distributor 1-10 cu.ft. pricing
 		weightKgCuFt: 2.5,
-		material:     "Polypropylene (PP), 90% Voidage, Fp=52/ft",
+		material:     fmt.Sprintf("Polypropylene (PP), %.0f%% Voidage, Fp=52/ft", ppVoidage*100.0),
 		source:       "McMaster-Carr / Jaeger / US Plastic",
 	}
 	switch option {
@@ -1279,7 +1301,7 @@ func resolvePackingMediaSpec(option string, parallelBed ParallelBedAnalysis) (se
 			sku:          "PACK-DIY-CERAMIC-075",
 			diameterIn:   0.75,
 			voidage:      0.70,
-			specAreaRef:  240.0,
+			specAreaRef:  185.0,
 			unitCostUSD:  18.0,
 			weightKgCuFt: 21.0, // heavy unglazed stoneware (~46 lb/cu.ft.)
 			material:     "Potter-Extruded Unglazed Stoneware Ceramic Rings (70% Voidage, Acid-Proof & 2000 F-Proof)",
@@ -1298,7 +1320,7 @@ func analyzePackingMedia(
 	parallelBed ParallelBedAnalysis,
 ) (PackingMediaAnalysis, packingMediaSpec, float64) {
 	p := project.Normalize()
-	sel, base := resolvePackingMediaSpec(p.PackingMediaOption, parallelBed)
+	sel, base := resolvePackingMediaSpec(p.PackingMediaOption, parallelBed, design)
 
 	// Determine active gas flow, cross-sectional area, and packing volume.
 	qGas := float64(design.QuenchedGas.VolumetricFlow)

@@ -667,6 +667,42 @@ func (a *fileBranchAnalyzer) entryCountFor(stmt ast.Stmt, bodyLbrace token.Pos) 
 	return 0
 }
 
+// blockCountInSpan resolves a body/clause hit count when cmd/cover (Go 1.25–1.27) starts
+// blocks on the first inner statement or emits a zero-span block inside [startPos, endPos].
+func (a *fileBranchAnalyzer) blockCountInSpan(startPos, endPos token.Pos, stmts []ast.Stmt) int64 {
+	startOff := a.tokFile.Offset(startPos)
+	endOff := a.tokFile.Offset(endPos)
+	if len(stmts) > 0 {
+		if b, ok := a.blockContaining(stmts[0].Pos()); ok && b.StartOff >= startOff && b.EndOff <= endOff {
+			return b.Count
+		}
+	}
+	var best coverBlock
+	found := false
+	for _, b := range a.blocks {
+		if b.StartOff >= startOff && b.EndOff <= endOff {
+			if !found || b.StartOff < best.StartOff || (b.StartOff == best.StartOff && b.EndOff > best.EndOff) {
+				best = b
+				found = true
+			}
+		}
+	}
+	if found {
+		return best.Count
+	}
+	return 0
+}
+
+func (a *fileBranchAnalyzer) bodyBlockCount(body *ast.BlockStmt) int64 {
+	if body == nil {
+		return 0
+	}
+	if b, ok := a.blockStartingAt(body.Lbrace); ok {
+		return b.Count
+	}
+	return a.blockCountInSpan(body.Lbrace, body.Rbrace, body.List)
+}
+
 func (a *fileBranchAnalyzer) emit(line int, kind, detail string, hits int64) {
 	if hits < 0 {
 		hits = 0
@@ -782,8 +818,7 @@ func (a *fileBranchAnalyzer) analyzeIfStmt(s *ast.IfStmt, nextStmt ast.Stmt) {
 	a.walkExprsForFuncLits(s.Cond)
 
 	entryCount := a.entryCountFor(s, s.Body.Lbrace)
-	thenBlock, _ := a.blockStartingAt(s.Body.Lbrace)
-	thenCount := thenBlock.Count
+	thenCount := a.bodyBlockCount(s.Body)
 	condStr := compactExpr(s.Cond)
 	ifLine := a.fset.Position(s.Pos()).Line
 
@@ -797,17 +832,25 @@ func (a *fileBranchAnalyzer) analyzeIfStmt(s *ast.IfStmt, nextStmt ast.Stmt) {
 	if s.Else != nil {
 		elseStartPos, ok := a.findElseBlockStart(s.Body.End())
 		var elseCount int64
+		found := false
 		if ok {
-			if eb, found := a.blockStartingAt(elseStartPos); found {
+			if eb, hit := a.blockStartingAt(elseStartPos); hit {
 				elseCount = eb.Count
+				found = true
 			}
 		}
 		elseLine := a.fset.Position(s.Else.Pos()).Line
 		switch e := s.Else.(type) {
 		case *ast.IfStmt:
+			if !found {
+				elseCount = a.entryCountFor(e, e.Body.Lbrace)
+			}
 			a.emit(elseLine, "if-else-if", "else of ("+condStr+")", elseCount)
 			a.analyzeIfStmt(e, nextStmt)
 		case *ast.BlockStmt:
+			if !found {
+				elseCount = a.bodyBlockCount(e)
+			}
 			a.emit(elseLine, "if-else", "else of ("+condStr+")", elseCount)
 			a.walkStmtList(e.List)
 		}
@@ -891,15 +934,20 @@ func (a *fileBranchAnalyzer) analyzeSwitchStmt(s *ast.SwitchStmt) {
 		for _, ex := range cc.List {
 			a.walkExprsForFuncLits(ex)
 		}
-		cb, _ := a.blockStartingAt(cc.Colon + 1)
+		var hits int64
+		if cb, ok := a.blockStartingAt(cc.Colon + 1); ok {
+			hits = cb.Count
+		} else {
+			hits = a.blockCountInSpan(cc.Colon, cc.End(), cc.Body)
+		}
 		ccLine := a.fset.Position(cc.Pos()).Line
 		if cc.List == nil {
 			hasDefault = true
-			a.emit(ccLine, "switch-default", "default", cb.Count)
+			a.emit(ccLine, "switch-default", "default", hits)
 		} else {
-			a.emit(ccLine, "switch-case", "case "+compactExprList(cc.List), cb.Count)
+			a.emit(ccLine, "switch-case", "case "+compactExprList(cc.List), hits)
 		}
-		sumCases += cb.Count
+		sumCases += hits
 		if ftStmt := trailingFallthrough(cc.Body); ftStmt != nil {
 			if fb, ok := a.blockContaining(ftStmt.Pos()); ok {
 				fallthroughHits += fb.Count
@@ -946,15 +994,20 @@ func (a *fileBranchAnalyzer) analyzeTypeSwitchStmt(s *ast.TypeSwitchStmt) {
 		if !ok {
 			continue
 		}
-		cb, _ := a.blockStartingAt(cc.Colon + 1)
+		var hits int64
+		if cb, ok := a.blockStartingAt(cc.Colon + 1); ok {
+			hits = cb.Count
+		} else {
+			hits = a.blockCountInSpan(cc.Colon, cc.End(), cc.Body)
+		}
 		ccLine := a.fset.Position(cc.Pos()).Line
 		if cc.List == nil {
 			hasDefault = true
-			a.emit(ccLine, "type-switch-default", "default", cb.Count)
+			a.emit(ccLine, "type-switch-default", "default", hits)
 		} else {
-			a.emit(ccLine, "type-switch-case", "case "+compactExprList(cc.List), cb.Count)
+			a.emit(ccLine, "type-switch-case", "case "+compactExprList(cc.List), hits)
 		}
-		sumCases += cb.Count
+		sumCases += hits
 		a.walkStmtList(cc.Body)
 	}
 
@@ -984,12 +1037,17 @@ func (a *fileBranchAnalyzer) analyzeSelectStmt(s *ast.SelectStmt) {
 		if cc.Comm != nil {
 			a.walkExprsForFuncLits(cc.Comm)
 		}
-		cb, _ := a.blockStartingAt(cc.Colon + 1)
+		var hits int64
+		if cb, ok := a.blockStartingAt(cc.Colon + 1); ok {
+			hits = cb.Count
+		} else {
+			hits = a.blockCountInSpan(cc.Colon, cc.End(), cc.Body)
+		}
 		ccLine := a.fset.Position(cc.Pos()).Line
 		if cc.Comm == nil {
-			a.emit(ccLine, "select-default", "default", cb.Count)
+			a.emit(ccLine, "select-default", "default", hits)
 		} else {
-			a.emit(ccLine, "select-case", "case "+compactStmt(cc.Comm), cb.Count)
+			a.emit(ccLine, "select-case", "case "+compactStmt(cc.Comm), hits)
 		}
 		a.walkStmtList(cc.Body)
 	}
@@ -1007,7 +1065,7 @@ func (a *fileBranchAnalyzer) analyzeForStmt(s *ast.ForStmt, nextStmt ast.Stmt, l
 	}
 
 	entryCount := a.entryCountFor(s, s.Body.Lbrace)
-	bodyBlock, _ := a.blockStartingAt(s.Body.Lbrace)
+	bodyCount := a.bodyBlockCount(s.Body)
 	forLine := a.fset.Position(s.Pos()).Line
 
 	condLabel := "for { ... }"
@@ -1016,12 +1074,12 @@ func (a *fileBranchAnalyzer) analyzeForStmt(s *ast.ForStmt, nextStmt ast.Stmt, l
 	}
 
 	// Branch 1: entering loop body
-	a.emit(forLine, "for-body", condLabel, bodyBlock.Count)
+	a.emit(forLine, "for-body", condLabel, bodyCount)
 
 	// Branch 2: normal loop condition exit/skip (only for conditional loops;
 	// unconditional `for { ... }` has no header condition to evaluate false).
 	if s.Cond != nil {
-		exitCount := a.loopNormalExitCount(entryCount, bodyBlock.Count, s.Body, nextStmt, label)
+		exitCount := a.loopNormalExitCount(entryCount, bodyCount, s.Body, nextStmt, label)
 		a.emit(forLine, "for-exit", "exit/skip ("+condLabel+")", exitCount)
 	}
 
@@ -1032,15 +1090,15 @@ func (a *fileBranchAnalyzer) analyzeRangeStmt(s *ast.RangeStmt, nextStmt ast.Stm
 	a.walkExprsForFuncLits(s.X)
 
 	entryCount := a.entryCountFor(s, s.Body.Lbrace)
-	bodyBlock, _ := a.blockStartingAt(s.Body.Lbrace)
+	bodyCount := a.bodyBlockCount(s.Body)
 	rangeLine := a.fset.Position(s.Pos()).Line
 	xStr := "range " + compactExpr(s.X)
 
 	// Branch 1: entering range body
-	a.emit(rangeLine, "range-body", xStr, bodyBlock.Count)
+	a.emit(rangeLine, "range-body", xStr, bodyCount)
 
 	// Branch 2: range exhaustion / zero-iteration skip
-	exitCount := a.loopNormalExitCount(entryCount, bodyBlock.Count, s.Body, nextStmt, label)
+	exitCount := a.loopNormalExitCount(entryCount, bodyCount, s.Body, nextStmt, label)
 	a.emit(rangeLine, "range-exit", "exit/skip ("+xStr+")", exitCount)
 
 	a.walkStmtList(s.Body.List)

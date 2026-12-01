@@ -83,26 +83,30 @@ Commands:
 }
 
 type sizingFlags struct {
-	kilnVol    *float64
-	peakTemp   *float64
-	saltRate   *float64
-	fuel       *string
-	throatVel  *float64
-	lgRatio    *float64
-	hclRemoval *float64
-	draft      *float64
+	kilnVol         *float64
+	peakTemp        *float64
+	saltRate        *float64
+	fuel            *string
+	fuelSulfurPct   *float64
+	ambientPressure *float64
+	throatVel       *float64
+	lgRatio         *float64
+	hclRemoval      *float64
+	draft           *float64
 }
 
 func bindSizingFlags(fs *flag.FlagSet, defaults model.DesignInput) sizingFlags {
 	return sizingFlags{
-		kilnVol:    fs.Float64("kiln-volume", defaults.KilnVolumeCuFt, "Kiln interior volume (cu.ft.)"),
-		peakTemp:   fs.Float64("peak-temp", defaults.PeakExitTempF, "Peak kiln exit gas temperature (F)"),
-		saltRate:   fs.Float64("salt-rate", defaults.SaltRateLbsPerHr, "NaCl salt introduction rate (lbs/hr)"),
-		fuel:       fs.String("fuel", defaults.FuelType, "Fuel stoichiometry: wood_salt, wood, gas_salt, gas, coal_salt, coal, peat_salt, peat, biomass_ag_salt, biomass_ag"),
-		throatVel:  fs.Float64("throat-vel", float64(defaults.VenturiThroatVelocity), "Venturi throat gas velocity (m/s)"),
-		lgRatio:    fs.Float64("lg", defaults.VenturiLGRatio, "Venturi liquid-to-gas volumetric ratio (m3/m3)"),
-		hclRemoval: fs.Float64("hcl-removal", defaults.TargetHClRemoval, "Target fractional HCl removal efficiency in (0, 1)"),
-		draft:      fs.Float64("draft", defaults.TargetKilnDraftInWC, "Target kiln draft setpoint (inWC, negative = suction)"),
+		kilnVol:         fs.Float64("kiln-volume", defaults.KilnVolumeCuFt, "Kiln interior volume (cu.ft.)"),
+		peakTemp:        fs.Float64("peak-temp", defaults.PeakExitTempF, "Peak kiln exit gas temperature (F)"),
+		saltRate:        fs.Float64("salt-rate", defaults.SaltRateLbsPerHr, "NaCl salt introduction rate (lbs/hr)"),
+		fuel:            fs.String("fuel", defaults.FuelType, "Fuel stoichiometry: wood_salt, wood, gas_salt, gas, coal_salt, coal, peat_salt, peat, biomass_ag_salt, biomass_ag"),
+		fuelSulfurPct:   fs.Float64("fuel-sulfur-pct", defaults.FuelSulfurPct, "Override fuel mass sulfur content % (e.g. 2.0 for coal, 0 = fuel default)"),
+		ambientPressure: fs.Float64("ambient-pressure", float64(defaults.AmbientPressurePa), "Ambient barometric pressure in Pa (e.g. 101325 sea level, 66800 Cusco 3400m)"),
+		throatVel:       fs.Float64("throat-vel", float64(defaults.VenturiThroatVelocity), "Venturi throat gas velocity (m/s)"),
+		lgRatio:         fs.Float64("lg", defaults.VenturiLGRatio, "Venturi liquid-to-gas volumetric ratio (m3/m3)"),
+		hclRemoval:      fs.Float64("hcl-removal", defaults.TargetHClRemoval, "Target fractional HCl removal efficiency in (0, 1)"),
+		draft:           fs.Float64("draft", defaults.TargetKilnDraftInWC, "Target kiln draft setpoint (inWC, negative = suction)"),
 	}
 }
 
@@ -147,6 +151,19 @@ func (f sizingFlags) applyExplicit(base model.DesignInput, setFlags map[string]b
 	}
 	if setFlags["fuel"] {
 		input.FuelType = *f.fuel
+		if !setFlags["salt-rate"] {
+			if _, isSalted := fuelToSalted[*f.fuel]; isSalted {
+				input.SaltRateLbsPerHr = 0.0
+			} else if _, isUnsalted := fuelToUnsalted[*f.fuel]; isUnsalted && input.SaltRateLbsPerHr <= 0 {
+				input.SaltRateLbsPerHr = model.DefaultSaltKilnInput().SaltRateLbsPerHr
+			}
+		}
+	}
+	if setFlags["fuel-sulfur-pct"] {
+		input.FuelSulfurPct = *f.fuelSulfurPct
+	}
+	if setFlags["ambient-pressure"] {
+		input.AmbientPressurePa = model.Pascal(*f.ambientPressure)
 	}
 	if setFlags["throat-vel"] {
 		input.VenturiThroatVelocity = model.MetersPerSec(*f.throatVel)
@@ -335,37 +352,81 @@ func runExport(args []string, stdout, stderr io.Writer) error {
 	})
 
 	base := defaults
+	var studioProj studio.StudioProject
+	hasStudioProj := false
 	if strings.TrimSpace(*presetID) != "" || strings.TrimSpace(*projectPath) != "" {
 		proj, err := resolveStudioProject(*presetID, *projectPath)
 		if err != nil {
 			return err
 		}
+		studioProj = proj
+		hasStudioProj = true
 		base = proj.EffectiveDesignInput()
 	}
 
-	input := sf.applyExplicit(base, setFlags)
-	if err := input.Validate(); err != nil {
-		return err
-	}
-
-	design, err := scrubber.NewDesigner().Design(input)
-	if err != nil {
-		return err
-	}
-
 	exporter := cad.NewExporter()
-	stlBytes, err := exporter.ExportSTL(design)
-	if err != nil {
-		return fmt.Errorf("export stl: %w", err)
+	var bom model.BOM
+	isLocalCeramic := hasStudioProj && studioProj.IsLocalCeramic()
+	if isLocalCeramic {
+		studioProj = applySizingToProject(studioProj, sf, setFlags)
+		eval, err := studio.NewEvaluator(scrubber.NewDesigner(), exporter).Evaluate(studioProj)
+		if err != nil {
+			return err
+		}
+		bom = eval.COTS.BOM
+	} else {
+		input := sf.applyExplicit(base, setFlags)
+		if err := input.Validate(); err != nil {
+			return err
+		}
+		design, err := scrubber.NewDesigner().Design(input)
+		if err != nil {
+			return err
+		}
+		bom, err = exporter.GenerateBOM(design)
+		if err != nil {
+			return fmt.Errorf("generate bom: %w", err)
+		}
+		bomCSV, err := exporter.FormatBOMCSV(bom)
+		if err != nil {
+			return fmt.Errorf("format bom csv: %w", err)
+		}
+		bomMD, err := exporter.FormatBOMMarkdown(bom)
+		if err != nil {
+			return fmt.Errorf("format bom markdown: %w", err)
+		}
+		if err := os.MkdirAll(*outDir, 0o755); err != nil {
+			return fmt.Errorf("create output directory %q: %w", *outDir, err)
+		}
+		stlBytes, err := exporter.ExportSTL(design)
+		if err != nil {
+			return fmt.Errorf("export stl: %w", err)
+		}
+		dxfBytes, err := exporter.ExportDXF(design)
+		if err != nil {
+			return fmt.Errorf("export dxf: %w", err)
+		}
+		outputs := []struct {
+			name string
+			data []byte
+		}{
+			{name: "scrubber.stl", data: stlBytes},
+			{name: "scrubber.dxf", data: dxfBytes},
+			{name: "bom.csv", data: bomCSV},
+			{name: "bom.md", data: bomMD},
+		}
+		for _, item := range outputs {
+			path := filepath.Join(*outDir, item.name)
+			if err := os.WriteFile(path, item.data, 0o644); err != nil {
+				return fmt.Errorf("write %s: %w", path, err)
+			}
+			fmt.Fprintf(stdout, "wrote %s (%d bytes)\n", path, len(item.data))
+		}
+		fmt.Fprintf(stdout, "BOM summary: %d items | %.1f kg total | $%.2f est. USD\n",
+			len(bom.Items), bom.TotalWeightKg, bom.TotalCostUSD)
+		return nil
 	}
-	dxfBytes, err := exporter.ExportDXF(design)
-	if err != nil {
-		return fmt.Errorf("export dxf: %w", err)
-	}
-	bom, err := exporter.GenerateBOM(design)
-	if err != nil {
-		return fmt.Errorf("generate bom: %w", err)
-	}
+
 	bomCSV, err := exporter.FormatBOMCSV(bom)
 	if err != nil {
 		return fmt.Errorf("format bom csv: %w", err)
@@ -374,17 +435,15 @@ func runExport(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("format bom markdown: %w", err)
 	}
-
 	if err := os.MkdirAll(*outDir, 0o755); err != nil {
 		return fmt.Errorf("create output directory %q: %w", *outDir, err)
 	}
 
+	fmt.Fprintln(stderr, "Note: local_ceramic_masonry project exports the tailored local ceramic BOM and skips welded sheet-metal STL/DXF; use 'kilnscrub packet' for masonry shop_plan.svg, cut sheets & build guide.")
 	outputs := []struct {
 		name string
 		data []byte
 	}{
-		{name: "scrubber.stl", data: stlBytes},
-		{name: "scrubber.dxf", data: dxfBytes},
 		{name: "bom.csv", data: bomCSV},
 		{name: "bom.md", data: bomMD},
 	}
@@ -524,8 +583,12 @@ func (f studioOptionFlags) applyExplicit(base studio.StudioProject, setFlags map
 	}
 	if setFlags["zero-electricity"] {
 		proj.ZeroElectricity = *f.zeroElectricity
-		if proj.ZeroElectricity && !setFlags["build-path"] {
-			proj.BuildPath = studio.BuildPathLocalCeramic
+		if proj.ZeroElectricity {
+			if !setFlags["build-path"] {
+				proj.BuildPath = studio.BuildPathLocalCeramic
+			}
+			proj.IncludePlumeDiluter = false
+			proj.AvailableVoltage = 0
 		}
 	}
 	if setFlags["local-region"] {
@@ -563,6 +626,24 @@ func (f studioOptionFlags) applyExplicit(base studio.StudioProject, setFlags map
 	return proj
 }
 
+func applySizingToProject(proj studio.StudioProject, sf sizingFlags, setFlags map[string]bool) studio.StudioProject {
+	proj.Input = sf.applyExplicit(proj.Input, setFlags)
+	if setFlags["salt-rate"] {
+		if *sf.saltRate > 0 {
+			proj.VaporGlazeMode = studio.VaporGlazeSalt
+		} else if proj.VaporGlazeMode == studio.VaporGlazeSalt {
+			proj.VaporGlazeMode = studio.VaporGlazeNone
+		}
+	} else if setFlags["fuel"] {
+		if _, isUnsalted := fuelToUnsalted[*sf.fuel]; isUnsalted {
+			proj.VaporGlazeMode = studio.VaporGlazeSalt
+		} else if proj.VaporGlazeMode == studio.VaporGlazeSalt {
+			proj.VaporGlazeMode = studio.VaporGlazeNone
+		}
+	}
+	return proj
+}
+
 func runGuide(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("guide", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -570,6 +651,7 @@ func runGuide(args []string, stdout, stderr io.Writer) error {
 	presetID := fs.String("preset", "", "Studio preset ID (default: wood_salt_24; see 'kilnscrub presets')")
 	projectPath := fs.String("project", "", "Path to a saved StudioProject project.json file")
 	outDir := fs.String("out", "", "Optional output directory to write BUILD_GUIDE.md and OPERATIONS_CHECKLIST.md")
+	sf := bindSizingFlags(fs, model.DefaultSaltKilnInput())
 	optFlags := bindStudioOptionFlags(fs)
 
 	if err := fs.Parse(args); err != nil {
@@ -592,6 +674,7 @@ func runGuide(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	proj = optFlags.applyExplicit(proj, setFlags)
+	proj = applySizingToProject(proj, sf, setFlags)
 
 	eval, err := studio.NewEvaluator(scrubber.NewDesigner(), cad.NewExporter()).Evaluate(proj)
 	if err != nil {
@@ -716,6 +799,7 @@ func runPacket(args []string, stdout, stderr io.Writer) error {
 	presetID := fs.String("preset", "", "Studio preset ID (default: wood_salt_24; see 'kilnscrub presets')")
 	projectPath := fs.String("project", "", "Path to a saved StudioProject project.json file")
 	outPath := fs.String("out", "", "Output .zip file path (default: kilnscrub-<preset>-packet.zip)")
+	sf := bindSizingFlags(fs, model.DefaultSaltKilnInput())
 	optFlags := bindStudioOptionFlags(fs)
 
 	if err := fs.Parse(args); err != nil {
@@ -738,6 +822,7 @@ func runPacket(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	proj = optFlags.applyExplicit(proj, setFlags)
+	proj = applySizingToProject(proj, sf, setFlags)
 
 	targetPath := strings.TrimSpace(*outPath)
 	if targetPath == "" {

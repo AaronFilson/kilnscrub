@@ -118,7 +118,7 @@ release-all: ## Cross-compile static binaries for all 5 targets to dist/
 	CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(DIST_DIR)/kilnscrub-darwin-amd64      $(PKG)
 	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(DIST_DIR)/kilnscrub-darwin-arm64      $(PKG)
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(DIST_DIR)/kilnscrub-windows-amd64.exe $(PKG)
-	@(cd $(DIST_DIR) && sha256sum kilnscrub-linux-amd64 kilnscrub-linux-arm64 kilnscrub-darwin-amd64 kilnscrub-darwin-arm64 kilnscrub-windows-amd64.exe > SHA256SUMS.txt)
+	@(cd $(DIST_DIR) && if command -v sha256sum >/dev/null 2>&1; then sha256sum kilnscrub-linux-amd64 kilnscrub-linux-arm64 kilnscrub-darwin-amd64 kilnscrub-darwin-arm64 kilnscrub-windows-amd64.exe > SHA256SUMS.txt; else shasum -a 256 kilnscrub-linux-amd64 kilnscrub-linux-arm64 kilnscrub-darwin-amd64 kilnscrub-darwin-arm64 kilnscrub-windows-amd64.exe > SHA256SUMS.txt; fi)
 	@ls -lh $(DIST_DIR)
 
 release-archives: ## Build packaged release archives (.tar.gz/.zip) + SHA256SUMS.txt

@@ -86,7 +86,7 @@ type ModbusConfig struct {
 	// de-energize-to-trip relay coils: when true, normal healthy operation writes ON (true)
 	// to hold the spring-return damper closed, and a safety trip (BypassDamperOpen == true)
 	// writes OFF (false) so coil de-energization or power loss opens the bypass damper.
-	BypassCoilDeenergizeToTrip bool              `json:"bypass_coil_deenergize_to_trip,omitempty"`
+	BypassCoilDeenergizeToTrip bool              `json:"bypass_coil_deenergize_to_trip"`
 	Registers                  ModbusRegisterMap `json:"registers"`
 }
 

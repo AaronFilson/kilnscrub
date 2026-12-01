@@ -64,7 +64,7 @@ func DefaultSimHALConfig() SimHALConfig {
 		QuenchTimeConst:     2 * time.Second,
 		HeatSensitivityK:    55.0,
 		CoolingGainKPerGPM:  22.0,
-		DryGasOutletTemp:    model.FahrenheitToKelvin(380.0), // ~466.48 K (> 210 F)
+		DryGasOutletTemp:    model.FahrenheitToKelvin(380.0), // ~466.48 K (> 200 F)
 		InitialSumpPH:       8.0,
 	}
 }
@@ -289,7 +289,7 @@ func (s *SimHAL) ClearAllFaults() {
 	s.forceNaN = false
 	s.staleAge = 0
 	s.sumpPH = s.cfg.InitialSumpPH
-	if s.quenchOutletTemp >= model.FahrenheitToKelvin(205.0) {
+	if s.quenchOutletTemp >= model.FahrenheitToKelvin(199.0) {
 		s.quenchOutletTemp = s.cfg.BaselineQuenchTemp
 	}
 }

@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "export",
+  generateBuildId: async () => "kilnscrub",
   images: {
     unoptimized: true,
   },

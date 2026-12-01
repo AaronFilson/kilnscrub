@@ -210,6 +210,8 @@ export interface ScrubberDesign {
     so2_removal_efficiency?: number;
     sulfur_acid_dew_point_f?: number;
     nahco3_consumption_kg_hr: number;
+    nahco3_hcl_kg_per_hr?: number;
+    nahco3_so2_kg_per_hr?: number;
     recirculation_flow_gpm: number;
     sump_ph: number;
     sump_volume_m3: number;
@@ -305,13 +307,12 @@ export interface UrbanAssessment {
     required_voltage: number;
     required_amps: number;
     circuit_label: string;
-    matches_available: boolean;
+    fits_available_voltage: boolean;
     summary: string;
   };
   water: {
     status: string;
     required_gpm: number;
-    available_gpm: number;
     total_firing_gallons: number;
     summary: string;
   };
@@ -371,20 +372,20 @@ export interface ArchitectureOptionsResult {
   cost_delta_usd: number;
   footprint_length_ft: number;
   footprint_width_ft: number;
-  footprint_area_sq_ft: number;
+  footprint_area_sqft: number;
   footprint_savings_pct: number;
   eductor: {
     enabled: boolean;
     motive_air_cfm: number;
     quenched_acfm: number;
-    mixed_acfm: number;
+    total_mixed_acfm: number;
     mixed_temp_f: number;
     thermal_margin_gain_f: number;
     positive_pressure_inwc: number;
     dry_fan_static_inwc: number;
     dry_fan_motor_hp: number;
     cyclonic_sweep_elbow_in: number;
-    cost_delta_usd: number;
+    net_blower_delta_usd: number;
     feasible: boolean;
     summary: string;
     warnings: string[];
@@ -470,6 +471,7 @@ export interface RecirculationPlan {
   dump_tds_limit_g_l: number;
   dump_specific_gravity: number;
   firings_before_full_dump: number;
+  top_up_soda_lbs_between_firings?: number;
   dump_triggers: string[];
   schedule_steps: string[];
   summary: string;
@@ -502,6 +504,7 @@ export interface FrugalAssessment {
   manual_pump_type: string;
   jerrycans_20l_per_hr: number;
   treadle_minutes_per_hr: number;
+  alkali_id?: string;
   alkali_name: string;
   alkali_formula: string;
   alkali_kg_per_firing: number;

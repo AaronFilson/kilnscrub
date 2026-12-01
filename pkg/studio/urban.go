@@ -767,10 +767,22 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 	}
 
 	hclOutPPM := design.PackedBed.HClOutletPPM
+	so2OutPPM := design.PackedBed.SO2OutletPPM
 	isSaltHCl := project.VaporGlazeMode == VaporGlazeSalt || hclOutPPM > 0.0
+	hasHazardSO2 := so2OutPPM > 5.0
 	var exhaustSafetyNote string
 	var setbackActionNeeded bool
-	if isSaltHCl {
+	switch {
+	case isSaltHCl && hasHazardSO2:
+		exhaustSafetyNote = fmt.Sprintf(
+			" SALT + SULFUR ACID GAS NOTICE: post-scrubber stack exit contains ~%.1f ppm HCl and ~%.0f ppm SO2 (both exceed OSHA 29 CFR 1910.1000 5 ppm limits — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
+			hclOutPPM, so2OutPPM, minStackFt,
+		)
+		if project.PropertyLineFt < 30.0 {
+			setbackActionNeeded = true
+			exhaustSafetyNote += fmt.Sprintf(" ACTION NEEDED: %.0f ft property line is below the 30 ft IMC 501.3.1 hazardous HCl/SO2 exhaust setback.", project.PropertyLineFt)
+		}
+	case isSaltHCl:
 		exhaustSafetyNote = fmt.Sprintf(
 			" SALT-FIRING HCl NOTICE: post-scrubber stack exit contains ~%.1f ppm HCl (OSHA 29 CFR 1910.1000 ceiling PEL = 5 ppm — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
 			hclOutPPM, minStackFt,
@@ -779,7 +791,16 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 			setbackActionNeeded = true
 			exhaustSafetyNote += fmt.Sprintf(" ACTION NEEDED: %.0f ft property line is below the 30 ft IMC 501.3.1 hazardous HCl exhaust setback.", project.PropertyLineFt)
 		}
-	} else {
+	case hasHazardSO2:
+		exhaustSafetyNote = fmt.Sprintf(
+			" SULFUR FUEL SO2 NOTICE: post-scrubber stack exit contains ~%.0f ppm residual SO2 (exceeds OSHA 29 CFR 1910.1000 5 ppm TWA PEL — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
+			so2OutPPM, minStackFt,
+		)
+		if project.PropertyLineFt < 30.0 {
+			setbackActionNeeded = true
+			exhaustSafetyNote += fmt.Sprintf(" ACTION NEEDED: %.0f ft property line is below the 30 ft IMC 501.3.1 hazardous SO2 exhaust setback.", project.PropertyLineFt)
+		}
+	default:
 		exhaustSafetyNote = fmt.Sprintf(
 			" Exhaust is %.0f F water vapor with 0 ppm HCl (Soda/Non-salt mode); run a >=%.0f ft outdoor stack with condensate drain meeting IMC 501.3.1 setbacks (>=10 ft property line, >=10 ft operable windows/air intakes, >=3 ft walls/roofs).",
 			exhaustF, minStackFt,
@@ -854,7 +875,17 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 func assessDrain(project StudioProject, design model.ScrubberDesign) DrainAssessment {
 	const targetPH = "6.5 - 8.5"
 	saltingHrs := project.EffectiveSaltingHours()
-	nahco3Kg := design.PackedBed.NaHCO3ConsumptionKgPerHr * saltingHrs
+	so2ActiveHrs := project.FiringDurationHours * 0.85
+	nahco3HClKg := design.PackedBed.NaHCO3HClKgPerHr * saltingHrs
+	nahco3SO2Kg := design.PackedBed.NaHCO3SO2KgPerHr * so2ActiveHrs
+	nahco3Kg := nahco3HClKg + nahco3SO2Kg
+	if design.PackedBed.NaHCO3HClKgPerHr == 0 && design.PackedBed.NaHCO3SO2KgPerHr == 0 && design.PackedBed.NaHCO3ConsumptionKgPerHr > 0 {
+		hrs := saltingHrs
+		if hrs <= 0 && design.PackedBed.SO2InletPPM > 0 {
+			hrs = so2ActiveHrs
+		}
+		nahco3Kg = design.PackedBed.NaHCO3ConsumptionKgPerHr * hrs
+	}
 	lbs := round1(nahco3Kg / model.KgPerLb)
 	bags15 := 0
 	sacks50 := 0
@@ -863,23 +894,28 @@ func assessDrain(project StudioProject, design model.ScrubberDesign) DrainAssess
 		sacks50 = int(math.Ceil(lbs / 50.0))
 	}
 
-	if lbs <= 0 {
-		return DrainAssessment{
-			Status:                 StatusOK,
-			SaltingHours:           0,
-			BakingSodaLbsPerFiring: 0,
-			BakingSoda15LbBags:     0,
-			BakingSoda50LbSacks:    0,
-			BulkPackagingLabel:     "0 lbs required (zero HCl mode)",
-			TargetDrainPH:          targetPH,
-			Summary:                fmt.Sprintf("Zero HCl neutralization required (%s mode: 0 lbs baking soda). Cool sump/blowdown water to <=140 F (IPC 702.5 PVC/ABS drain limit), strain ash/solids, and confirm pH %s (federal 40 CFR 403.5(b)(2) floor >=5.0) before sanitary drain release.", project.VaporGlazeMode, targetPH),
-		}
-	}
-
 	if project.IsLocalCeramic() {
 		fr := EvaluateFrugal(project, design)
-		bulkLabel := fmt.Sprintf("%.2f kg (%.1f lbs) %s (%s) per %.1f hr salting firing",
-			fr.AlkaliKgPerFiring, fr.AlkaliLbsPerFiring, fr.AlkaliName, fr.AlkaliFormula, saltingHrs)
+		if lbs <= 0 && fr.AlkaliKgPerFiring <= 0 {
+			return DrainAssessment{
+				Status:                 StatusOK,
+				SaltingHours:           0,
+				BakingSodaLbsPerFiring: 0,
+				BakingSoda15LbBags:     0,
+				BakingSoda50LbSacks:    0,
+				BulkPackagingLabel:     "0 lbs required (zero HCl/SO2 mode)",
+				TargetDrainPH:          targetPH,
+				Summary:                fmt.Sprintf("Zero HCl/SO2 neutralization required (%s mode). Cool brick sump liquor to <=140 F (60 C), settle ash solids, and confirm pH %s before disposal.", project.VaporGlazeMode, targetPH),
+			}
+		}
+		windowDesc := fmt.Sprintf("%.1f hr salting firing", saltingHrs)
+		if saltingHrs <= 0 && design.PackedBed.SO2InletPPM > 0 {
+			windowDesc = fmt.Sprintf("%.1f hr solid-fuel SO2 firing", project.FiringDurationHours)
+		} else if saltingHrs > 0 && design.PackedBed.SO2InletPPM > 0 {
+			windowDesc = fmt.Sprintf("%.1f hr salting + %.1f hr SO2 firing", saltingHrs, project.FiringDurationHours)
+		}
+		bulkLabel := fmt.Sprintf("%.2f kg (%.1f lbs) %s (%s) per %s",
+			fr.AlkaliKgPerFiring, fr.AlkaliLbsPerFiring, fr.AlkaliName, fr.AlkaliFormula, windowDesc)
 		return DrainAssessment{
 			Status:                 StatusCaution,
 			SaltingHours:           saltingHrs,
@@ -889,6 +925,19 @@ func assessDrain(project StudioProject, design model.ScrubberDesign) DrainAssess
 			BulkPackagingLabel:     bulkLabel,
 			TargetDrainPH:          targetPH,
 			Summary:                fmt.Sprintf("Stock %s to hold brick sump pH 7.5-8.5. Cool sump liquor to <=140 F (60 C), let wood ash/lime sediment settle in the baffled basin, confirm neutralized pH %s with litmus strips before disposal.", bulkLabel, targetPH),
+		}
+	}
+
+	if lbs <= 0 {
+		return DrainAssessment{
+			Status:                 StatusOK,
+			SaltingHours:           0,
+			BakingSodaLbsPerFiring: 0,
+			BakingSoda15LbBags:     0,
+			BakingSoda50LbSacks:    0,
+			BulkPackagingLabel:     "0 lbs required (zero HCl/SO2 mode)",
+			TargetDrainPH:          targetPH,
+			Summary:                fmt.Sprintf("Zero HCl/SO2 neutralization required (%s mode: 0 lbs baking soda). Cool sump/blowdown water to <=140 F (IPC 702.5 PVC/ABS drain limit), strain ash/solids, and confirm pH %s (federal 40 CFR 403.5(b)(2) floor >=5.0) before sanitary drain release.", project.VaporGlazeMode, targetPH),
 		}
 	}
 
@@ -903,8 +952,17 @@ func assessDrain(project StudioProject, design model.ScrubberDesign) DrainAssess
 		firingsPerSack := maxInt(1, int(math.Floor(50.0/lbs)))
 		sackNote = fmt.Sprintf("1 × 50 lb sack covers ~%d firings", firingsPerSack)
 	}
-	bulkLabel := fmt.Sprintf("%d × 15 lb bulk %s (~%.1f lbs used over %.1f hr salting; %s)",
-		bags15, bagWord, lbs, saltingHrs, sackNote)
+	acidWindowLabel := fmt.Sprintf("%.1f hr salting", saltingHrs)
+	acidDetail := fmt.Sprintf("the %.1f-hr active salting window", saltingHrs)
+	if saltingHrs <= 0 && design.PackedBed.SO2InletPPM > 0 {
+		acidWindowLabel = fmt.Sprintf("%.1f hr SO2 firing", project.FiringDurationHours)
+		acidDetail = fmt.Sprintf("SO2 neutralization across the %.1f-hr firing (%.0f ppm SO2)", project.FiringDurationHours, design.PackedBed.SO2InletPPM)
+	} else if saltingHrs > 0 && design.PackedBed.SO2InletPPM > 0 {
+		acidWindowLabel = fmt.Sprintf("%.1f hr salt + %.1f hr SO2", saltingHrs, project.FiringDurationHours)
+		acidDetail = fmt.Sprintf("combined HCl (%.1f-hr salting) + SO2 (%.1f-hr firing, %.0f ppm SO2)", saltingHrs, project.FiringDurationHours, design.PackedBed.SO2InletPPM)
+	}
+	bulkLabel := fmt.Sprintf("%d × 15 lb bulk %s (~%.1f lbs used over %s; %s)",
+		bags15, bagWord, lbs, acidWindowLabel, sackNote)
 
 	return DrainAssessment{
 		Status:                 StatusCaution,
@@ -914,7 +972,7 @@ func assessDrain(project StudioProject, design model.ScrubberDesign) DrainAssess
 		BakingSoda50LbSacks:    sacks50,
 		BulkPackagingLabel:     bulkLabel,
 		TargetDrainPH:          targetPH,
-		Summary:                fmt.Sprintf("Stock %.1f lbs bulk baking soda (%s) for the %.1f-hr active salting window (15%% pH buffer). Cool/temper sump and live blowdown to <=140 F before PVC/ABS drains (IPC 702.5), settle wood ash, verify neutralized pH %s (IPC 803.1; federal 40 CFR 403.5(b)(2) strictly prohibits pH < 5.0), and check local POTW chloride/heavy-metal sludge limits.", lbs, bulkLabel, saltingHrs, targetPH),
+		Summary:                fmt.Sprintf("Stock %.1f lbs bulk baking soda (%s) for %s (15%% pH buffer). Cool/temper sump and live blowdown to <=140 F before PVC/ABS drains (IPC 702.5), settle wood ash, verify neutralized pH %s (IPC 803.1; federal 40 CFR 403.5(b)(2) strictly prohibits pH < 5.0), and check local POTW chloride/sulfite/heavy-metal sludge limits.", lbs, bulkLabel, acidDetail, targetPH),
 	}
 }
 
@@ -931,20 +989,37 @@ func assessCorrosion(project StudioProject, design model.ScrubberDesign, drain D
 		}
 	}
 	hclPPM := design.PackedBed.HClInletPPM
+	so2PPM := design.PackedBed.SO2InletPPM
+	dewF := design.PackedBed.SulfurAcidDewPointF
 	tierLabel := CorrosionTierLabel(project.CorrosionTier)
 	saltingHrs := project.EffectiveSaltingHours()
 
 	switch project.VaporGlazeMode {
-	case VaporGlazeSoda:
-		return CorrosionAssessment{
-			Status:             StatusOK,
-			Tier:               project.CorrosionTier,
-			TierLabel:          tierLabel,
-			MaterialSummary:    fmt.Sprintf("%s: Soda ash (Na2CO3) vapor glazing generates zero HCl acid gas — standard 316L SS quench/venturi + Sch 80 CPVC packed column avoids chloride pitting and delivers long service life.", tierLabel),
-			SodaComparison:     "Zero HCl acid gas load (0 ppm HCl, 0 lbs baking soda required) allows standard 316L SS and Sch 80 CPVC hardware; periodically rinse dried soda deposits from spray nozzles and the 50-mesh pump strainer.",
-			InspectionInterval: "Every 25-30 firings (annual weld, gasket & spray-nozzle inspection)",
+	case VaporGlazeSoda, VaporGlazeNone:
+		if so2PPM > 10.0 {
+			status := StatusCaution
+			if project.CorrosionTier == CorrosionTierHeavyC276FRP {
+				status = StatusOK
+			}
+			return CorrosionAssessment{
+				Status:             status,
+				Tier:               project.CorrosionTier,
+				TierLabel:          tierLabel,
+				MaterialSummary:    fmt.Sprintf("%s — SULFUR / H2SO4 DEW-POINT CARE (%s): Even without NaCl salt, this fuel generates %.0f ppm SO2 (Verhoff-Banchero H2SO4 dew point ~%.0f F). Keep pre-quench flues hot/refractory-lined above %.0f F and maintain alkaline sump buffering (pH 7.5-8.5) to prevent sulfurous/sulfuric acid pitting.", tierLabel, design.Input.FuelType, so2PPM, dewF, dewF),
+				SodaComparison:     fmt.Sprintf("Fuel SO2 neutralization: dose %.1f lbs bulk NaHCO3 across the %.1f-hr firing to neutralize SO2 -> Na2SO3/Na2SO4, keep sump pH 7.5-8.5, and skim tar/fly-ash sludge between firings.", drain.BakingSodaLbsPerFiring, project.FiringDurationHours),
+				InspectionInterval: "Every 10-15 solid-fuel firings (inspect pre-quench flue joints, 316L quench welds & ash strainer)",
+			}
 		}
-	case VaporGlazeNone:
+		if project.VaporGlazeMode == VaporGlazeSoda {
+			return CorrosionAssessment{
+				Status:             StatusOK,
+				Tier:               project.CorrosionTier,
+				TierLabel:          tierLabel,
+				MaterialSummary:    fmt.Sprintf("%s: Soda ash (Na2CO3) vapor glazing generates zero HCl acid gas — standard 316L SS quench/venturi + Sch 80 CPVC packed column avoids chloride pitting and delivers long service life.", tierLabel),
+				SodaComparison:     "Zero HCl acid gas load (0 ppm HCl, 0 lbs baking soda required) allows standard 316L SS and Sch 80 CPVC hardware; periodically rinse dried soda deposits from spray nozzles and the 50-mesh pump strainer.",
+				InspectionInterval: "Every 25-30 firings (annual weld, gasket & spray-nozzle inspection)",
+			}
+		}
 		return CorrosionAssessment{
 			Status:             StatusOK,
 			Tier:               project.CorrosionTier,
@@ -954,12 +1029,16 @@ func assessCorrosion(project StudioProject, design model.ScrubberDesign, drain D
 			InspectionInterval: "Every 25-30 firings (clean ash strainer and verify spray pattern)",
 		}
 	default: // VaporGlazeSalt
+		so2Note := ""
+		if so2PPM > 10.0 {
+			so2Note = fmt.Sprintf(" Sulfur / H2SO4 dew-point note (%s): %.0f ppm SO2 (~%.0f F Verhoff-Banchero dew point) — keep pre-quench flues refractory-lined above %.0f F.", design.Input.FuelType, so2PPM, dewF, dewF)
+		}
 		if project.CorrosionTier == CorrosionTierHeavyC276FRP {
 			return CorrosionAssessment{
 				Status:             StatusOK,
 				Tier:               project.CorrosionTier,
 				TierLabel:          tierLabel,
-				MaterialSummary:    fmt.Sprintf("%s: Alloy C-276 (UNS N10276) / refractory-lined quench & venturi throat + Derakane vinyl-ester FRP column & blower wheel — immune to hot wet HCl pitting & Cl-SCC at %.0f ppm HCl (~%.0f F quench).", tierLabel, hclPPM, design.Quench.OutletTemp.Fahrenheit()),
+				MaterialSummary:    fmt.Sprintf("%s: Alloy C-276 (UNS N10276) / refractory-lined quench & venturi throat + Derakane vinyl-ester FRP column & blower wheel — immune to hot wet HCl pitting & Cl-SCC at %.0f ppm HCl (~%.0f F quench).%s", tierLabel, hclPPM, design.Quench.OutletTemp.Fahrenheit(), so2Note),
 				SodaComparison:     fmt.Sprintf("Salt-firing maintenance guidance: maintain buffered sump pH 7.5-8.5 throughout the %.1f-hr salting window (%.1f lbs bulk NaHCO3 per firing), run a 5-minute clean-water flush during cooldown so NaCl crystals never foul nozzles, and inspect PTFE flange gaskets & refractory liner every 20-25 firings.", saltingHrs, drain.BakingSodaLbsPerFiring),
 				InspectionInterval: "Every 20-25 salt firings (inspect PTFE gaskets, refractory liner & nozzle orifices)",
 			}
@@ -968,7 +1047,7 @@ func assessCorrosion(project StudioProject, design model.ScrubberDesign, drain D
 			Status:             StatusCaution,
 			Tier:               project.CorrosionTier,
 			TierLabel:          tierLabel,
-			MaterialSummary:    fmt.Sprintf("%s — HOT-WET-HCl CARE: Unbuffered hot wet HCl (%.0f ppm @ %.0f F) accelerates chloride pitting & Cl-SCC in 316L SS above 140 F. ALWAYS recirculate alkaline NaHCO3 liquor (pH 8.0-8.5) to BOTH quench & venturi, use bolted replaceable Stage 1-2 spools, or select Heavy Duty C-276/FRP for frequent community firings.", tierLabel, hclPPM, design.Quench.OutletTemp.Fahrenheit()),
+			MaterialSummary:    fmt.Sprintf("%s — HOT-WET-HCl CARE: Unbuffered hot wet HCl (%.0f ppm @ %.0f F) accelerates chloride pitting & Cl-SCC in 316L SS above 140 F. ALWAYS recirculate alkaline NaHCO3 liquor (pH 8.0-8.5) to BOTH quench & venturi, use bolted replaceable Stage 1-2 spools, or select Heavy Duty C-276/FRP for frequent community firings.%s", tierLabel, hclPPM, design.Quench.OutletTemp.Fahrenheit(), so2Note),
 			SodaComparison:     fmt.Sprintf("Salt-firing maintenance guidance: pre-charge the sump to pH 8.0-8.5 before lighting, dose %.1f lbs bulk baking soda across the %.1f-hr salting window, run a 5-minute buffered pH 8 flush during cooldown to clear chloride films, and inspect 316L weld seams & flange crevices every 5-10 salt firings.", drain.BakingSodaLbsPerFiring, saltingHrs),
 			InspectionInterval: "Every 5-10 salt firings (inspect 316L weld seams, flange crevices & wall thickness)",
 		}

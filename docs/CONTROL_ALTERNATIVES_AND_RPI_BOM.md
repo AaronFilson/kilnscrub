@@ -255,7 +255,7 @@ flowchart LR
      +24V (F1) ──[K_SAFE NO #4]──> Modbus DI Channel 0 (Pi sees hardware trip in dashboard)
 
 ====================================================================================================
-  RS-485 MODBUS RTU BUS (9600-8N1, Belden 3105A Shielded Twisted Pair, 120Ω End Terminators)
+  RS-485 MODBUS RTU BUS (19200-8N1 default; 9600-8N1 optional, Belden 3105A Shielded Twisted Pair, 120Ω End Terminators)
 ====================================================================================================
   [Raspberry Pi 4B] ──USB──> [Isolated USB-RS485 (FT232RL)]
                                   │  A(+) / B(-) / GND (Shield grounded at panel end ONLY)
@@ -270,13 +270,13 @@ flowchart LR
     • FC04 Reg 5: BlowerFB  (VFD 0-10V / Hz FB)
     • FC16 Reg 100: Blower VFD Cmd (0..10000 -> 0..10V)
     • FC16 Reg 101: Quench Valve   (0..10000 -> 4..20mA)
-    • FC05 Coil 0:  Bypass Damper  (wire NC contact for fail-safe de-energize-to-trip!)
+    • FC05 Coil 0:  Bypass Damper  (wire NO contact for fail-safe de-energize-to-trip!)
     • FC05 Coil 1:  Alarm Latch    (panel indicator / remote alert)
 ```
 
 ### 3.4 Wiring Notes Aligning Hardware with `internal/control/modbus_hal.go` & `configs/kilnscrub.example.json`
 
-1. **Bypass Coil Fail-Safe Polarity (`modbus_hal.go:368, 402`):** Currently `ModbusHAL.ApplyCommands` writes `true` (`0xFF00`) to `BypassDamperCoilAddr` (Coil `0`) when `cmd.BypassDamperOpen == true`. To ensure **de-energize-to-trip** safety on the Modbus relay module, wire the damper permissive through the **Normally-Closed (NC) terminal** of Relay `0` when using the current logic (so `Coil 0 = TRUE` opens the NC contact and releases the Belimo spring), **AND** rely on the **independent hardwired `K_SAFE` relay** (Items 16–18) for total power-loss / Pi-crash / RS-485-disconnect protection! Once `integrator-p6` adds `invert_bypass_coil: true` (active-high healthy) + watchdog timeout on the Waveshare relay module (hardware Modbus timeout register), even a frozen Pi will automatically drop Relay `0` within 5 seconds.
+1. **Bypass Coil Fail-Safe Polarity (`modbus_hal.go:89, 103, 375`):** By default `BypassCoilDeenergizeToTrip` (`bypass_coil_deenergize_to_trip: true` in `configs/kilnscrub.example.json`) is **enabled**: `ModbusHAL.ApplyCommands` writes `ON` (`0xFF00`) to `BypassDamperCoilAddr` (Coil `0`) during healthy operation (`!cmd.BypassDamperOpen`) and `OFF` (`0x0000`) on any safety trip or clean daemon shutdown. Wire the Belimo spring-return damper permissive through the **Normally-Open (NO)** terminal of Relay `0` so Coil `0 = ON` holds the damper closed, and Coil `0 = OFF`, power loss, or a Waveshare hardware Modbus watchdog timeout opens the NO contact and spring-drives the damper **OPEN**! *(If integrating an older relay wired NC, set `"bypass_coil_deenergize_to_trip": false` explicitly.)* Always pair this with the **independent hardwired `K_SAFE` relay** (Items 16–18) for total Pi-crash / sensor / power-loss protection.
 2. **Single-Point Shield Grounding & EMI Hygiene:** Keep `240 VAC` VFD power cables and `U/V/W` motor leads at least **6 inches** away from `4–20 mA`, thermocouple, and RS-485 cables (cross at `90°` only). Terminate shielded VFD motor cable at both VFD PE ground and motor frame; terminate RS-485 and `4–20 mA` cable shields at the **control panel ground bus ONLY** to prevent ground loops.
 3. **Draft Transmitter Condensation Trap:** Mount the Dwyer `±2 inWC` transmitter *above* the kiln flue tap with a sloped `1/4"` stainless impulse tube + small vertical condensate/ash drip leg so `2400°F` radiant heat and moisture never reach the silicon pressure diaphragm.
 4. **Gravity Emergency Quench Tank (3–5 Min Holdup):** Pair the hardwired safety loop with an elevated `5-gal` gravity water tank + **Normally-Open (NO) 24VDC brass/SS solenoid valve** powered by `K_SAFE`. During a sudden power failure or pump trip, the NO solenoid opens instantly by gravity while the Belimo spring-return bypass damper finishes its `10–20 s` travel to 100% open — preventing any momentary `2400°F` thermal slug from reaching Stage 3 CPVC/PP.

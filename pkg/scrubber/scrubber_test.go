@@ -264,12 +264,19 @@ func TestAllFuelTypesAndAutoDroplet(t *testing.T) {
 	fuels := []struct {
 		fuel     string
 		saltRate float64
+		hasSO2   bool
 	}{
-		{model.FuelWoodSalt, 2.0},
-		{model.FuelWood, 0.0},
-		{model.FuelGasSalt, 1.5},
-		{model.FuelGas, 0.0},
-		{"", 2.0}, // Empty defaults to wood_salt
+		{model.FuelWoodSalt, 2.0, false},
+		{model.FuelWood, 0.0, false},
+		{model.FuelGasSalt, 1.5, false},
+		{model.FuelGas, 0.0, false},
+		{model.FuelCoalSalt, 2.0, true},
+		{model.FuelCoal, 0.0, true},
+		{model.FuelPeatSalt, 1.5, true},
+		{model.FuelPeat, 0.0, true},
+		{model.FuelBiomassAgSalt, 1.5, true},
+		{model.FuelBiomassAg, 0.0, true},
+		{"", 2.0, false}, // Empty defaults to wood_salt
 	}
 
 	for _, tc := range fuels {
@@ -289,10 +296,36 @@ func TestAllFuelTypesAndAutoDroplet(t *testing.T) {
 			if des.PackedBed.PercentOfFlood > 75.0 {
 				t.Errorf("PercentOfFlood = %.2f > 75.0", des.PackedBed.PercentOfFlood)
 			}
-			if tc.saltRate == 0 && des.PackedBed.NaHCO3ConsumptionKgPerHr != 0 {
-				t.Errorf("expected 0 NaHCO3 consumption for salt_rate=0, got %v", des.PackedBed.NaHCO3ConsumptionKgPerHr)
+			if tc.saltRate == 0 && !tc.hasSO2 && des.PackedBed.NaHCO3ConsumptionKgPerHr != 0 {
+				t.Errorf("expected 0 NaHCO3 consumption for clean salt_rate=0 fuel %q, got %v", tc.fuel, des.PackedBed.NaHCO3ConsumptionKgPerHr)
+			}
+			if tc.hasSO2 && des.PackedBed.SO2InletPPM <= 0 {
+				t.Errorf("expected SO2InletPPM > 0 for solid sulfur fuel %q", tc.fuel)
 			}
 		})
+	}
+
+	// Verify Verhoff-Banchero H2SO4 dew point is evaluated on pre-quench flue gas (~285 F for 2% S coal, NOT >305 F saturated gas),
+	// and verify sub-atmospheric 66.8 kPa altitude lowers adiabatic quench T_sat below 170 F.
+	coalIn := model.DefaultSaltKilnInput()
+	coalIn.FuelType = model.FuelCoal
+	coalIn.SaltRateLbsPerHr = 0
+	coalDes, err := d.Design(coalIn)
+	if err != nil {
+		t.Fatalf("coal design: %v", err)
+	}
+	if coalDes.PackedBed.SulfurAcidDewPointF < 265.0 || coalDes.PackedBed.SulfurAcidDewPointF > 300.0 {
+		t.Errorf("coal pre-quench SulfurAcidDewPointF = %.1f F, want in [265, 300] F", coalDes.PackedBed.SulfurAcidDewPointF)
+	}
+
+	altIn := model.DefaultSaltKilnInput()
+	altIn.AmbientPressurePa = 66800.0 // Cusco 3,400 m
+	altDes, err := d.Design(altIn)
+	if err != nil {
+		t.Fatalf("altitude design: %v", err)
+	}
+	if altDes.Quench.OutletTemp.Fahrenheit() >= 170.0 {
+		t.Errorf("expected Cusco 66.8 kPa quench T_sat < 170 F, got %.1f F", altDes.Quench.OutletTemp.Fahrenheit())
 	}
 }
 
@@ -317,6 +350,39 @@ func TestDesignInputValidationErrors(t *testing.T) {
 			tc.mutate(&in)
 			if _, err := d.Design(in); err == nil {
 				t.Errorf("expected validation error for %s, got nil", tc.name)
+			}
+		})
+	}
+}
+
+func TestVerhoffBancheroDewPointReference(t *testing.T) {
+	// Zero SO2 returns 0.0 F.
+	zeroGas := model.GasComposition{Pressure: model.StandardPressurePa, H2O: 0.06, SO2: 0}
+	if got := ComputeSulfurAcidDewPointF(zeroGas); got != 0 {
+		t.Fatalf("ComputeSulfurAcidDewPointF(SO2=0) = %.2f, want 0", got)
+	}
+
+	// Verhoff & Banchero (1974) reference points assuming 1.5% SO2->SO3 oxidation.
+	cases := []struct {
+		name     string
+		pressure model.Pascal
+		yH2O     float64
+		ySO2     float64
+		wantDewF float64
+	}{
+		{"sea_level_101325Pa", 101325.0, 0.06, 0.0015, 285.23},
+		{"cusco_66800Pa", 66800.0, 0.06, 0.0015, 270.22},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gas := model.GasComposition{
+				Pressure: tc.pressure,
+				H2O:      tc.yH2O,
+				SO2:      tc.ySO2,
+			}
+			got := ComputeSulfurAcidDewPointF(gas)
+			if math.Abs(got-tc.wantDewF) > 0.2 {
+				t.Errorf("ComputeSulfurAcidDewPointF(%s) = %.2f F, want %.2f F", tc.name, got, tc.wantDewF)
 			}
 		})
 	}

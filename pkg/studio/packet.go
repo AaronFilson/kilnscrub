@@ -144,7 +144,7 @@ type daemonModbusConfig struct {
 	SlaveID                    byte              `json:"slave_id"`
 	TimeoutNs                  time.Duration     `json:"timeout_ns"`
 	UseHoldingRegisters        bool              `json:"use_holding_registers"`
-	BypassCoilDeenergizeToTrip bool              `json:"bypass_coil_deenergize_to_trip,omitempty"`
+	BypassCoilDeenergizeToTrip bool              `json:"bypass_coil_deenergize_to_trip"`
 	Registers                  daemonRegisterMap `json:"registers"`
 }
 
@@ -256,8 +256,17 @@ func buildPacketReadme(eval StudioEvaluation) []byte {
 	fmt.Fprintf(&b, "Kiln Volume:      %.1f cu.ft. (%s / %.0f F peak, %.0f hr firing, %.1f hr salting)\n",
 		eval.Design.Input.KilnVolumeCuFt, eval.Project.FiringCone,
 		eval.Design.Input.PeakExitTempF, eval.Project.FiringDurationHours, eval.Project.EffectiveSaltingHours())
-	fmt.Fprintf(&b, "Vapor Glaze Mode: %s | Build Path: %s | Corrosion Tier: %s\n",
-		eval.Project.VaporGlazeMode, eval.Project.BuildPath, CorrosionTierLabel(eval.Project.CorrosionTier))
+	fmt.Fprintf(&b, "Vapor Glaze Mode: %s | Fuel: %s | Build Path: %s | Corrosion Tier: %s\n",
+		eval.Project.VaporGlazeMode, eval.Design.Input.FuelType, eval.Project.BuildPath, CorrosionTierLabel(eval.Project.CorrosionTier))
+	if eval.Design.PackedBed.SO2InletPPM > 0 {
+		fmt.Fprintf(&b, "Sulfur / H2SO4:   %.0f ppm SO2 in -> %.0f ppm out (%.1f%% capture) | Pre-quench H2SO4 dew point ~%.0f F\n",
+			eval.Design.PackedBed.SO2InletPPM, eval.Design.PackedBed.SO2OutletPPM,
+			eval.Design.PackedBed.SO2RemovalEfficiency*100.0, eval.Design.PackedBed.SulfurAcidDewPointF)
+	}
+	if eval.Project.IsDeluxe() {
+		fmt.Fprintf(&b, "Deluxe Eco Flags: CondensingReclaimer=%v | VariableThroatVFD=%v | Stage1HeatRecovery=%v\n",
+			eval.Project.DeluxeCondensingReclaimer, eval.Project.DeluxeVariableThroatVFD, eval.Project.DeluxeStage1HeatRecovery)
+	}
 	fmt.Fprintf(&b, "Stage Options:    %s | %s (%.0f\" pipe) | %s | U-Turn=%v | SharedSump=%v | Controls=%s\n",
 		eval.Project.StageAlignment, eval.Project.PackedBedLayout, eval.Project.ParallelPipeSizeIn, eval.Project.VenturiLayout,
 		eval.Project.CompactFootprint, eval.Project.SharedBaffledSump, eval.Project.ControlTier)
@@ -283,8 +292,9 @@ func buildPacketReadme(eval StudioEvaluation) []byte {
 		eval.Urban.Plume.DilutionCFMNeeded, eval.Urban.Plume.DilutionReheatKW)
 	fmt.Fprintf(&b, "Bulk Baking Soda: %s\n", eval.Urban.Drain.BulkPackagingLabel)
 	if eval.Frugal != nil && eval.Frugal.Enabled {
-		fmt.Fprintf(&b, "Local Ceramic:    %s | Draft=%s | Zero-Electricity=%v (%.0f W) | Chimney=%.1f m (%.3f inWC avail vs %.3f inWC req)\n",
-			eval.Frugal.RegionLabel, eval.Frugal.DraftMode, eval.Frugal.ZeroElectricity, eval.Frugal.PowerWatts,
+		fmt.Fprintf(&b, "Local Ceramic:    %s | Draft=%s | Boiler=%s | Pump=%s | Afterburner=%v | Zero-Electricity=%v (%.0f W) | Chimney=%.1f m (%.3f inWC avail vs %.3f inWC req)\n",
+			eval.Frugal.RegionLabel, eval.Frugal.DraftMode, eval.Frugal.BoilerSource, eval.Frugal.PumpMode,
+			eval.Frugal.AfterburnerEnabled, eval.Frugal.ZeroElectricity, eval.Frugal.PowerWatts,
 			eval.Frugal.ChimneyHeightM, eval.Frugal.AvailableDraftInWC, eval.Frugal.RequiredDraftInWC)
 		if eval.Frugal.SteamEnabled {
 			barFmt := fmt.Sprintf("%.2f barg", eval.Frugal.SteamPressureBar)

@@ -200,7 +200,7 @@ export function ShopPlansTab({ evaluation, units }: ShopPlansTabProps) {
             { num: 2, x: 226, y: 135, w: 165, h: 155, color: "#fb923c", tag: isLocal ? "MASONRY QUENCH" : "STAGE 1 QUENCH" },
             { num: 3, x: 424, y: 155, w: 165, h: 120, color: "#eab308", tag: isSumpPoolOnly ? "0.5\" S-VANE + WEIR" : isSteam ? "STEAM-JET EJECTOR" : "STAGE 2 VENTURI" },
             { num: 4, x: 622, y: 125, w: 185, h: 175, color: "#10b981", tag: isSumpPoolOnly ? "TROUGH + 2-STG SIEVE" : isLocal ? "WIDE STONEWARE BED" : "STAGE 3 ABSORBER" },
-            { num: 6, x: 842, y: 130, w: 215, h: 165, color: "#38bdf8", tag: isSumpPoolOnly ? "SUMP POOLS + CHIMNEY" : isLocal ? "GRAVITY TANK + CHIMNEY" : "STAGE 4 BLOWER + STACK" },
+            { num: isLocal ? 8 : 6, x: 842, y: 130, w: 215, h: 165, color: "#38bdf8", tag: isLocal ? "EXHAUST CHIMNEY" : "STAGE 4 BLOWER + STACK" },
           ].map((bx) => {
             const pt = plan.parts.find((p) => p.num === bx.num);
             const active = selectedPart === bx.num;
@@ -282,7 +282,7 @@ export function ShopPlansTab({ evaluation, units }: ShopPlansTabProps) {
 
           {/* Acoustics Overlay */}
           {layers.acoustics && (
-            <g>
+            <g data-layer="acoustics">
               <rect x="738" y="348" width="320" height="44" rx="4" fill="rgba(168, 85, 247, 0.14)" stroke="#c084fc" />
               <text x="750" y="366" fill="#e9d5ff" fontSize="10" fontWeight="700" fontFamily="monospace">
                 ACOUSTICS ({plan.acoustics.length} ZONES · -{fmt(plan.acoustic_summary.total_reduction_dba, 1)} dBA)
@@ -293,6 +293,23 @@ export function ShopPlansTab({ evaluation, units }: ShopPlansTabProps) {
             </g>
           )}
         </svg>
+        )}
+        {blueprintStyle === "blocks" && plan.parts.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+            {plan.parts.map((pt) => {
+              const active = selectedPart === pt.num;
+              return (
+                <button
+                  key={pt.id}
+                  type="button"
+                  className={`btn btn-sm ${active ? "btn-primary" : ""}`}
+                  onClick={() => setSelectedPart(active ? null : pt.num)}
+                >
+                  [{pt.num}] {pt.stage}
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
 

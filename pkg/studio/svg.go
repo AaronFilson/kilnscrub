@@ -28,10 +28,13 @@ func truncateSVGText(s string, maxLen int) string {
 // from a structured ShopPlan so every Build Packet (including masonry/off-grid builds
 // without sheet-metal STL/DXF files) includes a crisp visual schematic.
 func RenderShopPlanSVG(plan ShopPlan) []byte {
-	const (
-		width  = 1120
-		height = 760
-	)
+	const width = 1120
+	extraRows := 0
+	if len(plan.Parts) > 12 {
+		extraRows = len(plan.Parts) - 12
+	}
+	height := 760 + extraRows*25
+	panelH := 360 + extraRows*25
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
 	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">`+"\n", width, height, width, height)
@@ -79,11 +82,22 @@ func RenderShopPlanSVG(plan ShopPlan) []byte {
 			stage4Title = "Steam-Jet & Stack"
 		}
 		hasTower := true
+		hasAfterburner := false
 		for _, pt := range plan.Parts {
 			if pt.SKU == "LOCAL-DUAL-SUMP-POOL" {
 				hasTower = false
-				break
 			}
+			if pt.ID == "stage0_masonry_afterburner" {
+				hasAfterburner = true
+			}
+		}
+		inletTag := "[1] INLET"
+		inletTitle := "Refractory Flue"
+		inletDetail := "Firebrick (>=36\" clr)"
+		if hasAfterburner {
+			inletTag = "[0-1] AFTERBURNER"
+			inletTitle = "Stage 0 + Flue"
+			inletDetail = ">750C Tar Cracker"
 		}
 		stage3Box := stageBox{452, 138, 210, 140, "[4] STAGE 3", "Wide Stoneware Bed", "1\" Ceramic Rings + Mist", "#22c55e"}
 		waterBox := stageBox{702, 146, 175, 124, "[6-7] GRAVITY", "3.5m Overhead Tank", "Closed-Loop Sump & Pump", "#38bdf8"}
@@ -92,7 +106,7 @@ func RenderShopPlanSVG(plan ShopPlan) []byte {
 			waterBox = stageBox{702, 146, 175, 124, "[5-6] SUMP POOLS", "Zero-Pump Basins", "Flooded Ejector (0 Tower)", "#38bdf8"}
 		}
 		boxes = []stageBox{
-			{52, 162, 150, 96, "[1] INLET", "Refractory Flue", "Firebrick (>=36\" clr)", "#f97316"},
+			{52, 162, 150, 96, inletTag, inletTitle, inletDetail, "#f97316"},
 			{238, 148, 175, 118, "[2-3] STAGE 1-2", "Masonry Quench", "Spray / Damped S-Vane", "#f59e0b"},
 			stage3Box,
 			waterBox,
@@ -141,22 +155,17 @@ func RenderShopPlanSVG(plan ShopPlan) []byte {
 	fmt.Fprintf(&b, `<text x="58" y="324" fill="#fde68a" font-size="11">%s</text>`+"\n", svgEscape(clrText))
 
 	// Bottom-Left Panel: Parts Legend.
-	b.WriteString(`<rect x="28" y="368" width="600" height="360" fill="#0f213a" stroke="#1e4976" stroke-width="1"/>` + "\n")
+	fmt.Fprintf(&b, `<rect x="28" y="368" width="600" height="%d" fill="#0f213a" stroke="#1e4976" stroke-width="1"/>`+"\n", panelH)
 	b.WriteString(`<text x="42" y="390" fill="#38bdf8" font-size="12" font-weight="bold">NUMBERED PARTS LEGEND</text>` + "\n")
 	y := 412
-	maxParts := len(plan.Parts)
-	if maxParts > 12 {
-		maxParts = 12
-	}
-	for i := 0; i < maxParts; i++ {
-		pt := plan.Parts[i]
+	for _, pt := range plan.Parts {
 		line := fmt.Sprintf("[%d] %s — %s ($%.0f)", pt.Num, truncateSVGText(pt.Label, 40), truncateSVGText(pt.DimensionsIn, 32), pt.CostUSD)
 		fmt.Fprintf(&b, `<text x="42" y="%d" fill="#e2e8f0" font-size="10.5">%s</text>`+"\n", y, svgEscape(truncateSVGText(line, 92)))
 		y += 25
 	}
 
 	// Bottom-Right Panel: Electrical, Plumbing, Acoustics & Bracing Summary.
-	b.WriteString(`<rect x="644" y="368" width="448" height="360" fill="#0f213a" stroke="#1e4976" stroke-width="1"/>` + "\n")
+	fmt.Fprintf(&b, `<rect x="644" y="368" width="448" height="%d" fill="#0f213a" stroke="#1e4976" stroke-width="1"/>`+"\n", panelH)
 	b.WriteString(`<text x="658" y="390" fill="#38bdf8" font-size="12" font-weight="bold">SYSTEMS &amp; UTILITIES SUMMARY</text>` + "\n")
 
 	sysLines := []string{
@@ -187,7 +196,7 @@ func RenderShopPlanSVG(plan ShopPlan) []byte {
 		}
 		fmt.Fprintf(&b, `<text x="658" y="%d" fill="%s" font-size="10.2">%s</text>`+"\n", sy, fill, svgEscape(truncateSVGText(sl, 70)))
 		sy += 21
-		if sy > 716 {
+		if sy > 368+panelH-12 {
 			break
 		}
 	}

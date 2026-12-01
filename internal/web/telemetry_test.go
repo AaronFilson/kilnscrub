@@ -34,9 +34,10 @@ type mockControlBackend struct {
 	faultErr               error
 	faultCalls             []faultCall
 
-	nextSubID   int
-	subscribers map[int]chan model.ControlStatus
-	unsubCount  int
+	nextSubID       int
+	subscribers     map[int]chan model.ControlStatus
+	unsubCount      int
+	rejectSubscribe bool
 }
 
 func newMockControlBackend(halMode string, supportsFault bool) *mockControlBackend {
@@ -102,6 +103,11 @@ func (m *mockControlBackend) Config() model.ControlConfig {
 func (m *mockControlBackend) Subscribe() (<-chan model.ControlStatus, func()) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.rejectSubscribe {
+		ch := make(chan model.ControlStatus)
+		close(ch)
+		return ch, func() {}
+	}
 	id := m.nextSubID
 	m.nextSubID++
 	ch := make(chan model.ControlStatus, 16)
@@ -663,6 +669,7 @@ func TestControlSetpointEndpoint(t *testing.T) {
 		{"empty object (no fields)", "{}"},
 		{"positive draft", `{"target_draft_in_wc": 0.05}`},
 		{"draft below -2.0", `{"target_draft_in_wc": -2.5}`},
+		{"quench at 200F CPVC limit", `{"quench_setpoint_f": 200}`},
 		{"quench at 210F CPVC limit", `{"quench_setpoint_f": 210}`},
 		{"quench above 210F", `{"quench_setpoint_f": 225}`},
 		{"quench at freezing", `{"quench_setpoint_f": 32}`},
@@ -722,6 +729,7 @@ func TestControlFaultEndpoint(t *testing.T) {
 			value  float64
 		}{
 			{`{"action":"heat_spike","value":350}`, web.FaultActionHeatSpike, 350},
+			{`{"action":"clear_heat_spike"}`, web.FaultActionClearHeatSpike, 0},
 			{`{"action":"water_loss","value":1}`, web.FaultActionWaterLoss, 1},
 			{`{"action":"clear_water_loss"}`, web.FaultActionClearWaterLoss, 0},
 			{`{"action":"sensor_fault","value":1}`, web.FaultActionSensorFault, 1},
@@ -910,4 +918,48 @@ func TestWebSecurityHeadersAndCSRFGuards(t *testing.T) {
 	if recPlain.Code != http.StatusUnsupportedMediaType {
 		t.Errorf("text/plain POST /api/control/setpoint status = %d, want 415", recPlain.Code)
 	}
+
+	// 5. SSE stream returns 503 Service Unavailable when TelemetryHub subscriber cap is reached.
+	fullBackend := newMockControlBackend("sim", true)
+	fullBackend.rejectSubscribe = true
+	fullSrv := web.NewServerWithControl(&mockDesigner{}, newMockExporter(), fullBackend)
+	recFull := httptest.NewRecorder()
+	fullSrv.Handler().ServeHTTP(recFull, httptest.NewRequest(http.MethodGet, "/api/control/stream", nil))
+	if recFull.Code != http.StatusServiceUnavailable {
+		t.Errorf("full SSE subscriber hub status = %d, want 503; body=%s", recFull.Code, recFull.Body.String())
+	}
+
+	// 6. Buffered transition pushed between Subscribe() and SSE header write must not be dropped.
+	bufBackend := &bufferedTransitionBackend{
+		mockControlBackend: newMockControlBackend("sim", true),
+	}
+	bufSrv := web.NewServerWithControl(&mockDesigner{}, newMockExporter(), bufBackend)
+	ctxStream, cancelStream := context.WithCancel(context.Background())
+	reqStream := httptest.NewRequest(http.MethodGet, "/api/control/stream", nil).WithContext(ctxStream)
+	recStream := httptest.NewRecorder()
+	doneStream := make(chan struct{})
+	go func() {
+		defer close(doneStream)
+		bufSrv.Handler().ServeHTTP(recStream, reqStream)
+	}()
+	time.Sleep(30 * time.Millisecond)
+	cancelStream()
+	<-doneStream
+	if recStream.Code != http.StatusOK || !strings.Contains(recStream.Body.String(), `"TRIPPED"`) {
+		t.Errorf("expected buffered TRIPPED transition to be streamed (status=%d), got body=%s", recStream.Code, recStream.Body.String())
+	}
+}
+
+type bufferedTransitionBackend struct {
+	*mockControlBackend
+}
+
+func (b *bufferedTransitionBackend) Subscribe() (<-chan model.ControlStatus, func()) {
+	ch, unsub := b.mockControlBackend.Subscribe()
+	st := b.Status()
+	st.State = "TRIPPED"
+	st.InterlockActive = true
+	st.UpdatedAt = time.Now().Add(time.Second)
+	b.Publish(st)
+	return ch, unsub
 }

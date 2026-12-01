@@ -344,11 +344,14 @@ func (c *ModbusRTUClient) roundTrip(ctx context.Context, slaveID, expectedFC uin
 		return nil, fmt.Errorf("modbus: set deadline: %w", err)
 	}
 
-	// Interrupt blocked serial Read/Write immediately if ctx is canceled mid-transaction.
+	// Interrupt blocked serial Read/Write immediately if ctx is canceled mid-transaction,
+	// joining the watcher goroutine before releasing c.mu so it cannot race the next tx.
 	doneCh := make(chan struct{})
-	defer close(doneCh)
+	var watcherDone chan struct{}
 	if ctx.Done() != nil {
+		watcherDone = make(chan struct{})
 		go func() {
+			defer close(watcherDone)
 			select {
 			case <-ctx.Done():
 				_ = c.transport.SetDeadline(time.Now())
@@ -356,6 +359,12 @@ func (c *ModbusRTUClient) roundTrip(ctx context.Context, slaveID, expectedFC uin
 			}
 		}()
 	}
+	defer func() {
+		close(doneCh)
+		if watcherDone != nil {
+			<-watcherDone
+		}
+	}()
 
 	if err := writeAll(c.transport, req); err != nil {
 		return nil, classifyIOError(ctx, err)

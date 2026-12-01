@@ -225,10 +225,10 @@ func (c *Controller) Tick(ctx context.Context, hal model.HardwareHAL, dt time.Du
 	cmd := c.Step(readings, readErr, dt, now)
 	applyErr := hal.ApplyCommands(ctx, cmd)
 
-	// If writing normal commands to hardware failed (e.g. RS-485 bus/VFD write failure),
-	// latch the interlock immediately and attempt a best-effort fail-safe coil/actuator write
-	// so the controller never stays NORMAL while actuators are frozen.
-	if applyErr != nil && !cmd.BypassDamperOpen &&
+	// If writing commands to hardware failed (e.g. RS-485 bus/VFD write failure),
+	// ALWAYS trip/keep faultActive = true so ResetInterlock() is blocked while actuators
+	// remain unreachable, and issue a secondary fail-safe write if we hadn't already tripped.
+	if applyErr != nil &&
 		!(ctx != nil && ctx.Err() != nil && (errors.Is(applyErr, context.Canceled) || errors.Is(applyErr, context.DeadlineExceeded))) {
 		c.mu.Lock()
 		ilState := c.interlock.Trip(model.TripSensorFault)
@@ -247,7 +247,9 @@ func (c *Controller) Tick(ctx context.Context, hal model.HardwareHAL, dt time.Du
 		c.status.UpdatedAt = now
 		c.mu.Unlock()
 
-		_ = hal.ApplyCommands(ctx, failCmd)
+		if !cmd.BypassDamperOpen {
+			_ = hal.ApplyCommands(ctx, failCmd)
+		}
 	}
 
 	status := c.Status()

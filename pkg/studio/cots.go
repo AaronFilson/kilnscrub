@@ -355,7 +355,7 @@ func selectSinglePackedColumn(project StudioProject, design model.ScrubberDesign
 				Source:      "Ershigs / Beetle Plastics / US Plastic Industrial FRP",
 				UnitCostUSD: cost,
 				WeightKg:    weight,
-				Notes:       fmt.Sprintf("Vacuum-rated FRP column (true bore %.1f\", snapped from %.1f\") avoids thin-wall HDPE drum collapse; protected by 200 F hardwired snap-disc + 210 F software interlock.", spec.actualID, reqIn),
+				Notes:       fmt.Sprintf("Vacuum-rated FRP column (true bore %.1f\", snapped from %.1f\") avoids thin-wall HDPE drum collapse; protected by 200 F hardwired snap-disc + 200 F software interlock.", spec.actualID, reqIn),
 			}
 		} else {
 			cost := round2(spec.baseCost * math.Max(0.85, heightFt/8.0))
@@ -368,7 +368,7 @@ func selectSinglePackedColumn(project StudioProject, design model.ScrubberDesign
 				Source:      "SupplyHouse / US Plastic / McMaster-Carr",
 				UnitCostUSD: cost,
 				WeightKg:    weight,
-				Notes:       fmt.Sprintf("Vacuum-rated Sch 80 CPVC pipe (true bore %.2f\", snapped from %.1f\"); requires independent hardwired 200 F manual-reset snap-disc + 210 F software backup bypass interlock.", spec.actualID, reqIn),
+				Notes:       fmt.Sprintf("Vacuum-rated Sch 80 CPVC pipe (true bore %.2f\", snapped from %.1f\"); requires independent hardwired 200 F manual-reset snap-disc + 200 F software backup bypass interlock.", spec.actualID, reqIn),
 			}
 		}
 	}
@@ -761,7 +761,7 @@ func selectSensorKitForTier(tier string, design model.ScrubberDesign) COTSPart {
 		Source:      "AutomationDirect / Dwyer / Belimo / Honeywell / Atlas Scientific",
 		UnitCostUSD: round2(rpiModbusAutomationCost + damperCost + hardwiredSafetyCost),
 		WeightKg:    14.5,
-		Notes:       fmt.Sprintf(`Includes independent NFPA 86 hardwired 200 F manual-reset bimetallic snap-disc + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Raspberry Pi + RS-485 Modbus RTU I/O, Type-K flue TC, Pt100 quench RTD (210 F software backup), Dwyer +/-2 inWC digital draft transmitter, 0.25 GPM paddle flow switch, pH probe, modulating spray valve, and %.0f" spring-return fail-open bypass damper.`, ductIn),
+		Notes:       fmt.Sprintf(`Includes independent NFPA 86 hardwired 200 F manual-reset bimetallic snap-disc + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Raspberry Pi + RS-485 Modbus RTU I/O, Type-K flue TC, Pt100 quench RTD (200 F software backup), Dwyer +/-2 inWC digital draft transmitter, 0.25 GPM paddle flow switch, pH probe, modulating spray valve, and %.0f" spring-return fail-open bypass damper.`, ductIn),
 	}
 }
 
