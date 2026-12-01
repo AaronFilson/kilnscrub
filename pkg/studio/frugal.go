@@ -1015,6 +1015,10 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		pDesign = float64(model.StandardPressurePa)
 	}
 	pAmb := prof.ambientPa
+	if p.IsLocalCeramic() && design.Input.AmbientPressurePa > 0 &&
+		math.Abs(float64(design.Input.AmbientPressurePa-model.StandardPressurePa)) >= 1.0 {
+		pAmb = float64(design.Input.AmbientPressurePa)
+	}
 	qLocal := qGas * (pDesign / pAmb)
 	rhoLocal := rhoG * (pAmb / pDesign)
 
@@ -1136,7 +1140,12 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		}
 		stackReheatF = round1(condExitF)
 		tStackK := float64(model.FahrenheitToKelvin(stackReheatF))
-		rhoStack := (pAmb * mwStack) / (model.UniversalGasConst * tStackK)
+		mwLocalStack := mwStack
+		if pSatStack, psErr := thermo.WaterPsat(model.Kelvin(tStackK)); psErr == nil && pAmb > 0 {
+			yH2O := math.Max(0.02, math.Min(0.90, float64(pSatStack)/pAmb))
+			mwLocalStack = yH2O*0.01801528 + (1.0-yH2O)*0.0298
+		}
+		rhoStack := (pAmb * mwLocalStack) / (model.UniversalGasConst * tStackK)
 		natBuoyInWC := math.Max(0.0, (gAccel*chimneyM*(rhoAmb-rhoStack))/paPerInWC-chimneyFrictionInWC)
 		availDraftInWC = round3(natBuoyInWC + steam.ejectorDraftInWC + effGravityAssist)
 		steamPumpOffGrid := zeroElec || pumpMode != LocalPumpManualTreadle
@@ -1217,7 +1226,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		}
 		tStackK := float64(model.FahrenheitToKelvin(stackReheatF))
 		rhoStack := (pAmb * mwStack) / (model.UniversalGasConst * tStackK)
-		natBuoyInWC := (gAccel * chimneyM * (rhoAmb - rhoStack)) / paPerInWC
+		natBuoyInWC := math.Max(0.0, (gAccel*chimneyM*(rhoAmb-rhoStack))/paPerInWC-chimneyFrictionInWC)
 		const localFanStaticInWC = 1.80 // local 12V solar / 230V jua-kali low-dP centrifugal/radiator fan
 		availDraftInWC = round3(localFanStaticInWC + natBuoyInWC)
 		powerWatts = 520.0 // 370 W (0.5 HP 230V 50Hz domestic monoblock pump) + 150 W local low-dP fan
@@ -1344,7 +1353,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		sumpPoolSubIn = 0.50
 		bedDPInWC = 0.150     // 1.4 m horizontal co-current drenched stoneware Raschig-ring trough
 		sumpPoolDPInWC = 1.80 // 0.65 inWC surge-damped 0.5" S-vane skimmer + 1.15 inWC 2-stage ceramic sieve tray
-		reqDraftInWC = round3(kilnDraftReq + bedDPInWC + sumpPoolDPInWC + terracottaDemisterDPInWC)
+		reqDraftInWC = round3(kilnDraftReq + bedDPInWC + sumpPoolDPInWC + terracottaDemisterDPInWC + extraAfterburnerDP)
 		evapMakeupLitersHr := evapGPM*litersPerUSGal*60.0 + steam.steamWaterLHr
 		jerrycansPerHr = int(math.Ceil(evapMakeupLitersHr / 20.0))
 		treadleMinPerHr = 0.0
@@ -1391,9 +1400,9 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		tarMitigationNote = fmt.Sprintf("HEAVY TAR & SOOT WARNING (%s without Afterburner): Raw coal, peat/turf, or ag-biomass smoke will rapidly coat wet ceramic rings with sticky creosote/phenolic tar! Enable Local Secondary-Air Masonry Smoke-Burner / Afterburner (+$%.0f, 0 W) to crack 70-85%% of tar thermally before Stage 1.", design.Input.FuelType, 95.0*prof.costScale)
 	}
 	coarseAshPct := 90.5
-	if bedDepthM >= 1.30 {
-		coarseAshPct = 92.5
-	} else if bedDepthM <= 1.12 {
+	if bedDepthM >= 1.05 {
+		coarseAshPct = 92.0
+	} else if bedDepthM <= 0.92 {
 		coarseAshPct = 88.5
 	}
 	submicronPct := 30.0
@@ -1444,7 +1453,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 			steam.nozzleVelMS, steam.nozzleMach, submicronPct, hclPct, coarseAshPct, powerWatts, steam.steamWaterLHr,
 		)
 	}
-	thermalImmunityNote := "ZERO-MELTDOWN CERAMIC IMMUNITY: Fired firebrick, IS 651 salt-glazed stoneware (SWG) pipes, potter-extruded unglazed stoneware Raschig rings, and hand-formed terracotta chevron baffles tolerate >1,800 F (980 C) dry-run exhaust indefinitely without melting — completely eliminating the 200 F / 210 F CPVC plastic meltdown risk and electric fail-safe bypass actuators."
+	thermalImmunityNote := "ZERO-MELTDOWN CERAMIC IMMUNITY: Fired firebrick, IS 651 salt-glazed stoneware (SWG) pipes, potter-extruded unglazed stoneware Raschig rings, and hand-formed terracotta chevron baffles tolerate >1,800 F (980 C) dry-run exhaust indefinitely without melting — completely eliminating the 200 F CPVC plastic meltdown risk and electric fail-safe bypass actuators."
 
 	if pumpMode == LocalPumpSumpPoolNoPump && steam.steamEnabled {
 		// Phase 14 High-Capture Sump-Pool Config: flooded sump-level 60 psig ejector + 1.4 m
@@ -1463,7 +1472,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	costs := computeLocalCeramicCosts(p, design, prof, bedDiaIn, bedDepthM, chimneyM, tankLiters, alkali)
 	localCurrency := formatLocalCurrency(costs.totalUSD, prof)
 
-	packingMaterial := fmt.Sprintf(`1" Potter-Extruded Unglazed Stoneware Raschig Rings (%.0f cu.ft., voidage 70%%, %.2f m deep, fired Cone 6-10 in studio kiln)`, costs.ringCuFt, bedDepthM)
+	packingMaterial := fmt.Sprintf(`1" Potter-Extruded Unglazed Stoneware Raschig Rings (%.0f cu.ft., voidage 74%%, %.2f m deep, fired Cone 6-10 in studio kiln)`, costs.ringCuFt, bedDepthM)
 
 	localMaterials := []string{
 		fmt.Sprintf("Stage 1 & Recuperator: %s (~$%.0f) — refractory masonry quench chamber rated >1,800 F dry-run", prof.pipeLocalSpec, costs.quenchChamberUSD),
@@ -1742,13 +1751,33 @@ func buildLocalCeramicCOTSSummary(project StudioProject, design model.ScrubberDe
 	bedDepthM := localCeramicBedDepthM(design.Input.KilnVolumeCuFt)
 	costs := computeLocalCeramicCosts(p, design, prof, frugal.BedDiameterIn, bedDepthM, frugal.ChimneyHeightM, frugal.GravityTankLiters, alkali)
 
-	// Recalculate actual % of flooding velocity for the wide masonry column (very conservative ~12-25%).
+	// Recalculate actual % of flooding velocity for the wide masonry column at local barometric
+	// pressure using stoneware Raschig-ring packing factor (Fp = 580 1/m).
 	bedDiaM := float64(model.InchesToMeters(frugal.BedDiameterIn))
 	bedArea := math.Pi * bedDiaM * bedDiaM / 4.0
 	actualPctFlood := 18.0
-	if bedArea > 0 && design.PackedBed.FloodingVelocity > 0 && design.QuenchedGas.VolumetricFlow > 0 {
-		vSup := float64(design.QuenchedGas.VolumetricFlow) / bedArea
-		actualPctFlood = round2(math.Min(70.0, math.Max(5.0, (vSup/float64(design.PackedBed.FloodingVelocity))*100.0)))
+	if bedArea > 0 && design.QuenchedGas.VolumetricFlow > 0 {
+		pDesign := float64(design.QuenchedGas.Pressure)
+		if pDesign <= 0 {
+			pDesign = float64(model.StandardPressurePa)
+		}
+		pAmb := prof.ambientPa
+		if p.IsLocalCeramic() && design.Input.AmbientPressurePa > 0 &&
+			math.Abs(float64(design.Input.AmbientPressurePa-model.StandardPressurePa)) >= 1.0 {
+			pAmb = float64(design.Input.AmbientPressurePa)
+		}
+		qLocal := float64(design.QuenchedGas.VolumetricFlow) * (pDesign / pAmb)
+		rhoLocal := float64(design.QuenchedGas.Density) * (pAmb / pDesign)
+		gMass := float64(design.QuenchedGas.MassFlow)
+		lMass := frugal.SprayFlowLPM / 60.0 // ~kg/s water
+		vFlood := float64(design.PackedBed.FloodingVelocity)
+		if vf, err := scrubber.EckertFloodingVelocity(lMass, gMass, rhoLocal, float64(model.WaterDensity), 580.0, 0.001); err == nil && vf > 0 {
+			vFlood = float64(vf)
+		}
+		if vFlood > 0 {
+			vSup := qLocal / bedArea
+			actualPctFlood = round2(math.Min(85.0, math.Max(5.0, (vSup/vFlood)*100.0)))
+		}
 	}
 
 	quenchPart := COTSPart{
@@ -1829,7 +1858,7 @@ func buildLocalCeramicCOTSSummary(project StudioProject, design model.ScrubberDe
 		SKU:         "LOCAL-STONEWARE-RINGS-1IN",
 		Name:        `1" Potter-Extruded Unglazed Stoneware Raschig Rings (1 cu.ft.)`,
 		NominalIn:   1.0,
-		Material:    "Unglazed Grogged Stoneware Clay Fired to Cone 6-10 (70% Voidage, Acid & >1,800 F Proof)",
+		Material:    "Unglazed Grogged Stoneware Clay Fired to Cone 6-10 (74% Voidage, Acid & >1,800 F Proof)",
 		Source:      "Potter's Own Clay Extruder & Regular Kiln Firings",
 		UnitCostUSD: prof.ringCostPerCuFt,
 		WeightKg:    21.0,

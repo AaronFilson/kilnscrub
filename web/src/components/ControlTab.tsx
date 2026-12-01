@@ -152,16 +152,29 @@ export function ControlTab({
     }
   };
 
+  const maxTempF =
+    config?.safety?.max_quench_outlet_temp_k && config.safety.max_quench_outlet_temp_k > 273.15
+      ? kToF(config.safety.max_quench_outlet_temp_k)
+      : 200.0;
+  const minFlowGPM =
+    config?.safety?.min_water_flow_m3_s && config.safety.min_water_flow_m3_s > 0
+      ? config.safety.min_water_flow_m3_s * 15850.323141489
+      : 0.25;
+  const minSumpPH = config?.safety?.min_sump_ph ?? 6.5;
+  const maxSumpPH = config?.safety?.max_sump_ph ?? 9.5;
+  const quenchSliderMaxF = Math.max(160, Math.min(195, Math.floor(maxTempF) - 5));
+  const clampedQuenchInputF = Math.min(quenchInputF, quenchSliderMaxF);
+
   const handleApplySetpoints = async () => {
     setBusy(true);
     try {
       const cfg = await postControlSetpoint({
         target_draft_in_wc: draftInput,
-        quench_setpoint_f: quenchInputF,
+        quench_setpoint_f: clampedQuenchInputF,
       });
       setConfig(cfg);
       setErrorMsg("");
-      onToast(`Setpoints updated: ${draftInput.toFixed(2)} inWC, ${quenchInputF}°F`);
+      onToast(`Setpoints updated: ${draftInput.toFixed(2)} inWC, ${clampedQuenchInputF}°F`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setErrorMsg(msg);
@@ -187,11 +200,6 @@ export function ControlTab({
       setBusy(false);
     }
   };
-
-  const maxTempF =
-    config?.safety?.max_quench_outlet_temp_k && config.safety.max_quench_outlet_temp_k > 273.15
-      ? kToF(config.safety.max_quench_outlet_temp_k)
-      : 200.0;
 
   const isTripped = !!(
     status &&
@@ -317,7 +325,7 @@ export function ControlTab({
         <div style={{ fontSize: 12.5, color: "#e2e8f0" }}>
           {isTripped
             ? `Trip Reason: ${status?.commands.trip_reason || "INTERLOCK_ACTIVE"} · Blower VFD 0%, Spray Valve 100%, Bypass Damper OPEN. Clear active fault before pressing Reset Interlock.`
-            : `Aligned hardwired + software CPVC cutoff: ${fmt(maxTempF, 0)}°F · Min quench flow: 0.25 GPM · De-energize-to-trip fail-safe polarity active.`}
+            : `Aligned hardwired + software CPVC cutoff: ${fmt(maxTempF, 0)}°F · Min quench flow: ${fmt(minFlowGPM, 2)} GPM · De-energize-to-trip fail-safe polarity active.`}
         </div>
         {errorMsg && (
           <div style={{ marginTop: 6, color: "#fca5a5", fontSize: 12 }}>
@@ -342,12 +350,12 @@ export function ControlTab({
           <div className="kpi-card">
             <div className="kpi-label">Quench Water Flow</div>
             <div className="kpi-value">{fmt(status.readings.water_flow_gpm, 2)} GPM</div>
-            <div className="kpi-sub">Min trip: 0.25 GPM</div>
+            <div className="kpi-sub">Min trip: {fmt(minFlowGPM, 2)} GPM</div>
           </div>
           <div className="kpi-card" style={{ ["--kpi-accent" as string]: "var(--accent-packed)" }}>
             <div className="kpi-label">Sump pH</div>
             <div className="kpi-value">{fmt(status.readings.sump_ph, 2)}</div>
-            <div className="kpi-sub">Target band: 6.5 – 9.5</div>
+            <div className="kpi-sub">Target band: {fmt(minSumpPH, 1)} – {fmt(maxSumpPH, 1)}</div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label">VFD / Spray Valve</div>
@@ -414,15 +422,15 @@ export function ControlTab({
           <div className="control" style={{ marginBottom: 12 }}>
             <div className="control-row">
               <label htmlFor="in-ctrl-quench">Quench Outlet Setpoint (°F)</label>
-              <span className="control-val">{quenchInputF} °F</span>
+              <span className="control-val">{clampedQuenchInputF} °F</span>
             </div>
             <input
               id="in-ctrl-quench"
               type="range"
               min={150}
-              max={195}
+              max={quenchSliderMaxF}
               step={1}
-              value={quenchInputF}
+              value={clampedQuenchInputF}
               onChange={(e) => setQuenchInputF(parseFloat(e.target.value))}
             />
           </div>
@@ -443,8 +451,8 @@ export function ControlTab({
           </h3>
           {supportsFault ? (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" className="btn btn-danger" disabled={busy} onClick={() => handleFault("heat_spike", 220)}>
-                Inject Heat Spike (220°F)
+              <button type="button" className="btn btn-danger" disabled={busy} onClick={() => handleFault("heat_spike", 600)}>
+                Inject Heat Spike (+600°F Surge)
               </button>
               <button type="button" className="btn btn-danger" disabled={busy} onClick={() => handleFault("water_loss")}>
                 Cut Quench Water

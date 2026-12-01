@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -1679,5 +1680,86 @@ func TestSizingFlagsApplyExplicitSaltFuelToggle(t *testing.T) {
 				t.Fatalf("SaltRateLbsPerHr = %.2f, want %.2f", got.SaltRateLbsPerHr, tc.saltRate)
 			}
 		})
+	}
+}
+
+func TestCLIParitySulfurAltitudeGuideAndLocalExport(t *testing.T) {
+	ctx := context.Background()
+	// 1. design --fuel coal --fuel-sulfur-pct 3.5 --ambient-pressure 66800
+	var out, errBuf bytes.Buffer
+	if err := run(ctx, []string{"design", "--fuel", "coal", "--fuel-sulfur-pct", "3.5", "--ambient-pressure", "66800", "--json"}, &out, &errBuf); err != nil {
+		t.Fatalf("design --fuel coal --fuel-sulfur-pct 3.5 --ambient-pressure 66800 failed: %v", err)
+	}
+	var designOut model.ScrubberDesign
+	if err := json.Unmarshal(out.Bytes(), &designOut); err != nil {
+		t.Fatalf("unmarshal design json: %v", err)
+	}
+	if math.Abs(designOut.Input.FuelSulfurPct-3.5) > 1e-9 || math.Abs(float64(designOut.Input.AmbientPressurePa)-66800) > 1.0 {
+		t.Fatalf("expected sulfur=3.5%% and pressure=66800 Pa, got sulfur=%.2f pressure=%.0f", designOut.Input.FuelSulfurPct, designOut.Input.AmbientPressurePa)
+	}
+	if designOut.Input.SaltRateLbsPerHr != 0 || designOut.PackedBed.HClInletPPM != 0 {
+		t.Fatalf("expected unsalted --fuel coal to clear SaltRateLbsPerHr and HClInletPPM, got salt=%.2f hcl=%.1f", designOut.Input.SaltRateLbsPerHr, designOut.PackedBed.HClInletPPM)
+	}
+	if designOut.PackedBed.SO2InletPPM < 1100.0 {
+		t.Fatalf("expected high SO2 at 3.5%% sulfur, got %.1f ppm", designOut.PackedBed.SO2InletPPM)
+	}
+
+	// 2. guide accepts sizing flags (--kiln-volume 40 --fuel coal --local-afterburner)
+	out.Reset()
+	errBuf.Reset()
+	if err := run(ctx, []string{"guide", "--build-path", "local_ceramic_masonry", "--zero-electricity", "--local-region", "cusco_andes", "--local-afterburner", "--kiln-volume", "40", "--fuel", "coal"}, &out, &errBuf); err != nil {
+		t.Fatalf("guide with sizing flags failed: %v (stderr=%s)", err, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "40.0 cu.ft.") || !strings.Contains(out.String(), "Stage 0") {
+		t.Fatalf("expected 40.0 cu.ft. and Stage 0 in guide output")
+	}
+
+	// 2b. guide --preset gas_soda_14 --fuel coal_salt populates default salt rate and HCl, and
+	// --zero-electricity clears include_plume_diluter cleanly on a saved project.
+	out.Reset()
+	errBuf.Reset()
+	if err := run(ctx, []string{"guide", "--preset", "gas_soda_14", "--fuel", "coal_salt"}, &out, &errBuf); err != nil {
+		t.Fatalf("guide --preset gas_soda_14 --fuel coal_salt failed: %v", err)
+	}
+	if strings.Contains(out.String(), "0.0 lbs/hr") || !strings.Contains(out.String(), "NaHCO3") {
+		t.Fatalf("expected coal_salt preset switch to enable salt HCl dosing")
+	}
+	dilProj := studio.DefaultProject()
+	dilProj.IncludePlumeDiluter = true
+	dilPath := filepath.Join(t.TempDir(), "dil-proj.json")
+	if err := studio.SaveProject(dilPath, dilProj); err != nil {
+		t.Fatalf("SaveProject(dil): %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if err := run(ctx, []string{"guide", "--project", dilPath, "--zero-electricity"}, &out, &errBuf); err != nil {
+		t.Fatalf("guide --project <diluter> --zero-electricity failed: %v", err)
+	}
+
+	// 3. export on local_ceramic_masonry skips metal STL/DXF and writes local ceramic BOMs + note
+	proj := studio.GlobalUrbanSolidFuelProject(studio.LocalRegionNairobi, model.FuelWoodSalt, studio.LocalDraftNaturalChimney)
+	tmpDir := t.TempDir()
+	projPath := filepath.Join(tmpDir, "local-proj.json")
+	if err := studio.SaveProject(projPath, proj); err != nil {
+		t.Fatalf("SaveProject: %v", err)
+	}
+	expDir := filepath.Join(tmpDir, "out")
+	out.Reset()
+	errBuf.Reset()
+	if err := run(ctx, []string{"export", "--project", projPath, "--out", expDir}, &out, &errBuf); err != nil {
+		t.Fatalf("export local_ceramic_masonry failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(expDir, "scrubber.stl")); !os.IsNotExist(err) {
+		t.Fatalf("expected scrubber.stl to be skipped for local_ceramic_masonry")
+	}
+	bomCSVBytes, err := os.ReadFile(filepath.Join(expDir, "bom.csv"))
+	if err != nil {
+		t.Fatalf("expected bom.csv to be written: %v", err)
+	}
+	if strings.Contains(string(bomCSVBytes), "ID Centrifugal Blower") || strings.Contains(string(bomCSVBytes), "316L") {
+		t.Fatalf("expected local_ceramic_masonry bom.csv to reflect local ceramic BOM, not industrial metal blower BOM: %s", string(bomCSVBytes))
+	}
+	if !strings.Contains(errBuf.String(), "skips welded sheet-metal STL/DXF") {
+		t.Fatalf("expected local_ceramic_masonry export notice on stderr, got %q", errBuf.String())
 	}
 }

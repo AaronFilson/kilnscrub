@@ -44,6 +44,7 @@ jobs:
           npm --prefix web ci
           npm --prefix web run typecheck
           npm --prefix web run export:go
+          test -s internal/web/static/index.html
 
       - name: Check gofmt formatting
         run: |
@@ -151,21 +152,35 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22.x'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
 
       - name: Build static binary & run Cypress UI decision-tree suite
         env:
           CGO_ENABLED: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
         run: |
           set -euo pipefail
+          npm --prefix web ci
+          npm --prefix web run export:go
           mkdir -p bin
           go build -trimpath -ldflags="-s -w" -o bin/kilnscrub ./cmd/kilnscrub
           ./bin/kilnscrub ui --addr 127.0.0.1:8888 >/tmp/kilnscrub-e2e.log 2>&1 &
           srv_pid=$!
           trap 'kill "${srv_pid}" 2>/dev/null || true' EXIT
+          ready=0
           for i in $(seq 1 40); do
-            curl -sf http://127.0.0.1:8888/api/health >/dev/null && break
+            if curl -sf http://127.0.0.1:8888/api/health >/dev/null; then
+              ready=1
+              break
+            fi
             sleep 0.25
           done
+          if [ "${ready}" -ne 1 ]; then
+            echo "ERROR: kilnscrub ui failed to become healthy"
+            cat /tmp/kilnscrub-e2e.log || true
+            exit 1
+          fi
           npx --yes cypress@13 run --config-file e2e/cypress.config.mjs
 
   build-matrix:

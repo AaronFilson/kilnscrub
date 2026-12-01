@@ -54,9 +54,19 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
   const [resetCounter, setResetCounter] = useState(0);
   const [scaleSummary, setScaleSummary] = useState("Scale 1:1 m");
 
-  const { project, design, cots, urban, frugal, shop_plan: plan } = evaluation;
+  const { project, design, cots, urban, frugal, shop_plan: plan, architecture_options: arch } = evaluation;
   const isLocal = project.build_path === "local_ceramic_masonry";
   const isDeluxe = project.build_path === "custom_fab_deluxe";
+  const activeMotorHP = arch.eductor.enabled
+    ? arch.eductor.dry_fan_motor_hp
+    : arch.blower_drive.motor_hp > 0
+      ? arch.blower_drive.motor_hp
+      : design.blower.recommended_motor_hp;
+  const activeStaticInWC = arch.eductor.enabled
+    ? arch.eductor.dry_fan_static_inwc
+    : arch.blower_drive.required_static_inwc > 0
+      ? arch.blower_drive.required_static_inwc
+      : design.blower.total_static_pressure_in_wc;
   const prevDeluxeRef = useRef(isDeluxe);
 
   useEffect(() => {
@@ -126,7 +136,9 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
       case "blower":
         return isLocal && frugal
           ? `Stage 4 Exhaust Chimney (${fmt(frugal.chimney_height_m, 1)} m / ${fmt(frugal.chimney_height_ft, 0)} ft): Discharges clean scrubbed vapor outdoors above roof eaves (${fmt(frugal.available_draft_inwc, 2)} inWC available vs ${fmt(frugal.required_draft_inwc, 2)} inWC needed).`
-          : `Stage 4 Induced-Draft Blower (${design.blower.recommended_motor_hp} HP): Pulls ${fmt(design.blower.flow_acfm, 0)} ACFM across all stages (${fmt(design.blower.total_static_pressure_in_wc, 1)} inWC) to keep steady kiln draft.`;
+          : arch.eductor.enabled
+            ? `Stage 4 Dry Motive Fan (${activeMotorHP} HP): Supplies ${fmt(arch.eductor.motive_air_cfm, 0)} CFM dry ambient air @ ${fmt(activeStaticInWC, 1)} inWC into the downflow eductor (${fmt(arch.eductor.total_mixed_acfm, 0)} ACFM mixed flow through Stage 3).`
+            : `Stage 4 Induced-Draft Blower (${activeMotorHP} HP): Pulls ${fmt(design.blower.flow_acfm, 0)} ACFM across all stages (${fmt(activeStaticInWC, 1)} inWC) to keep steady kiln draft.`;
       default:
         return "Click any stage button above to zoom in and see what that section does, or drag the 3D model to explore.";
     }
@@ -271,7 +283,7 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
           <div className="kpi-label">
             <span>Estimated Build Cost</span>
             <span className="unit-literal">
-              {isLocal && frugal ? `${fmt(frugal.power_watts, 0)} W` : `${design.blower.recommended_motor_hp} HP`}
+              {isLocal && frugal ? `${fmt(frugal.power_watts, 0)} W` : `${activeMotorHP} HP`}
             </span>
           </div>
           <div className="kpi-value">{fmtUSD(cots.estimated_total_usd)}</div>
@@ -339,11 +351,15 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
               {isLocal ? "All-Ceramic >1800°F" : "CPVC 200°F Cutoff"}
             </span>
           </div>
-          <div className="kpi-value">{fmt(quenchOutF, 1)} °F</div>
+          <div className="kpi-value">
+            {units === "mm" ? `${fmt((quenchOutF - 32) * (5 / 9), 1)} °C` : `${fmt(quenchOutF, 1)} °F`}
+          </div>
           <div className="kpi-sub">
             {isLocal && frugal
               ? `Draft ${frugal.draft_feasible ? "OK" : "Short"} (${frugal.draft_margin_inwc >= 0 ? "+" : ""}${fmt(frugal.draft_margin_inwc, 2)} inWC)`
-              : `Spray ${fmt(design.quench.total_spray_water_gpm, 2)} GPM · ${fmt(design.blower.total_static_pressure_in_wc, 1)} inWC`}
+              : units === "mm"
+                ? `Spray ${fmt(design.quench.total_spray_water_gpm * 3.78541, 1)} L/min · ${fmt(activeStaticInWC, 1)} inWC`
+                : `Spray ${fmt(design.quench.total_spray_water_gpm, 2)} GPM · ${fmt(activeStaticInWC, 1)} inWC`}
           </div>
         </div>
       </section>
@@ -704,7 +720,7 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
           </div>
         )}
 
-        {detailTab === "charts" && <EngineeringCharts design={design} />}
+        {detailTab === "charts" && <EngineeringCharts design={design} evaluation={evaluation} units={units} />}
 
         {detailTab === "notices" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

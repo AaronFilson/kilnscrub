@@ -19,6 +19,7 @@ const (
 
 	// Supported simulation fault-injection actions for POST /api/control/fault.
 	FaultActionHeatSpike        = "heat_spike"
+	FaultActionClearHeatSpike   = "clear_heat_spike"
 	FaultActionWaterLoss        = "water_loss"
 	FaultActionClearWaterLoss   = "clear_water_loss"
 	FaultActionSensorFault      = "sensor_fault"
@@ -115,6 +116,18 @@ func (s *Server) handleControlStream(w http.ResponseWriter, r *http.Request) {
 	if unsubscribe != nil {
 		defer unsubscribe()
 	}
+	var buffered model.ControlStatus
+	hasBuffered := false
+	select {
+	case st, ok := <-ch:
+		if !ok {
+			writeJSONError(w, http.StatusServiceUnavailable, "too many active telemetry subscribers")
+			return
+		}
+		buffered = st
+		hasBuffered = true
+	default:
+	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -123,7 +136,17 @@ func (s *Server) handleControlStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 
-	if err := writeSSEStatus(rc, w, flusher, b.Status()); err != nil {
+	if hasBuffered {
+		if err := writeSSEStatus(rc, w, flusher, buffered); err != nil {
+			return
+		}
+		latest := b.Status()
+		if latest.UpdatedAt.After(buffered.UpdatedAt) {
+			if err := writeSSEStatus(rc, w, flusher, latest); err != nil {
+				return
+			}
+		}
+	} else if err := writeSSEStatus(rc, w, flusher, b.Status()); err != nil {
 		return
 	}
 
@@ -305,6 +328,7 @@ func (s *Server) handleControlFault(w http.ResponseWriter, r *http.Request) {
 	action := strings.ToLower(strings.TrimSpace(req.Action))
 	switch action {
 	case FaultActionHeatSpike,
+		FaultActionClearHeatSpike,
 		FaultActionWaterLoss,
 		FaultActionClearWaterLoss,
 		FaultActionSensorFault,

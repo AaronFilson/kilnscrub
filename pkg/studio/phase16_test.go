@@ -159,6 +159,31 @@ func TestPhase16GlobalUrbanRegionsAndAltitudePhysics(t *testing.T) {
 		t.Errorf("expected Cusco 3400m column diameter (%.0f in) > sea-level (%.0f in) due to +52%% lower air density",
 			cuscoRes.Frugal.BedDiameterIn, seaRes.Frugal.BedDiameterIn)
 	}
+	if math.Abs(float64(cuscoRes.Design.Input.AmbientPressurePa)-66800.0) > 1.0 || cuscoRes.Design.Quench.OutletTemp.Fahrenheit() >= 170.0 {
+		t.Errorf("expected Cusco barometric pressure 66800 Pa & T_sat < 170 F, got P=%.0f Pa T=%.1f F",
+			cuscoRes.Design.Input.AmbientPressurePa, cuscoRes.Design.Quench.OutletTemp.Fahrenheit())
+	}
+	if cuscoRes.Recirculation.BakingSodaLbsPerFiring <= 0 || cuscoRes.Urban.Drain.BakingSodaLbsPerFiring <= 0 {
+		t.Errorf("expected non-zero SO2 alkali demand for Cusco non-salt peat firing, got recirc=%.1f drain=%.1f",
+			cuscoRes.Recirculation.BakingSodaLbsPerFiring, cuscoRes.Urban.Drain.BakingSodaLbsPerFiring)
+	}
+
+	// Non-salt coal in standard 316L industrial build must report >0 SO2 alkali demand and StatusCaution corrosion.
+	coalProj := DefaultProject()
+	coalProj.VaporGlazeMode = VaporGlazeNone
+	coalProj.Input.FuelType = model.FuelCoal
+	coalProj.Input.SaltRateLbsPerHr = 0
+	coalRes, err := eval.Evaluate(coalProj)
+	if err != nil {
+		t.Fatalf("non-salt coal eval: %v", err)
+	}
+	if coalRes.Urban.Drain.BakingSodaLbsPerFiring <= 10.0 || coalRes.Recirculation.BakingSodaLbsPerFiring <= 10.0 {
+		t.Errorf("expected substantial SO2 NaHCO3 demand for non-salt coal, got drain=%.1f recirc=%.1f",
+			coalRes.Urban.Drain.BakingSodaLbsPerFiring, coalRes.Recirculation.BakingSodaLbsPerFiring)
+	}
+	if coalRes.Urban.Corrosion.Status != StatusCaution {
+		t.Errorf("expected StatusCaution for non-salt 2%% S coal in standard 316L, got %q", coalRes.Urban.Corrosion.Status)
+	}
 }
 
 func TestPhase16TronaKanwaAndAfterburnerParity(t *testing.T) {
@@ -195,5 +220,76 @@ func TestPhase16TronaKanwaAndAfterburnerParity(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(resNoAB.Frugal.TarMitigationNote), "tar") {
 		t.Errorf("expected tar warning when coal_salt runs without afterburner, got %q", resNoAB.Frugal.TarMitigationNote)
+	}
+}
+
+func TestPhase16SO2SetbacksRecircAndLocalPressureParity(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+
+	// 1. Non-salt coal with < 30 ft property line must trigger IMC 510 / OSHA 5 ppm SO2 setback ActionNeeded,
+	// and never emit "0.0-hr salting", "0.00 lbs HCl", or "odor-free white water vapor".
+	coalProj := DefaultProject()
+	coalProj.VaporGlazeMode = VaporGlazeNone
+	coalProj.Input.FuelType = model.FuelCoal
+	coalProj.Input.SaltRateLbsPerHr = 0
+	coalProj.PropertyLineFt = 20.0
+	coalRes, err := eval.Evaluate(coalProj)
+	if err != nil {
+		t.Fatalf("non-salt coal eval: %v", err)
+	}
+	if coalRes.Urban.Plume.Status != StatusActionNeeded || !strings.Contains(coalRes.Urban.Plume.Summary, "SO2") {
+		t.Errorf("expected StatusActionNeeded with SO2 IMC 510 notice for 20 ft property line, got status=%q summary=%q",
+			coalRes.Urban.Plume.Status, coalRes.Urban.Plume.Summary)
+	}
+	coalGuide := GenerateBuildGuide(coalRes)
+	coalChecklist := GenerateOperationsChecklist(coalRes)
+	for _, bad := range []string{"0.0-hr salting", "0.00 lbs HCl", "0.0-hour active salting", "odor-free white water vapor"} {
+		if strings.Contains(coalRes.Recirculation.Summary, bad) ||
+			strings.Contains(strings.Join(coalRes.Recirculation.ScheduleSteps, "\n"), bad) ||
+			strings.Contains(coalChecklist, bad) {
+			t.Errorf("non-salt coal output contains stale salt-only string %q", bad)
+		}
+	}
+	if !strings.Contains(coalGuide, "IMC 510 / 501.3.1 Hazardous SO2 Setbacks") {
+		t.Errorf("expected IMC 510 hazardous SO2 setbacks in BuildGuide")
+	}
+
+	// 2. coal_salt must surface SO2 / H2SO4 dew-point guidance in CorrosionAssessment.MaterialSummary.
+	coalSalt := DefaultProject()
+	coalSalt.Input.FuelType = model.FuelCoalSalt
+	coalSaltRes, err := eval.Evaluate(coalSalt)
+	if err != nil {
+		t.Fatalf("coal_salt eval: %v", err)
+	}
+	if !strings.Contains(coalSaltRes.Urban.Corrosion.MaterialSummary, "H2SO4") {
+		t.Errorf("expected H2SO4 dew-point note in coal_salt corrosion summary, got %q", coalSaltRes.Urban.Corrosion.MaterialSummary)
+	}
+
+	// 3. 0 W steam sump-pool mode with ZeroElectricity=false must NOT emit 230V RCD pump check in BuildGuide.
+	sumpProj := GlobalUrbanSolidFuelProject(LocalRegionKhurjaDhaka, model.FuelCoal, LocalDraftSteamEjectorHP)
+	sumpProj.ZeroElectricity = false
+	sumpProj.AvailableVoltage = 0
+	sumpProj.LocalPumpMode = LocalPumpSumpPoolNoPump
+	sumpRes, err := eval.Evaluate(sumpProj)
+	if err != nil {
+		t.Fatalf("sump-pool eval: %v", err)
+	}
+	sumpGuide := GenerateBuildGuide(sumpRes)
+	if strings.Contains(sumpGuide, "Local 230V 50Hz Pump & RCD Check") {
+		t.Errorf("0W steam sump-pool BuildGuide must omit 230V electric pump RCD check")
+	}
+	if strings.Contains(sumpGuide, "salt-firing HCl exhaust") {
+		t.Errorf("non-salt coal local ceramic BuildGuide must not say salt-firing HCl exhaust")
+	}
+
+	// 4. Explicit non-default AmbientPressurePa on local_ceramic_masonry must be respected by Frugal.
+	customP := GlobalUrbanSolidFuelProject(LocalRegionNairobi, model.FuelWoodSalt, LocalDraftNaturalChimney)
+	customP.Input.AmbientPressurePa = 75000.0
+	customRes, err := eval.Evaluate(customP)
+	if err != nil {
+		t.Fatalf("custom pressure local ceramic eval: %v", err)
+	}
+	if math.Abs(customRes.Frugal.AmbientPressureKPa-75.0) > 0.2 {
+		t.Errorf("expected Frugal.AmbientPressureKPa ~75.0 for explicit 75000 Pa input, got %.1f", customRes.Frugal.AmbientPressureKPa)
 	}
 }

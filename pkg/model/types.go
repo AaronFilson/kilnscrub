@@ -303,6 +303,8 @@ type PackedBedResult struct {
 	SO2RemovalEfficiency     float64           `json:"so2_removal_efficiency,omitempty"`
 	SulfurAcidDewPointF      float64           `json:"sulfur_acid_dew_point_f,omitempty"`
 	NaHCO3ConsumptionKgPerHr float64           `json:"nahco3_consumption_kg_hr"`
+	NaHCO3HClKgPerHr         float64           `json:"nahco3_hcl_kg_per_hr,omitempty"`
+	NaHCO3SO2KgPerHr         float64           `json:"nahco3_so2_kg_per_hr,omitempty"`
 	RecirculationFlow        CubicMetersPerSec `json:"recirculation_flow_m3_s"`
 	RecirculationFlowGPM     float64           `json:"recirculation_flow_gpm"`
 	SumpPH                   float64           `json:"sump_ph"`

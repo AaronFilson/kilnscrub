@@ -1,37 +1,85 @@
 "use client";
 
 import React from "react";
-import type { ScrubberDesign } from "@/types/kilnscrub";
+import type { ScrubberDesign, StudioEvaluation } from "@/types/kilnscrub";
 import { fmt } from "@/lib/api";
 
 interface EngineeringChartsProps {
   design: ScrubberDesign;
+  evaluation?: StudioEvaluation;
+  units?: "in" | "mm";
 }
 
-export function EngineeringCharts({ design }: EngineeringChartsProps) {
+export function EngineeringCharts({ design, evaluation, units = "in" }: EngineeringChartsProps) {
+  const isLocal = evaluation?.project.build_path === "local_ceramic_masonry";
+  const frugal = evaluation?.frugal;
+  const arch = evaluation?.architecture_options;
   const bd = design.blower.breakdown;
-  const dpBars = [
-    { label: "Duct", val: bd.duct_in_wc, color: "#94a3b8" },
-    { label: "Quench", val: bd.quench_in_wc, color: "#f97316" },
-    { label: "Venturi", val: bd.venturi_in_wc, color: "#eab308" },
-    { label: "Bed", val: bd.packed_bed_in_wc, color: "#10b981" },
-    { label: "Demist", val: bd.demister_in_wc, color: "#14b8a6" },
-    { label: "Draft", val: bd.kiln_draft_in_wc, color: "#38bdf8" },
-  ];
-  const maxDP = Math.max(1, ...dpBars.map((b) => b.val));
+  const dpBars = isLocal && frugal
+    ? [
+        { label: "Draft", val: Math.abs(design.input.target_kiln_draft_in_wc || 0.05), color: "#38bdf8" },
+        ...(frugal.afterburner_enabled ? [{ label: "Stage0", val: 0.015, color: "#f97316" }] : []),
+        { label: "Quench", val: frugal.has_overhead_tank ? 0.03 : 0.65, color: "#fb923c" },
+        { label: "Bed", val: frugal.bed_dp_inwc, color: "#10b981" },
+        ...(frugal.sump_pool_dp_inwc && !frugal.has_overhead_tank
+          ? [{ label: "Sieve", val: Math.max(0, frugal.sump_pool_dp_inwc - 0.65), color: "#eab308" }]
+          : []),
+        { label: "Demist", val: 0.02, color: "#14b8a6" },
+      ]
+    : arch?.eductor.enabled
+      ? [
+          { label: "Draft", val: bd.kiln_draft_in_wc, color: "#38bdf8" },
+          { label: "Bed+Demist", val: bd.packed_bed_in_wc + bd.demister_in_wc, color: "#10b981" },
+          { label: "Pos. Press", val: arch.eductor.positive_pressure_inwc, color: "#eab308" },
+          { label: "Dry Fan", val: arch.eductor.dry_fan_static_inwc, color: "#f97316" },
+        ]
+      : [
+          { label: "Duct", val: bd.duct_in_wc, color: "#94a3b8" },
+          { label: "Quench", val: bd.quench_in_wc, color: "#f97316" },
+          { label: "Venturi", val: bd.venturi_in_wc, color: "#eab308" },
+          { label: "Bed", val: bd.packed_bed_in_wc, color: "#10b981" },
+          { label: "Demist", val: bd.demister_in_wc, color: "#14b8a6" },
+          { label: "Draft", val: bd.kiln_draft_in_wc, color: "#38bdf8" },
+        ];
+  const totalDPInWC = isLocal && frugal
+    ? frugal.required_draft_inwc
+    : arch?.eductor.enabled
+      ? arch.eductor.dry_fan_static_inwc
+      : arch?.blower_drive.required_static_inwc ?? design.blower.total_static_pressure_in_wc;
+  const maxDP = Math.max(isLocal ? 0.25 : 1, ...dpBars.map((b) => b.val));
 
   const effPts = design.venturi.efficiency_curve || [];
   const maxUm = Math.max(2.0, ...effPts.map((p) => p.particle_diameter_um));
 
-  const fanPts = design.blower.fan_curve || [];
-  const sysPts = design.blower.system_curve || [];
+  const op = design.blower.operating_point;
+  const activeFlowACFM = arch?.eductor.enabled
+    ? arch.eductor.motive_air_cfm
+    : op.flow_acfm;
+  const activePressInWC = isLocal && frugal
+    ? frugal.available_draft_inwc
+    : arch?.eductor.enabled
+      ? arch.eductor.dry_fan_static_inwc
+      : arch?.blower_drive.required_static_inwc ?? op.pressure_in_wc;
+  const flowScale = op.flow_acfm > 0 ? activeFlowACFM / op.flow_acfm : 1;
+  const pressScale = op.pressure_in_wc > 0 ? activePressInWC / op.pressure_in_wc : 1;
+
+  const fanPts = (design.blower.fan_curve || []).map((p) => ({
+    flow_acfm: p.flow_acfm * flowScale,
+    pressure_in_wc: p.pressure_in_wc * pressScale,
+  }));
+  const sysPts = (design.blower.system_curve || []).map((p) => ({
+    flow_acfm: p.flow_acfm * flowScale,
+    pressure_in_wc: p.pressure_in_wc * pressScale,
+  }));
   const maxFlow = Math.max(
     100,
+    activeFlowACFM * 1.15,
     ...fanPts.map((p) => p.flow_acfm),
     ...sysPts.map((p) => p.flow_acfm)
   );
   const maxPress = Math.max(
     5,
+    activePressInWC * 1.15,
     ...fanPts.map((p) => p.pressure_in_wc),
     ...sysPts.map((p) => p.pressure_in_wc)
   );
@@ -58,18 +106,21 @@ export function EngineeringCharts({ design }: EngineeringChartsProps) {
       })
       .join(" ");
 
-  const op = design.blower.operating_point;
-  const opX = mL + (Math.min(maxFlow, op.flow_acfm) / maxFlow) * pW;
-  const opY = mT + pH - (Math.min(maxPress, op.pressure_in_wc) / maxPress) * pH;
+  const opX = mL + (Math.min(maxFlow, activeFlowACFM) / maxFlow) * pW;
+  const opY = mT + pH - (Math.min(maxPress, activePressInWC) / maxPress) * pH;
 
   return (
     <div className="charts-grid">
       {/* 1. Pressure Drop Breakdown */}
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">Static Pressure Breakdown (inWC)</h3>
+          <h3 className="card-title">
+            {units === "mm" ? "Static Pressure Breakdown (Pa)" : "Static Pressure Breakdown (inWC)"}
+          </h3>
           <span className="pill info">
-            Total {fmt(design.blower.total_static_pressure_in_wc, 2)} inWC
+            {units === "mm"
+              ? `Total ${fmt(totalDPInWC * 249.089, 0)} Pa (${fmt(totalDPInWC, 2)} inWC)`
+              : `Total ${fmt(totalDPInWC, 2)} inWC`}
           </span>
         </div>
         <svg id="chart-dp" viewBox={`0 0 ${W} ${H}`} width="100%" height={H}>
@@ -91,7 +142,7 @@ export function EngineeringCharts({ design }: EngineeringChartsProps) {
                   fontSize="9.5"
                   fontFamily="monospace"
                 >
-                  {b.val.toFixed(2)}
+                  {units === "mm" ? `${Math.round(b.val * 249.089)}` : b.val.toFixed(2)}
                 </text>
                 <text
                   x={x + bw / 2}
@@ -108,14 +159,48 @@ export function EngineeringCharts({ design }: EngineeringChartsProps) {
         </svg>
       </div>
 
-      {/* 2. Calvert Particulate Capture Curve */}
+      {/* 2. Calvert Particulate Capture Curve / Local Ceramic Capture Profile */}
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">Calvert Particulate Capture Curve</h3>
+          <h3 className="card-title">
+            {isLocal && frugal ? "Local Ceramic Capture Profile" : "Calvert Particulate Capture Curve"}
+          </h3>
           <span className="pill ok">
-            d₅₀ {fmt(design.venturi.cut_diameter_d50_um, 2)} µm
+            {isLocal && frugal
+              ? `HCl ${fmt(frugal.hcl_removal_pct, 1)}% · NaCl ${fmt(frugal.submicron_nacl_capture_pct, 0)}%`
+              : `d₅₀ ${fmt(design.venturi.cut_diameter_d50_um, 2)} µm`}
           </span>
         </div>
+        {isLocal && frugal ? (
+          <svg id="chart-efficiency" viewBox={`0 0 ${W} ${H}`} width="100%" height={H}>
+            <rect x={mL} y={mT} width={pW} height={pH} fill="#0a1320" rx="4" />
+            {[
+              { label: "HCl Gas", val: frugal.hcl_removal_pct, color: "#10b981" },
+              { label: "Coarse Ash", val: frugal.coarse_ash_capture_pct, color: "#f97316" },
+              { label: "Submicron NaCl", val: frugal.submicron_nacl_capture_pct, color: "#38bdf8" },
+              ...((frugal.so2_inlet_ppm ?? 0) > 0
+                ? [{ label: "SO₂ Gas", val: frugal.so2_removal_pct ?? 0, color: "#a78bfa" }]
+                : []),
+            ].map((bar, idx, arr) => {
+              const slot = pW / arr.length;
+              const bw = slot * 0.56;
+              const bh = (Math.min(100, Math.max(0, bar.val)) / 100) * (pH - 18);
+              const x = mL + idx * slot + (slot - bw) / 2;
+              const y = mT + pH - bh;
+              return (
+                <g key={bar.label}>
+                  <rect x={x} y={y} width={bw} height={Math.max(2, bh)} fill={bar.color} rx="4" />
+                  <text x={x + bw / 2} y={y - 5} textAnchor="middle" fill="#e2e8f0" fontSize="10" fontFamily="monospace">
+                    {bar.val.toFixed(1)}%
+                  </text>
+                  <text x={x + bw / 2} y={H - 10} textAnchor="middle" fill="#94a3b8" fontSize="9">
+                    {bar.label}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        ) : (
         <svg
           id="chart-efficiency"
           viewBox={`0 0 ${W} ${H}`}
@@ -182,16 +267,58 @@ export function EngineeringCharts({ design }: EngineeringChartsProps) {
             Particle Diameter (0 – {maxUm.toFixed(1)} µm) · Orange=Ash · Cyan=NaCl
           </text>
         </svg>
+        )}
       </div>
 
-      {/* 3. Blower Fan vs System Curve */}
+      {/* 3. Blower Fan / Passive Draft vs System Curve */}
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">Blower Fan vs. System Curve</h3>
+          <h3 className="card-title">
+            {isLocal && frugal ? "Passive Draft vs. System Budget" : "Blower Fan vs. System Curve"}
+          </h3>
           <span className="pill info">
-            {fmt(op.flow_acfm, 0)} ACFM @ {fmt(op.pressure_in_wc, 1)}&quot;
+            {isLocal && frugal
+              ? units === "mm"
+                ? `Avail ${fmt(frugal.available_draft_inwc * 249.089, 0)} Pa vs Req ${fmt(frugal.required_draft_inwc * 249.089, 0)} Pa`
+                : `Avail ${fmt(frugal.available_draft_inwc, 3)}" vs Req ${fmt(frugal.required_draft_inwc, 3)}"`
+              : units === "mm"
+                ? `${fmt(activeFlowACFM, 0)} ACFM @ ${fmt(activePressInWC * 249.089, 0)} Pa`
+                : `${fmt(activeFlowACFM, 0)} ACFM @ ${fmt(activePressInWC, 1)}"`}
           </span>
         </div>
+        {isLocal && frugal ? (
+          <svg id="chart-fan" viewBox={`0 0 ${W} ${H}`} width="100%" height={H}>
+            <rect x={mL} y={mT} width={pW} height={pH} fill="#0a1320" rx="4" />
+            {[
+              { label: "Required", val: frugal.required_draft_inwc, color: "#f97316" },
+              { label: "Available", val: frugal.available_draft_inwc, color: frugal.draft_feasible ? "#10b981" : "#ef4444" },
+              ...(frugal.steam_enabled ? [{ label: "Ejector", val: frugal.ejector_draft_inwc, color: "#38bdf8" }] : []),
+            ].map((bar, idx, arr) => {
+              const maxD = Math.max(
+                0.25,
+                frugal.required_draft_inwc,
+                frugal.available_draft_inwc,
+                frugal.steam_enabled ? frugal.ejector_draft_inwc : 0
+              );
+              const slot = pW / arr.length;
+              const bw = slot * 0.52;
+              const bh = (bar.val / maxD) * (pH - 18);
+              const x = mL + idx * slot + (slot - bw) / 2;
+              const y = mT + pH - bh;
+              return (
+                <g key={bar.label}>
+                  <rect x={x} y={y} width={bw} height={Math.max(2, bh)} fill={bar.color} rx="4" />
+                  <text x={x + bw / 2} y={y - 5} textAnchor="middle" fill="#e2e8f0" fontSize="10" fontFamily="monospace">
+                    {units === "mm" ? `${Math.round(bar.val * 249.089)} Pa` : `${bar.val.toFixed(3)}"`}
+                  </text>
+                  <text x={x + bw / 2} y={H - 10} textAnchor="middle" fill="#94a3b8" fontSize="10">
+                    {bar.label}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        ) : (
         <svg id="chart-fan" viewBox={`0 0 ${W} ${H}`} width="100%" height={H}>
           <rect x={mL} y={mT} width={pW} height={pH} fill="#0a1320" rx="4" />
           {[0.25, 0.5, 0.75, 1.0].map((g) => {
@@ -214,7 +341,7 @@ export function EngineeringCharts({ design }: EngineeringChartsProps) {
                   fontSize="9"
                   fontFamily="monospace"
                 >
-                  {(g * maxPress).toFixed(0)}&quot;
+                  {units === "mm" ? `${Math.round(g * maxPress * 249.089)}` : `${(g * maxPress).toFixed(0)}"`}
                 </text>
               </g>
             );
@@ -248,6 +375,7 @@ export function EngineeringCharts({ design }: EngineeringChartsProps) {
             Flow (0 – {Math.round(maxFlow)} ACFM) · Cyan=Fan · Green=System
           </text>
         </svg>
+        )}
       </div>
     </div>
   );

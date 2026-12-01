@@ -3,6 +3,7 @@ package studio
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/AaronFilson/kilnscrub/pkg/cad"
 	"github.com/AaronFilson/kilnscrub/pkg/model"
@@ -2090,6 +2091,29 @@ func buildLocalCeramicShopPlan(
 		)
 	}
 
+	if p.LocalAfterburner {
+		abCost := round2(95.0 * prof.costScale)
+		for _, it := range cots.BOM.Items {
+			if strings.Contains(it.Category, "Stage 0") {
+				abCost = it.UnitCostUSD
+				break
+			}
+		}
+		parts = append([]PlanPart{{
+			Num:          0,
+			ID:           "stage0_masonry_afterburner",
+			Label:        "Stage 0: Passive Secondary-Air Masonry Smoke-Burner / Tar Afterburner",
+			Stage:        "Stage 0",
+			Material:     "High-Alumina Firebrick Checkerwork + Preheated Secondary-Air Ports + Pool #1 Tar-Skimming Weir",
+			DimensionsIn: fmt.Sprintf(`%.0f"×18" firebrick checkerwork throat (>750 C, 0.015 inWC dP, 0 W)`, ductIn+4.0),
+			DimensionsMM: fmt.Sprintf("%.0f mm × 455 mm firebrick checkerwork throat (>750 C, 0 W)", (ductIn+4.0)*25.4),
+			SKU:          "LOCAL-STAGE0-AFTERBURNER",
+			Qty:          1,
+			CostUSD:      abCost,
+			Notes:        "Passively inducts preheated secondary air into raw coal/peat/ag-biomass exhaust (>750 C) to thermally crack 70-85% of sticky tars & soot before Stage 1 wet quenching.",
+		}}, parts...)
+	}
+
 	cutList := []CutSheetItem{
 		{
 			PartNum:      1,
@@ -2115,7 +2139,7 @@ func buildLocalCeramicShopPlan(
 			PartNum:      4,
 			Name:         `Potter-Extruded 1" Unglazed Stoneware Raschig Rings`,
 			Shape:        "ceramic",
-			Material:     "Grogged Stoneware Clay Fired to Cone 6-10 (70% Voidage)",
+			Material:     "Grogged Stoneware Clay Fired to Cone 6-10 (74% Voidage)",
 			FlatWidthIn:  1.0,
 			FlatHeightIn: 1.0,
 			Qty:          int(math.Round(ringCuFt * 950.0)), // ~950 rings per cu.ft.
@@ -2192,6 +2216,19 @@ func buildLocalCeramicShopPlan(
 				Notes:        fmt.Sprintf(`Machine %.2f mm choked 316L de Laval nozzle centered coaxially in the mixing throat; insulate S1 steam header with scald guards and hydro-test to 1.5x MAWP before firing.`, fr.SteamNozzleThroatMM),
 			})
 		}
+	}
+
+	if p.LocalAfterburner {
+		cutList = append([]CutSheetItem{{
+			PartNum:      0,
+			Name:         "Stage 0 Firebrick Secondary-Air Checkerwork & Pool #1 Tar-Skimming Weir",
+			Shape:        "masonry",
+			Material:     "High-Alumina Firebrick + Preheated 2×3\" Secondary-Air Slots + Removable Ceramic Louvers",
+			FlatWidthIn:  round1(ductIn + 4.0),
+			FlatHeightIn: 18.0,
+			Qty:          1,
+			Notes:        "Dry-stack open checkerwork bricks right past the kiln bagwall with two 2\"×3\" adjustable brick air-port slides to hold >750 C tar-cracking zone ahead of Stage 1.",
+		}}, cutList...)
 	}
 
 	// Electrical schedule: strictly EMPTY (0 circuits) when zero_electricity == true OR PowerWatts == 0 (steam pump / sump-pool mode)!
@@ -2670,14 +2707,16 @@ func buildLocalCeramicShopPlan(
 		} else {
 			wiringNote = `0V / OFF-GRID STEAM-JET EJECTOR (Zero Electricity): No electrical panel, VFD, or NEC 110.26 working clearance required. Maintain >=36" hot-flue & steam-header S1 clearance, clear access to the certified PRV pull-ring & bronze throttling valve, and inspect braced overhead tank stand before every firing.`
 		}
-	} else if !p.ZeroElectricity && fr.SteamEnabled {
+	} else if !p.ZeroElectricity && fr.SteamEnabled && fr.PowerWatts > 0 {
 		necDepth = 36.0
 		necWidth = 30.0
 		wiringNote = `Hybrid Steam-Ejector Power (~370 W water pump only; zero electric draft fan): Mount weatherproof RCD/GFCI isolator switch in clear view of the 0.5 HP 230V 50Hz domestic pump with >=36" unobstructed dry access, well clear of live steam header S1 and PRV discharge.`
-	} else if !p.ZeroElectricity {
+	} else if !p.ZeroElectricity && fr.PowerWatts > 0 {
 		necDepth = 36.0
 		necWidth = 30.0
 		wiringNote = `Local Hybrid Power (~520 W): Mount weatherproof RCD/GFCI isolator switch in clear view of the 0.5 HP 230V 50Hz domestic pump and low-dP fan with >=36" unobstructed dry access.`
+	} else if fr.SteamEnabled {
+		wiringNote = `0V / OFF-GRID STEAM-JET EJECTOR (0 W Electric, Zero Pump Power): Steam-driven water pump/sump pool eliminates electric motors completely. Maintain >=36" hot-flue & steam-header S1 clearance and clear access to the certified PRV pull-ring & bronze throttling valve.`
 	}
 
 	stageAlign := "passive_masonry_buoyancy"

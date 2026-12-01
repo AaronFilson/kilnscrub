@@ -166,5 +166,15 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
     // 4. Verify Live Control & Telemetry tab receives live SSE state and handles fault/reset.
     cy.get("#tab-control").click();
     cy.contains("SSE LIVE", { timeout: 8000 }).should("be.visible");
+    cy.contains("button", "Cut Quench Water").click();
+    cy.contains("TRIPPED", { timeout: 5000 }).should("be.visible");
+    cy.contains("button", "Reset Interlock").click();
+    cy.contains("Error:", { timeout: 5000 }).should("be.visible");
+    cy.contains("button", "Clear All Faults").click();
+    cy.contains(".kpi-card", "Quench Water Flow", { timeout: 5000 }).should("not.contain", "0.00 GPM");
+    cy.contains("button", "Reset Interlock").click();
+    cy.contains("NORMAL", { timeout: 5000 }).should("be.visible");
+    cy.get("#btn-apply-setpoints").click();
+    cy.contains("Setpoints updated:", { timeout: 5000 }).should("be.visible");
   });
 });

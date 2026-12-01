@@ -166,5 +166,60 @@ describe("Live kilnscrub Binary E2E Decision-Tree Walkthrough", () => {
     assert.equal(cur.local_afterburner, false);
     assert.equal(cur.available_voltage, 240);
     await evalOK(cur, "Back to No-Weld COTS");
+
+    // 3. Verify Build Packet .zip export endpoint returns valid zip bytes.
+    const pktRes = await fetch(`${baseURL}/api/studio/packet`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cur),
+    });
+    assert.equal(pktRes.status, 200);
+    assert.equal(pktRes.headers.get("content-type"), "application/zip");
+    const pktBuf = Buffer.from(await pktRes.arrayBuffer());
+    assert.equal(pktBuf.subarray(0, 2).toString("ascii"), "PK");
+
+    // 4. Verify Live Control API fault/trip/clear/reset cycle.
+    const waitForControlStatus = async (predicate, label, timeoutMs = 3000) => {
+      const deadline = Date.now() + timeoutMs;
+      let lastStatus = null;
+      while (Date.now() < deadline) {
+        const res = await fetch(`${baseURL}/api/control/status`);
+        assert.equal(res.status, 200);
+        lastStatus = await res.json();
+        const st = lastStatus?.status ?? lastStatus;
+        if (predicate(st)) {
+          return st;
+        }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.fail(`Timed out waiting for control status (${label}): ${JSON.stringify(lastStatus)}`);
+    };
+
+    const stRes = await fetch(`${baseURL}/api/control/status`);
+    assert.equal(stRes.status, 200);
+    const waterLossRes = await fetch(`${baseURL}/api/control/fault`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "water_loss" }),
+    });
+    assert.equal(waterLossRes.status, 200);
+    await waitForControlStatus((st) => st.interlock_active === true, "interlock trip");
+
+    const resetBlocked = await fetch(`${baseURL}/api/control/reset`, { method: "POST" });
+    assert.equal(resetBlocked.status, 409);
+
+    const clearRes = await fetch(`${baseURL}/api/control/fault`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "clear_all" }),
+    });
+    assert.equal(clearRes.status, 200);
+    await waitForControlStatus(
+      (st) => st.readings.water_flow_gpm >= 0.25 && st.readings.quench_outlet_temp_k < 366.0,
+      "fault clear recovery"
+    );
+
+    const resetOK = await fetch(`${baseURL}/api/control/reset`, { method: "POST" });
+    assert.equal(resetOK.status, 200);
   });
 });

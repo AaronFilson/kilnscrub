@@ -721,13 +721,24 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 		case PackingMediaDIYCeramicRings:
 			in.PackingName = `3/4" Potter-Extruded Thin-Wall Stoneware Raschig Rings`
 			in.PackingDiameter = model.InchesToMeters(0.75)
-			in.PackingVoidage = 0.72
+			in.PackingVoidage = 0.70
 			in.PackingFactor = 620.0
 		case PackingMediaAquacultureBioballs:
 			in.PackingName = `1.125" High-Surface Aquaculture PP Bio-Balls`
 			in.PackingDiameter = model.InchesToMeters(1.125)
 			in.PackingVoidage = 0.85
 			in.PackingFactor = 210.0
+		}
+	}
+	// Phase 16: Propagate regional altitude barometric pressure & ambient temp for Local Ceramic
+	// builds so Stage 1 quench T_sat, ACFM expansion, and H2SO4 dew points reflect true elevation.
+	if p.IsLocalCeramic() {
+		prof := resolveLocalRegionProfile(p.EffectiveLocalRegion())
+		if in.AmbientPressurePa == 0 || math.Abs(float64(in.AmbientPressurePa-model.StandardPressurePa)) < 1.0 {
+			in.AmbientPressurePa = model.Pascal(prof.ambientPa)
+		}
+		if in.AmbientTempK == 0 || math.Abs(float64(in.AmbientTempK-model.CelsiusToKelvin(20.0))) < 0.1 {
+			in.AmbientTempK = model.Kelvin(prof.ambientTempK)
 		}
 	}
 	return in
@@ -773,6 +784,12 @@ func (p StudioProject) Validate() error {
 	}
 	if p.IsSteamEjector() && p.BuildPath != "" && p.BuildPath != BuildPathLocalCeramic {
 		return fmt.Errorf("local_draft_mode=%q requires build_path=%q (got %q)", p.LocalDraftMode, BuildPathLocalCeramic, p.BuildPath)
+	}
+	if p.LocalAfterburner && p.BuildPath != "" && p.BuildPath != BuildPathLocalCeramic {
+		return fmt.Errorf("local_afterburner=true requires build_path=%q (got %q)", BuildPathLocalCeramic, p.BuildPath)
+	}
+	if p.ZeroElectricity && p.IncludePlumeDiluter {
+		return fmt.Errorf("include_plume_diluter=true cannot be combined with zero_electricity=true")
 	}
 	if p.BuildPath == BuildPathCustomFabDeluxe && p.PackedBedLayout == PackedBedLayoutParallelManifold {
 		return fmt.Errorf("build_path=%q specifies a single filament-wound FRP column with bolted manway and cannot be combined with packed_bed_layout=%q", BuildPathCustomFabDeluxe, PackedBedLayoutParallelManifold)
@@ -921,7 +938,9 @@ func (p StudioProject) Validate() error {
 	if !isFinite(p.AmbientWinterF) || p.AmbientWinterF < -60.0 || p.AmbientWinterF > 120.0 {
 		return fmt.Errorf("ambient_winter_f must be finite and in [-60, 120], got %v", p.AmbientWinterF)
 	}
-	if p.AvailableVoltage != 120 && p.AvailableVoltage != 230 && p.AvailableVoltage != 240 && !(p.ZeroElectricity && p.AvailableVoltage == 0) {
+	allowZeroVoltSteam := p.IsLocalCeramic() && p.IsSteamEjector() &&
+		(p.LocalPumpMode == LocalPumpSteamPPCP || p.LocalPumpMode == LocalPumpSteamJetSyphon || p.LocalPumpMode == LocalPumpSumpPoolNoPump)
+	if p.AvailableVoltage != 120 && p.AvailableVoltage != 230 && p.AvailableVoltage != 240 && !((p.ZeroElectricity || allowZeroVoltSteam) && p.AvailableVoltage == 0) {
 		return fmt.Errorf("available_voltage must be 120, 230, or 240 (or 0 when zero_electricity=true), got %d", p.AvailableVoltage)
 	}
 	if !isFinite(p.GardenHoseGPM) || p.GardenHoseGPM <= 0 || p.GardenHoseGPM > 100.0 {

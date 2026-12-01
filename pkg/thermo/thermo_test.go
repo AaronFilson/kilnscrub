@@ -180,7 +180,7 @@ func TestSolveAdiabaticQuench(t *testing.T) {
 	}
 
 	// Adiabatic saturation for 2400 F kiln flue gas should fall in ~160-190 F (344-361 K),
-	// safely below the 210 F (372.04 K) CPVC protection threshold.
+	// safely below the 200 F (366.48 K) CPVC protection threshold.
 	if res.AdiabaticSatTemp < 340.0 || res.AdiabaticSatTemp > 365.0 {
 		t.Errorf("AdiabaticSatTemp = %.2f K (%.1f F), expected in [340, 365] K", res.AdiabaticSatTemp, res.AdiabaticSatTemp.Fahrenheit())
 	}
@@ -209,6 +209,64 @@ func TestSolveAdiabaticQuench(t *testing.T) {
 	rhs := quenched.MolarFlowMolPerSec * quenched.EnthalpyJPerMol
 	if r := math.Abs(lhs-rhs) / math.Max(math.Abs(lhs), 1.0); r > 1e-6 {
 		t.Errorf("energy balance residual %.3e > 1e-6 (LHS=%.2f W, RHS=%.2f W)", r, lhs, rhs)
+	}
+}
+
+func TestSO2ShomateAndViscosityReference(t *testing.T) {
+	// Official NIST Chemistry WebBook 7-coefficient Shomate reference values for SO2(g).
+	refs := []struct {
+		tempK  model.Kelvin
+		wantCp float64
+		wantH  float64
+	}{
+		{298.15, 39.87358, -1.24},
+		{500.0, 46.55926, 8758.26},
+		{1000.0, 54.47133, 34430.74},
+		{1200.0, 55.81075, 45463.75},
+		{1500.0, 57.04373, 62404.17},
+	}
+	for _, tc := range refs {
+		cp, h, err := SpeciesCpAndEnthalpy(SpeciesSO2, tc.tempK)
+		if err != nil {
+			t.Fatalf("SpeciesCpAndEnthalpy(SO2, %.2f K): %v", tc.tempK, err)
+		}
+		if math.Abs(cp-tc.wantCp) > 0.05 {
+			t.Errorf("SO2 Cp(%.2f K) = %.5f, want %.5f", tc.tempK, cp, tc.wantCp)
+		}
+		if math.Abs(h-tc.wantH) > 1.0 {
+			t.Errorf("SO2 H(%.2f K) = %.2f, want %.2f", tc.tempK, h, tc.wantH)
+		}
+	}
+	c, err := LookupSpeciesConstants(SpeciesSO2)
+	if err != nil {
+		t.Fatalf("LookupSpeciesConstants(SO2): %v", err)
+	}
+	mu, err := LucasGasViscosity(500.0, c)
+	if err != nil || mu < 1.5e-5 || mu > 3.0e-5 {
+		t.Fatalf("LucasGasViscosity(500 K, SO2) = %v, err=%v", mu, err)
+	}
+}
+
+func TestWaterPsatBoilerRangeIAPWS95(t *testing.T) {
+	// IAPWS-95 saturation vapor pressure reference points across 380-450 K (6-100 psig boiler range).
+	refs := []struct {
+		tempK      model.Kelvin
+		wantPsatPa float64
+	}{
+		{380.0, 128850.0},
+		{400.0, 245770.0},
+		{420.0, 437250.0},
+		{450.0, 932200.0},
+	}
+	for _, tc := range refs {
+		got, err := WaterPsat(tc.tempK)
+		if err != nil {
+			t.Fatalf("WaterPsat(%.0f K): %v", tc.tempK, err)
+		}
+		rel := math.Abs(float64(got)-tc.wantPsatPa) / tc.wantPsatPa
+		if rel > 2e-3 {
+			t.Errorf("WaterPsat(%.0f K) = %.1f Pa, want ~%.1f Pa (rel err %.4f)", tc.tempK, got, tc.wantPsatPa, rel)
+		}
 	}
 }
 

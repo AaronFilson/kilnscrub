@@ -156,7 +156,7 @@ func TestDaemonTelemetryHubSetpointsAndFaultInjection(t *testing.T) {
 		t.Fatalf("unexpected updated quench setpoint: %.2f F", gotCfg.QuenchSetpoint.Fahrenheit())
 	}
 
-	// Atomic rejection: valid draft + invalid quench temp (> 210 F limit) must leave config untouched.
+	// Atomic rejection: valid draft + invalid quench temp (> 200 F limit) must leave config untouched.
 	goodDraft := -0.10
 	badTempF := 225.0
 	if _, err := d.SetSetpoints(&goodDraft, &badTempF); err == nil {

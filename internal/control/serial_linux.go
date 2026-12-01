@@ -116,12 +116,23 @@ func (s *serialPort) Close() error {
 }
 
 // FlushInput discards any stale unread bytes in the kernel serial RX buffer before a new RTU frame.
+// Uses SyscallConn().Control rather than s.file.Fd() so the file descriptor remains non-blocking
+// and compatible with Go runtime netpoller deadlines.
 func (s *serialPort) FlushInput() error {
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, s.file.Fd(), ioctlTCFLSH, tciflush)
-	if errno != 0 {
-		return errno
+	rawConn, err := s.file.SyscallConn()
+	if err != nil {
+		return err
 	}
-	return nil
+	var ioctlErr error
+	if err := rawConn.Control(func(fd uintptr) {
+		_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, ioctlTCFLSH, tciflush)
+		if errno != 0 {
+			ioctlErr = errno
+		}
+	}); err != nil {
+		return err
+	}
+	return ioctlErr
 }
 
 func (s *serialPort) SetDeadline(t time.Time) error {

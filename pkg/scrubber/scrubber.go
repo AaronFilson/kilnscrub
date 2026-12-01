@@ -212,6 +212,11 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 	if err != nil {
 		return model.ScrubberDesign{}, fmt.Errorf("stage 3 packed bed: %w", err)
 	}
+	// Evaluate Verhoff-Banchero H2SO4 dew point on the pre-quench flue gas (where dry-flue
+	// condensation occurs ahead of Stage 1 saturation) rather than on post-quench saturated gas.
+	if inletGas.SO2 > 0 {
+		packedRes.SulfurAcidDewPointF = ComputeSulfurAcidDewPointF(inletGas)
+	}
 
 	// Stage 4: Induced-Draft Centrifugal Blower.
 	blowerRes, err := SizeBlower(inletGas, outletGas, quenchRes, venturiRes, packedRes, input, ductDiam)
@@ -237,7 +242,7 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 
 	// Engineering safety & operational warnings.
 	if quenchRes.OutletTemp >= model.FahrenheitToKelvin(200.0) {
-		warnings = append(warnings, fmt.Sprintf("Quench outlet temperature (%.1f F) is close to the 210 F CPVC safety interlock threshold.", quenchRes.OutletTemp.Fahrenheit()))
+		warnings = append(warnings, fmt.Sprintf("Quench outlet temperature (%.1f F) meets or exceeds the 200 F CPVC safety interlock threshold.", quenchRes.OutletTemp.Fahrenheit()))
 	}
 	if venturiRes.ThroatVelocity < 50.0 || venturiRes.ThroatVelocity > 90.0 {
 		warnings = append(warnings, fmt.Sprintf("Venturi throat velocity (%.1f m/s) is outside the recommended studio range of 50-90 m/s.", venturiRes.ThroatVelocity))
@@ -257,7 +262,7 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 	}
 
 	notes := []string{
-		fmt.Sprintf("Material boundary: Stage 1 Quench & Stage 2 Venturi fabricated in %s; Stage 3 Absorber in %s (protected by 210 F bypass interlock).", quenchRes.Material, packedRes.Material),
+		fmt.Sprintf("Material boundary: Stage 1 Quench & Stage 2 Venturi fabricated in %s; Stage 3 Absorber in %s (protected by 200 F bypass interlock).", quenchRes.Material, packedRes.Material),
 		fmt.Sprintf("Quench cools %.0f F flue gas to %.1f F adiabatic saturation (evaporating %.2f GPM, spraying %.2f GPM at %.1fx overspray).",
 			input.PeakExitTempF, quenchRes.OutletTemp.Fahrenheit(), quenchRes.EvaporatedWaterGPM, quenchRes.TotalSprayWaterGPM, quenchRes.OversprayFactor),
 		fmt.Sprintf("Venturi achieves d50 = %.2f um (NaCl fume) / %.2f um (wood ash) at %.1f inWC pressure drop.",

@@ -158,10 +158,10 @@ export function Topbar({
               >
                 <span>Load project.json</span>
               </button>
+              <div className="popover-sep" />
+              <div className="popover-label">CAD &amp; Parts Export</div>
               {!isLocalCeramic && (
                 <>
-                  <div className="popover-sep" />
-                  <div className="popover-label">CAD &amp; Parts Export</div>
                   <button
                     type="button"
                     className="popover-item"
@@ -186,20 +186,20 @@ export function Topbar({
                     <span>Unfolded Sheet Cut Patterns</span>
                     <span className="pill">DXF</span>
                   </button>
-                  <button
-                    type="button"
-                    className="popover-item"
-                    disabled={busy}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onExport("bom_csv");
-                    }}
-                  >
-                    <span>Bill of Materials</span>
-                    <span className="pill">CSV</span>
-                  </button>
                 </>
               )}
+              <button
+                type="button"
+                className="popover-item"
+                disabled={busy}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onExport("bom_csv");
+                }}
+              >
+                <span>Bill of Materials</span>
+                <span className="pill">CSV</span>
+              </button>
             </div>
           )}
         </div>

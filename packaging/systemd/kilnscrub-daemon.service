@@ -32,6 +32,7 @@
 Description=kilnscrub Closed-Loop Kiln Exhaust Scrubber Controller
 Documentation=https://github.com/AaronFilson/kilnscrub
 After=local-fs.target systemd-udevd.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -39,10 +40,10 @@ User=kilnscrub
 Group=kilnscrub
 SupplementaryGroups=dialout
 WorkingDirectory=/var/lib/kilnscrub
-ExecStart=/usr/local/bin/kilnscrub daemon --config /etc/kilnscrub/daemon.json
+ExecStart=/usr/local/bin/kilnscrub daemon --config /etc/kilnscrub/daemon.json --log-interval 5s
 
-Restart=on-failure
-RestartSec=5s
+Restart=always
+RestartSec=2s
 TimeoutStopSec=15s
 KillSignal=SIGTERM
 
@@ -55,6 +56,7 @@ SyslogIdentifier=kilnscrub-daemon
 # devices (e.g., /dev/ttyUSB0, /dev/ttyAMA0) remain accessible via SupplementaryGroups=dialout.
 # For tighter device isolation, you may add DevicePolicy=closed and DeviceAllow=/dev/ttyUSB0 rw.
 NoNewPrivileges=true
+PrivateNetwork=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/kilnscrub

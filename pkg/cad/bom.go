@@ -110,7 +110,14 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 	if packingVolM3 < 0.001 {
 		packingVolM3 = math.Max(0.001, g.packVol)
 	}
-	packingWeightKg := round2(g.packVol * bulkDensityPallPP)
+	packingMaterial := "Polypropylene (PP)"
+	packingBulkDensity := bulkDensityPallPP
+	packingLower := strings.ToLower(packingSpec)
+	if strings.Contains(packingLower, "ceramic") || strings.Contains(packingLower, "stoneware") || strings.Contains(packingLower, "raschig") {
+		packingMaterial = "Unglazed Stoneware Ceramic"
+		packingBulkDensity = 740.0 // ~46 lb/cu.ft.
+	}
+	packingWeightKg := round2(g.packVol * packingBulkDensity)
 
 	colAreaM2 := 0.25 * math.Pi * g.colDia * g.colDia
 	demisterWeightKg := round2(math.Max(2.5, colAreaM2*g.demisterH*0.13*densityPP))
@@ -225,7 +232,7 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 		{
 			Category:    "Stage 3: Packed-Bed Absorber",
 			Name:        "Random Tower Packing",
-			Material:    "Polypropylene (PP)",
+			Material:    packingMaterial,
 			Quantity:    packingVolM3,
 			Unit:        "m3",
 			Spec:        fmt.Sprintf("%s, bed height %.2fm, volume %.3f m3 (%.2f cu.ft.)", packingSpec, g.packH, g.packVol, model.CubicMeters(g.packVol).CuFt()),
@@ -262,7 +269,9 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			UnitCostUSD: recircPumpCost,
 			WeightKg:    recircPumpWeightKg,
 		},
-		{
+	}
+	if design.PackedBed.NaHCO3ConsumptionKgPerHr > 0 {
+		items = append(items, model.BOMItem{
 			Category:    "Liquid & Chemical Handling",
 			Name:        "NaHCO3 Dosing System & Inline pH Controller",
 			Material:    "HDPE / PVDF / Glass Electrode",
@@ -271,7 +280,9 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			Spec:        fmt.Sprintf("Peristaltic metering pump, 15-gal day tank, pH probe (target %.1f, %.2f kg/hr NaHCO3)", design.PackedBed.SumpPH, design.PackedBed.NaHCO3ConsumptionKgPerHr),
 			UnitCostUSD: 640.0,
 			WeightKg:    14.5,
-		},
+		})
+	}
+	items = append(items, []model.BOMItem{
 		{
 			Category:    "Stage 4: Induced-Draft Blower",
 			Name:        "ID Centrifugal Blower & TEFC Motor",
@@ -332,7 +343,7 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			UnitCostUSD: 2.25,
 			WeightKg:    fastenerWeightKg,
 		},
-	}
+	}...)
 
 	title := fmt.Sprintf("4-Stage Kiln Exhaust Scrubber BOM (%.1f cu.ft. Kiln, %.0f F Peak)",
 		design.Input.KilnVolumeCuFt, design.Input.PeakExitTempF)
@@ -347,7 +358,7 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			"All line-item WeightKg values represent TOTAL line-item weight (accounting for Quantity).",
 			"Sheet-metal quantities include fabrication nesting/scrap allowance (15% for 316L SS, 12% for CPVC/PP).",
 			"Costs are budgetary USD estimates for studio-scale fabrication and exclude labor, shipping, and taxes.",
-			"NFPA 86 & ASTM F441: Stage 3 CPVC/PP components MUST be protected by an independent hardwired 200 F manual-reset snap-disc + 24VDC latching safety relay driving the spring-return fail-open bypass damper (ahead of the 210 F / 98.9 C software backup).",
+			"NFPA 86 & ASTM F441: Stage 3 CPVC/PP components MUST be protected by an independent hardwired 200 F manual-reset snap-disc + 24VDC latching safety relay driving the spring-return fail-open bypass damper (aligned with the 200 F / 93.3 C software interlock).",
 			"US Code Compliance: Include NEC 430.102 lockable NEMA 4X sight disconnect (<=50 ft) & NEC 430.122 125% VFD ampacity, IPC 608 Air Gap/ASSE 1013 RPZ backflow preventer, IPC 702.5 <=140 F drain cooldown, NFPA 211 >=2300 F ceramic flue gaskets & 36\" clearances, and NFPA 91 duct cleanouts/low-point drains & ASTM E84 Class 1 plastic ductwork.",
 		},
 	}

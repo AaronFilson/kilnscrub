@@ -28,6 +28,22 @@ jobs:
           go-version: '1.24.x'
           cache: true
 
+      - name: Set up Node.js 22.x & verify embedded UI sync
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Typecheck, export Next.js UI & verify internal/web/static sync
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          npm --prefix web ci
+          npm --prefix web run typecheck
+          npm --prefix web run export:go
+          test -s internal/web/static/index.html
+
       - name: Check gofmt formatting
         run: |
           unformatted="$(gofmt -l .)"
@@ -40,10 +56,13 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
-      - name: Run full race test suite
+      - name: Run full race test suite and coverage gate
         env:
           CGO_ENABLED: '1'
-        run: go test -race -count=1 ./...
+        run: |
+          set -euo pipefail
+          go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./...
+          go run ./scripts/branch_coverage.go -profile coverage.out -min-line 85 -min-branch 72 -top 0
 
   release:
     name: Build Release Archives & Publish GitHub Release
@@ -60,6 +79,20 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: true
+
+      - name: Set up Node.js 22.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Export Next.js UI for release binaries
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          npm --prefix web ci
+          npm --prefix web run export:go
 
       - name: Resolve release version
         id: meta

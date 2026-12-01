@@ -119,6 +119,44 @@ export default function KilnScrubDashboard() {
     if (!project) return;
     setBusy(true);
     try {
+      if (format === "bom_csv" && evaluation?.cots?.bom?.items?.length) {
+        const bom = evaluation.cots.bom;
+        const csvEsc = (val: unknown) => {
+          const s = String(val ?? "");
+          return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+        const rows: string[] = [
+          "Category,Name,Material,Quantity,Unit,Spec,UnitCostUSD,TotalCostUSD,WeightKg",
+          ...bom.items.map((it) =>
+            [
+              csvEsc(it.category),
+              csvEsc(it.name),
+              csvEsc(it.material),
+              it.quantity,
+              csvEsc(it.unit),
+              csvEsc(it.spec),
+              it.unit_cost_usd.toFixed(2),
+              it.total_cost_usd.toFixed(2),
+              it.weight_kg.toFixed(2),
+            ].join(",")
+          ),
+          [
+            "TOTAL",
+            csvEsc(bom.title || "Tailored COTS BOM"),
+            "",
+            "",
+            "",
+            "",
+            "",
+            bom.total_cost_usd.toFixed(2),
+            bom.total_weight_kg.toFixed(2),
+          ].join(","),
+        ];
+        const fname = `${project.preset_id || "studio"}-bom.csv`;
+        triggerBlobDownload(new Blob([rows.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }), fname);
+        showToast(`Downloaded ${fname}`);
+        return;
+      }
       const fname = await downloadExportArtifact(
         format,
         evaluation?.design.input || project.input

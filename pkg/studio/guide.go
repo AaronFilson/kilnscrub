@@ -260,9 +260,15 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 		fmt.Fprintf(&b, "3. Connect a vertical discharge stack rising at least **%.0f ft** above grade (predicted sound: **%.1f dBA at %.0f ft**; wear hearing protection per OSHA 29 CFR 1910.95 near an unsilenced blower or add an acoustic silencer).\n",
 			u.Plume.MinStackHeightFt, u.Noise.PropertyLineDBA, u.Noise.PropertyLineFt)
 	}
-	if p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0 {
+	if (p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0) && d.PackedBed.SO2OutletPPM > 5.0 {
+		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl + SO2 Setbacks:** Stack exhaust contains **~%.1f ppm HCl** and **~%.0f ppm SO2** (both exceed **OSHA 29 CFR 1910.1000** `5 ppm` limits — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
+			d.PackedBed.HClOutletPPM, d.PackedBed.SO2OutletPPM, u.Plume.MinStackHeightFt)
+	} else if p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0 {
 		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl Setbacks:** Salt-firing stack exhaust contains **~%.1f ppm HCl** (above the `5 ppm` **OSHA 29 CFR 1910.1000** ceiling PEL — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
 			d.PackedBed.HClOutletPPM, u.Plume.MinStackHeightFt)
+	} else if d.PackedBed.SO2OutletPPM > 5.0 {
+		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous SO2 Setbacks:** Solid-fuel stack exhaust contains **~%.0f ppm SO2** (above the `5 ppm` **OSHA 29 CFR 1910.1000** TWA PEL — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
+			d.PackedBed.SO2OutletPPM, u.Plume.MinStackHeightFt)
 	} else {
 		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 501.3.1 Setbacks (`0 ppm HCl`):** Terminate the vertical discharge stack outdoors at least **%.0f ft** above grade, **>= 10 ft** from property lines and operable windows/air intakes, and **>= 3 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning condensed water vapor to the sump.\n",
 			u.Plume.MinStackHeightFt)
@@ -406,6 +412,9 @@ func generateLocalCeramicBuildGuide(eval StudioEvaluation) string {
 	b.WriteString("|---|---|---|---|\n")
 	fmt.Fprintf(&b, "| Inlet Refractory Flue | %.1f\" masonry flue | %.0f mm | NFPA 211 >= 36\" clearance to combustibles |\n",
 		math.Max(10.0, d.Envelope.DuctDiameter.Inches()+2.0), math.Max(10.0, d.Envelope.DuctDiameter.Inches()+2.0)*25.4)
+	if fr.AfterburnerEnabled {
+		b.WriteString("| Stage 0: Masonry Tar Afterburner | >750 C checkerwork throat | 0.015 inWC dP | Preheated secondary air cracks 70–85% of coal/peat/PKS tar |\n")
+	}
 	fmt.Fprintf(&b, "| Stage 1: Masonry Quench Chamber | %.1f\" bore | %.0f mm | All-ceramic firebrick (>1,800 F dry-run immune) |\n",
 		c.QuenchVessel.NominalIn, c.QuenchVessel.NominalIn*25.4)
 	if fr.HasOverheadTank {
@@ -425,11 +434,19 @@ func generateLocalCeramicBuildGuide(eval StudioEvaluation) string {
 		fr.ChimneyHeightFt, fr.ChimneyHeightM, fr.AvailableDraftInWC, fr.RequiredDraftInWC, fr.DraftFeasible)
 
 	b.WriteString("## 2. Tools & Local Workshop Preparation\n\n")
-	b.WriteString("**Build Path: Local Ceramic & Masonry (`local_ceramic_masonry`)** — designed for Nairobi, Mumbai, and local pottery studios using fired firebrick, IS 651 salt-glazed stoneware (SWG) pipes, potter-extruded stoneware Raschig rings, terracotta baffles, an elevated HDPE gravity tank, and manual treadle/hand pumping (or a local 0.5 HP 230V 50Hz domestic pump):\n\n")
+	if fr.HasOverheadTank {
+		b.WriteString("**Build Path: Local Ceramic & Masonry (`local_ceramic_masonry`)** — designed for local pottery studios using fired firebrick, IS 651 salt-glazed stoneware (SWG) pipes, potter-extruded stoneware Raschig rings, terracotta baffles, an elevated HDPE gravity tank, and manual treadle/hand pumping (or a local 0.5 HP 230V 50Hz domestic pump / steam pump):\n\n")
+	} else {
+		b.WriteString("**Build Path: Local Ceramic & Masonry (`local_ceramic_masonry`, Zero-Pump Ground Sump-Pool Mode)** — designed with dual ground-level plastered brick sump pools, a flooded sump-level 60 psig steam ejector, a 1.4 m co-current drenched stoneware trough, and 2-stage ceramic sieve trays (0 pumps, 0 overhead tower):\n\n")
+	}
 	b.WriteString("- Masonry trowel, spirit level, plumb bob, mortar mixing tub, and firebrick / lime-sand refractory mortar\n")
 	b.WriteString("- Studio clay extruder (or hollow wooden dowel) + wire cutter to produce `1\"` unglazed grogged stoneware Raschig rings fired in your own kiln to Cone 6–10\n")
-	b.WriteString("- Hand saw, drill, wrenches, and M12 through-bolts for the **diagonally X-braced `3.5 m (11.5 ft)` overhead gravity tank stand** (`200–500 kg` water load!)\n")
-	b.WriteString("- Basic plumbing cutters & PVC/HDPE pipe fittings for the gravity downcomer, brass/PVC spray rose, foot valve, and drain valve\n")
+	if fr.HasOverheadTank {
+		b.WriteString("- Hand saw, drill, wrenches, and M12 through-bolts for the **diagonally X-braced `3.5 m (11.5 ft)` overhead gravity tank stand** (`200–500 kg` water load!)\n")
+	} else {
+		b.WriteString("- Waterproof cement-plaster float & weir template for the **dual ground-level ~360 L brick sump pools** and 2-stage perforated ceramic sieve tray ledges\n")
+	}
+	b.WriteString("- Basic plumbing cutters & PVC/HDPE pipe fittings for the downcomer/weir, spray rose/ejector header, and drain valve\n")
 	b.WriteString("- `$10` brine hydrometer (`SG 1.000–1.200`), litmus pH test strips (`pH 1–14`), and mechanical bimetallic stem thermometer\n\n")
 
 	b.WriteString("## 3. Materials, Corrosion Immunity & Local Chemistry\n\n")
@@ -438,16 +455,39 @@ func generateLocalCeramicBuildGuide(eval StudioEvaluation) string {
 	fmt.Fprintf(&b, "- **Inspection Schedule:** %s\n\n", u.Corrosion.InspectionInterval)
 
 	b.WriteString("## 4. Step-by-Step Masonry & Gravity Assembly\n\n")
+	if fr.AfterburnerEnabled {
+		b.WriteString("0. **Stage 0 Secondary-Air Masonry Tar Afterburner (`>750 C`, `0 W`):** Dry-stack an open high-alumina firebrick checkerwork throat immediately downstream of the kiln bagwall with two `2\"×3\"` adjustable secondary-air brick slots so raw coal/peat/ag-biomass tars burn cleanly before entering Stage 1.\n")
+	}
 	fmt.Fprintf(&b, "1. **NFPA 211 Flue Clearances & Masonry Quench Chamber:** Lay the firebrick flue and quench chamber on a compacted masonry slab with **>= 36\" clearance to unprotected combustibles** (NFPA 211) and an **NFPA 91** brick ash cleanout arch. Seal hot brick joints strictly with `>= 2300 F` fireclay/refractory mortar.\n")
-	fmt.Fprintf(&b, "2. **Wide Stoneware Packed Tower (%.0f\" bore):** Construct the wide masonry or IS 651 SWG tower with an open firebrick support arch, fill with `1\"` kiln-fired unglazed stoneware Raschig rings, and set 3 alternating 45° terracotta chevron mist baffles above the gravity spray rose.\n", fr.BedDiameterIn)
-	fmt.Fprintf(&b, "3. **Plastered Brick Baffled Sump & Elevated 3.5 m Gravity Tank:** Plaster the 208 L brick settling sump with a central ash-weir baffle; erect the diagonally X-braced `3.5 m` stand for the `%.0f L` overhead HDPE tank and plumb the `1\"` gravity downcomer (`%.2f L/min` @ `%.2f PSI`) with a manual brass ball valve.\n", fr.GravityTankLiters, fr.SprayFlowLPM, fr.GravityHeadPSI)
-	fmt.Fprintf(&b, "4. **Outdoor Exhaust Stack & Setbacks:** Terminate the outdoor masonry/SWG chimney at least **%.1f m (%.1f ft)** above grade, guy-wired/wall-tied every `3 m`, keeping hazardous salt-firing HCl exhaust strictly outdoors (`>= 30 ft` from property lines, `>= 10 ft` from operable windows).\n\n", fr.ChimneyHeightM, fr.ChimneyHeightFt)
+	if fr.HasOverheadTank {
+		fmt.Fprintf(&b, "2. **Wide Stoneware Packed Tower (%.0f\" bore):** Construct the wide masonry or IS 651 SWG tower with an open firebrick support arch, fill with `1\"` kiln-fired unglazed stoneware Raschig rings, and set 3 alternating 45° terracotta chevron mist baffles above the gravity spray rose.\n", fr.BedDiameterIn)
+		fmt.Fprintf(&b, "3. **Plastered Brick Baffled Sump & Elevated 3.5 m Gravity Tank:** Plaster the 208 L brick settling sump with a central ash-weir baffle; erect the diagonally X-braced `3.5 m` stand for the `%.0f L` overhead HDPE tank and plumb the `1\"` gravity downcomer (`%.2f L/min` @ `%.2f PSI`) with a manual brass ball valve.\n", fr.GravityTankLiters, fr.SprayFlowLPM, fr.GravityHeadPSI)
+	} else {
+		b.WriteString("2. **Dual Ground Sump Pools, Flooded Weir & 1.4 m Co-Current Drenched Trough:** Plaster Pool #1 (with `2×` barometric surge plenum, `0.50\"` S-vane skimmer & tar weir) and Pool #2 (gravity-flooded waterline weir feeding the `60 psig` ejector at `0\"` suction lift), draining into a `1.4 m` stoneware-ring trough and 2-stage `0.5\"+0.5\"` ceramic sieve tray.\n")
+		b.WriteString("3. **Gravity Return & Ground-Level Makeup Check:** Verify gravity return drains smoothly from the trough and sieve trays back to Pool #1/#2 with zero overhead water tower and zero moving pump parts.\n")
+	}
+	if p.VaporGlazeMode == VaporGlazeSalt && fr.SO2InletPPM > 10.0 {
+		fmt.Fprintf(&b, "4. **Outdoor Exhaust Stack & Setbacks:** Terminate the outdoor masonry/SWG chimney at least **%.1f m (%.1f ft)** above grade, guy-wired/wall-tied every `3 m`, keeping hazardous salt-firing HCl + SO2 exhaust strictly outdoors (`>= 30 ft` from property lines, `>= 10 ft` from operable windows).\n\n", fr.ChimneyHeightM, fr.ChimneyHeightFt)
+	} else if p.VaporGlazeMode == VaporGlazeSalt {
+		fmt.Fprintf(&b, "4. **Outdoor Exhaust Stack & Setbacks:** Terminate the outdoor masonry/SWG chimney at least **%.1f m (%.1f ft)** above grade, guy-wired/wall-tied every `3 m`, keeping hazardous salt-firing HCl exhaust strictly outdoors (`>= 30 ft` from property lines, `>= 10 ft` from operable windows).\n\n", fr.ChimneyHeightM, fr.ChimneyHeightFt)
+	} else if fr.SO2InletPPM > 10.0 {
+		fmt.Fprintf(&b, "4. **Outdoor Exhaust Stack & Setbacks:** Terminate the outdoor masonry/SWG chimney at least **%.1f m (%.1f ft)** above grade, guy-wired/wall-tied every `3 m`, keeping solid-fuel SO2 exhaust strictly outdoors (`>= 30 ft` from property lines, `>= 10 ft` from operable windows).\n\n", fr.ChimneyHeightM, fr.ChimneyHeightFt)
+	} else {
+		fmt.Fprintf(&b, "4. **Outdoor Exhaust Stack & Setbacks:** Terminate the outdoor masonry/SWG chimney at least **%.1f m (%.1f ft)** above grade, guy-wired/wall-tied every `3 m`, keeping scrubbed kiln vapor exhaust outdoors (`>= 10 ft` from property lines and operable windows).\n\n", fr.ChimneyHeightM, fr.ChimneyHeightFt)
+	}
 
 	b.WriteString("## 5. Cold-Water Commissioning & Smoke Check\n\n")
 	b.WriteString("- [ ] **Masonry Smoke & Leak Test:** Burn damp cardboard/newspaper in the cold kiln firebox and verify zero smoke leaks at brick joints before first firing.\n")
-	b.WriteString("- [ ] **Overhead Stand Stability Check:** Fill the `3.5 m` overhead gravity tank to capacity and verify zero rack/sway on all 4 diagonally X-braced legs.\n")
-	fmt.Fprintf(&b, "- [ ] **Gravity Spray Rose Flow Check:** Open the downcomer valve and verify uniform `%.2f L/min` (`%.2f GPM`) gravity rain over the quench baffles and stoneware rings.\n", fr.SprayFlowLPM, fr.SprayFlowGPM)
-	if !fr.ZeroElectricity {
+	if fr.AfterburnerEnabled {
+		b.WriteString("- [ ] **Stage 0 Secondary-Air Slot Check:** Confirm both preheated secondary-air ports at the Stage 0 checkerwork throat slide freely and draw air inward during cold smoke testing.\n")
+	}
+	if fr.HasOverheadTank {
+		b.WriteString("- [ ] **Overhead Stand Stability Check:** Fill the `3.5 m` overhead gravity tank to capacity and verify zero rack/sway on all 4 diagonally X-braced legs.\n")
+		fmt.Fprintf(&b, "- [ ] **Gravity Spray Rose Flow Check:** Open the downcomer valve and verify uniform `%.2f L/min` (`%.2f GPM`) gravity rain over the quench baffles and stoneware rings.\n", fr.SprayFlowLPM, fr.SprayFlowGPM)
+	} else {
+		b.WriteString("- [ ] **Ground Sump Pool & S-Vane Submergence Check:** Fill Pool #1 and Pool #2 to the flooded weir crest, confirm `0.50\"` S-vane submergence, and verify zero leaks across plastered brick joints.\n")
+	}
+	if !fr.ZeroElectricity && fr.PowerWatts > 0 {
 		b.WriteString("- [ ] **Local 230V 50Hz Pump & RCD Check:** Verify the local domestic monoblock pump circuit is protected by a `30 mA` RCD/ELCB and confirm clean closed-loop tank refill.\n")
 	}
 	b.WriteString("\n## 7. Local Ceramic & Zero-Electricity Build + Manual Firing Guide\n\n")
@@ -570,10 +610,19 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 	// 1. Pre-Firing Preparation.
 	b.WriteString("## 1. Pre-Firing Preparation (30 Minutes Before Lighting)\n\n")
 	if u.Drain.BakingSodaLbsPerFiring > 0 {
-		fmt.Fprintf(&b, "- [ ] **Stage Bulk Baking Soda (`NaHCO3`):** Have **%.1f lbs** on hand (**%s**) for this %.1f-hour active salting window.\n",
-			u.Drain.BakingSodaLbsPerFiring, u.Drain.BulkPackagingLabel, u.Drain.SaltingHours)
-		fmt.Fprintf(&b, "- [ ] **Pre-Charge Alkaline Sump (%.0f gal working fill):** Check sump specific gravity with a brine hydrometer (must be `< %.3f SG` before reuse; dump first if `>= %.3f SG`). Dissolve **%.1f lbs** initial bulk baking soda buffer and verify starting `pH 8.0 - 8.5` with test strips (never start a salt firing on unbuffered tap water!).\n",
-			r.SumpVolumeGal, r.DumpSpecificGravity, r.DumpSpecificGravity, r.InitialChargeLbs)
+		windowText := fmt.Sprintf("for this %.1f-hour active salting window", u.Drain.SaltingHours)
+		firingLabel := "salt"
+		if u.Drain.SaltingHours > 0 && d.PackedBed.SO2InletPPM > 0 {
+			windowText = fmt.Sprintf("for combined %.1f-hour salting + %.1f-hour SO2 firing", u.Drain.SaltingHours, p.FiringDurationHours)
+			firingLabel = "acid/salt"
+		} else if u.Drain.SaltingHours <= 0 && d.PackedBed.SO2InletPPM > 0 {
+			windowText = fmt.Sprintf("across this %.1f-hour solid-fuel firing (SO2 neutralization)", p.FiringDurationHours)
+			firingLabel = "acid/salt"
+		}
+		fmt.Fprintf(&b, "- [ ] **Stage Bulk Baking Soda (`NaHCO3`):** Have **%.1f lbs** on hand (**%s**) %s.\n",
+			u.Drain.BakingSodaLbsPerFiring, u.Drain.BulkPackagingLabel, windowText)
+		fmt.Fprintf(&b, "- [ ] **Pre-Charge Alkaline Sump (%.0f gal working fill):** Check sump specific gravity with a brine hydrometer (must be `< %.3f SG` before reuse; dump first if `>= %.3f SG`). Dissolve **%.1f lbs** initial bulk baking soda buffer and verify starting `pH 8.0 - 8.5` with test strips (never start a %s firing on unbuffered tap water!).\n",
+			r.SumpVolumeGal, r.DumpSpecificGravity, r.DumpSpecificGravity, r.InitialChargeLbs, firingLabel)
 	} else {
 		fmt.Fprintf(&b, "- [ ] **Sump Prep (`%s` mode — 0 lbs HCl neutralization):** Verify baffled sump is at ~%.0f gal working level (reusable up to %d firings with ash skimming); optional 1 cup baking soda keeps sump mildly alkaline (`pH ~8.0`).\n",
 			p.VaporGlazeMode, r.SumpVolumeGal, r.FiringsBeforeFullDump)
@@ -616,6 +665,9 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 	if p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0 {
 		fmt.Fprintf(&b, "- [ ] **Outdoor Stack & Neighbor Check (Salt Mode):** Confirm elevated outdoor stack (~%.0f F, ~%.1f ppm residual HCl — strictly outdoor per OSHA 29 CFR 1910.1000 & IMC 510) disperses cleanly above eaves; property-line noise should remain near **%.1f dBA**.\n\n",
 			u.Plume.ExhaustTempF, d.PackedBed.HClOutletPPM, u.Noise.PropertyLineDBA)
+	} else if d.PackedBed.SO2OutletPPM > 5.0 {
+		fmt.Fprintf(&b, "- [ ] **Outdoor Stack & Neighbor Check (Sulfur/SO2 Mode):** Confirm elevated outdoor stack (~%.0f F, ~%.0f ppm residual SO2 — strictly outdoor per OSHA 29 CFR 1910.1000 & IMC 510) disperses cleanly above eaves; property-line noise should remain near **%.1f dBA**.\n\n",
+			u.Plume.ExhaustTempF, d.PackedBed.SO2OutletPPM, u.Noise.PropertyLineDBA)
 	} else {
 		fmt.Fprintf(&b, "- [ ] **Neighbor Courtesy Check (`0 ppm HCl`):** Outdoor stack discharge should be odor-free white water vapor (~%.0f F); property-line noise should remain near **%.1f dBA**.\n\n",
 			u.Plume.ExhaustTempF, u.Noise.PropertyLineDBA)

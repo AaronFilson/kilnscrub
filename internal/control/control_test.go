@@ -143,14 +143,14 @@ func TestInterlockTripsAndResetClearance(t *testing.T) {
 		wantReason string
 	}{
 		{
-			name: "high quench temp exact 210F boundary",
+			name: "high quench temp exact 200F boundary",
 			mutate: func(r *model.SensorReadings) {
-				r.QuenchOutletTemp = limits.MaxQuenchOutletTemp // exactly 210 F / 372.04 K
+				r.QuenchOutletTemp = limits.MaxQuenchOutletTemp // exactly 200 F / 366.48 K
 			},
 			wantReason: model.TripHighQuenchTemp,
 		},
 		{
-			name: "high quench temp above 210F",
+			name: "high quench temp above 200F",
 			mutate: func(r *model.SensorReadings) {
 				r.QuenchOutletTemp = model.FahrenheitToKelvin(215.0)
 			},
@@ -436,9 +436,9 @@ func TestClosedLoopWoodStokingHeatSpikeRejection(t *testing.T) {
 		t.Fatalf("closed-loop PID failed to prevent bypass trip during wood-stoking spike: peak=%.2f F, status=%+v",
 			peakTempK.Fahrenheit(), ctrl.Status())
 	}
-	// Peak quench outlet temp must stay safely below 210 F (372.04 K) CPVC limit.
+	// Peak quench outlet temp must stay safely below 200 F (366.48 K) CPVC limit.
 	if peakTempK >= cfg.Safety.MaxQuenchOutletTemp {
-		t.Fatalf("quench outlet temp exceeded 210 F limit during stoking spike: peak=%.2f F", peakTempK.Fahrenheit())
+		t.Fatalf("quench outlet temp exceeded 200 F limit during stoking spike: peak=%.2f F", peakTempK.Fahrenheit())
 	}
 	// Verify both actuators responded in the direct-acting direction (increased).
 	if spikeCmd.QuenchSprayValve <= baseCmd.QuenchSprayValve+0.10 {
@@ -533,7 +533,7 @@ func TestClosedLoopWaterLossFailSafeAndRecovery(t *testing.T) {
 		t.Fatalf("expected normal operation after ResetInterlock, got cmd=%+v status=%+v", cmd, ctrl.Status())
 	}
 
-	// Verify a severe unmitigated thermal spike still trips >= 210 F (TripHighQuenchTemp).
+	// Verify a severe unmitigated thermal spike still trips >= 200 F (TripHighQuenchTemp).
 	hal.InjectHeatSpike(model.Kelvin(900.0), model.Pascal(0), 0)
 	trippedHighTemp := false
 	for i := 0; i < 100; i++ {
@@ -548,7 +548,7 @@ func TestClosedLoopWaterLossFailSafeAndRecovery(t *testing.T) {
 		}
 	}
 	if !trippedHighTemp {
-		t.Fatalf("expected severe thermal spike to trip %s (>= 210 F), last status=%+v", model.TripHighQuenchTemp, ctrl.Status())
+		t.Fatalf("expected severe thermal spike to trip %s (>= 200 F), last status=%+v", model.TripHighQuenchTemp, ctrl.Status())
 	}
 }
 
@@ -804,4 +804,159 @@ func TestSprint1FailSafeHardening(t *testing.T) {
 	if _, err := ParseDaemonConfig([]byte(badCfgJSON)); err == nil {
 		t.Fatalf("expected ParseDaemonConfig to reject typo/unknown JSON key")
 	}
+
+	// 4. Persistent ApplyCommands failures across multiple ticks must keep faultActive=true
+	// so ResetInterlock() cannot succeed while actuators remain unreachable.
+	ctrl3, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController: %v", err)
+	}
+	hal3 := &failWriteHAL{
+		readings: model.SensorReadings{
+			Timestamp:        time.Now(),
+			DraftPa:          model.InWCToPascal(-0.05),
+			DraftInWC:        -0.05,
+			QuenchInletTemp:  model.FahrenheitToKelvin(2200),
+			QuenchOutletTemp: model.FahrenheitToKelvin(186),
+			WaterFlow:        model.GPMToCubicMetersPerSec(1.5),
+			WaterFlowGPM:     1.5,
+			SumpPH:           8.0,
+		},
+		failNextWrites: 10,
+	}
+	for tick := 0; tick < 3; tick++ {
+		hal3.readings.Timestamp = time.Now()
+		st3, tickErr := ctrl3.Tick(context.Background(), hal3, 100*time.Millisecond)
+		if tickErr == nil {
+			t.Fatalf("tick %d: expected ApplyCommands error", tick)
+		}
+		if !st3.InterlockActive || !st3.Commands.BypassDamperOpen {
+			t.Fatalf("tick %d: expected tripped fail-safe state, got %+v", tick, st3)
+		}
+		if resetErr := ctrl3.ResetInterlock(); resetErr == nil {
+			t.Fatalf("tick %d: expected ResetInterlock to be rejected while ApplyCommands fails", tick)
+		}
+	}
+	// Once actuator writes succeed again, a healthy tick clears faultActive and ResetInterlock succeeds.
+	hal3.failNextWrites = 0
+	hal3.readings.Timestamp = time.Now()
+	if _, tickErr := ctrl3.Tick(context.Background(), hal3, 100*time.Millisecond); tickErr != nil {
+		t.Fatalf("healthy recovery tick failed: %v", tickErr)
+	}
+	if resetErr := ctrl3.ResetInterlock(); resetErr != nil {
+		t.Fatalf("expected ResetInterlock to succeed after actuator writes recover: %v", resetErr)
+	}
+
+	// 5. SimHAL.ClearAllFaults must reset trips in [200.0, 204.9] F so ResetInterlock succeeds.
+	sim := NewSimHAL(DefaultSimHALConfig())
+	sim.SetManualStepping(true)
+	sim.SetQuenchOutletTemp(model.FahrenheitToKelvin(202.0))
+	ctrl4, _ := NewController(cfg)
+	st4, err := ctrl4.Tick(context.Background(), sim, 100*time.Millisecond)
+	if err != nil {
+		t.Fatalf("sim tick failed: %v", err)
+	}
+	if !st4.InterlockActive || st4.Commands.TripReason != model.TripHighQuenchTemp {
+		t.Fatalf("expected TripHighQuenchTemp at 202 F, got %+v", st4)
+	}
+	sim.ClearAllFaults()
+	if _, err := ctrl4.Tick(context.Background(), sim, 100*time.Millisecond); err != nil {
+		t.Fatalf("post-clear sim tick failed: %v", err)
+	}
+	if err := ctrl4.ResetInterlock(); err != nil {
+		t.Fatalf("expected ResetInterlock to succeed after ClearAllFaults on 202 F trip: %v", err)
+	}
+}
+
+type slowFailWriteHAL struct {
+	mu            sync.Mutex
+	readings      model.SensorReadings
+	delay         time.Duration
+	writeStart    chan struct{}
+	startSignaled bool
+}
+
+func (h *slowFailWriteHAL) ReadSensors(_ context.Context) (model.SensorReadings, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.readings, nil
+}
+
+func (h *slowFailWriteHAL) ApplyCommands(_ context.Context, _ model.ActuatorCommands) error {
+	h.mu.Lock()
+	ch := h.writeStart
+	if ch != nil && !h.startSignaled {
+		h.startSignaled = true
+		close(ch)
+	}
+	d := h.delay
+	h.mu.Unlock()
+	if d > 0 {
+		time.Sleep(d)
+	}
+	return errors.New("simulated slow modbus write failure")
+}
+
+func TestDaemonShutdownCallbackRaceAndResetSerialization(t *testing.T) {
+	// 1. Shutdown fail-safe ApplyCommands error while SetErrorCallback is called concurrently must be race-free.
+	cfg := model.DefaultControlConfig()
+	cfg.LoopInterval = 10 * time.Millisecond
+	hal := &slowFailWriteHAL{
+		readings: nominalReadings(time.Now()),
+	}
+	d, err := NewDaemon(cfg, hal, WithHALMode(HALModeModbus), WithErrorCallback(func(error) {}))
+	if err != nil {
+		t.Fatalf("NewDaemon: %v", err)
+	}
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- d.Run(runCtx)
+	}()
+	stopSet := make(chan struct{})
+	var setWG sync.WaitGroup
+	setWG.Add(1)
+	go func() {
+		defer setWG.Done()
+		for {
+			select {
+			case <-stopSet:
+				return
+			default:
+				d.SetErrorCallback(func(error) {})
+			}
+		}
+	}()
+	time.Sleep(35 * time.Millisecond)
+	cancelRun()
+	if err := <-runDone; err != nil {
+		t.Fatalf("Daemon.Run returned error: %v", err)
+	}
+	close(stopSet)
+	setWG.Wait()
+
+	// 2. Concurrent ResetInterlock while Tick is inside a slow failing ApplyCommands must serialize on tickMu
+	// and still return an error (cannot slip in while Step cleared faultActive before ApplyCommands failed).
+	ctrl, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController: %v", err)
+	}
+	// First latch a trip so ResetInterlock actually has work to do.
+	_ = ctrl.Step(nominalReadings(time.Now()), errors.New("initial read fault"), 50*time.Millisecond, time.Now())
+
+	slowHAL := &slowFailWriteHAL{
+		readings:   nominalReadings(time.Now()),
+		delay:      60 * time.Millisecond,
+		writeStart: make(chan struct{}),
+	}
+	tickDone := make(chan struct{})
+	go func() {
+		defer close(tickDone)
+		_, _ = ctrl.Tick(context.Background(), slowHAL, 50*time.Millisecond)
+	}()
+	<-slowHAL.writeStart
+	if resetErr := ctrl.ResetInterlock(); resetErr == nil {
+		t.Fatalf("expected ResetInterlock to be rejected after slow ApplyCommands failure")
+	}
+	<-tickDone
 }

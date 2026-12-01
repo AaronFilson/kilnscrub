@@ -137,10 +137,18 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// (blower stopped, quench spray open, bypass damper open) so the PLC never stays latched
 	// at its last running command without an active software supervisor.
 	defer func() {
-		if d.halMode == HALModeModbus {
-			shutCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		_, isModbus := d.hal.(*ModbusHAL)
+		if d.halMode == HALModeModbus || isModbus {
+			shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			_ = d.hal.ApplyCommands(shutCtx, d.controller.FailSafeCommand(model.TripSensorFault))
+			if err := d.hal.ApplyCommands(shutCtx, d.controller.FailSafeCommand(model.TripSensorFault)); err != nil {
+				d.mu.RLock()
+				onError := d.onError
+				d.mu.RUnlock()
+				if onError != nil {
+					onError(fmt.Errorf("shutdown fail-safe ApplyCommands: %w", err))
+				}
+			}
 		}
 	}()
 

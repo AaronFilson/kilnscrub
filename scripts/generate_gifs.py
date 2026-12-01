@@ -736,7 +736,7 @@ def render_scrubber_flow_frame(frame_idx: int, total_frames: int) -> Image.Image
             CYAN,
             "STAGE 1 · ADIABATIC QUENCH",
             "2400°F → 183.9°F  |  1.16 GPM",
-            "ΔP 0.41 inWC · PID 188°F (210°F trip)",
+            "ΔP 0.41 inWC · PID 188°F (200°F trip)",
         ),
         (
             (250, 374, 474, 456),
@@ -808,7 +808,7 @@ def _interlock_profile(n_frames: int = 36) -> list[dict]:
             draft = -0.05
             reset_state = "idle"
         elif i < 26:
-            # Phase 2: Water Loss -> Thermal Spike -> >=210°F Trip!
+            # Phase 2: Water Loss -> Thermal Spike -> >=200°F Trip!
             phase = 2
             k = i - 12  # 0..13
             gpm = 0.0
@@ -885,7 +885,7 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
     draw.rectangle([0, 0, s(W), s(46)], fill=(*BG_HEADER, 255))
     draw.line([(0, s(46)), (s(W), s(46))], fill=(*BORDER, 255), width=s(1.2))
     draw_text(draw, (18, 15), "Fail-Safe Thermal Interlock & Bypass Sequence", "bold", 15, TEXT_PRI)
-    draw_text(draw, (18, 33), "Protecting CPVC/PP Column (210°F Limit) · Spring-Return Fail-Open Damper", "regular", 9.5, TEXT_MUTED)
+    draw_text(draw, (18, 33), "Protecting CPVC/PP Column (200°F Limit) · Spring-Return Fail-Open Damper", "regular", 9.5, TEXT_MUTED)
 
     # 3-step Phase Stepper (top-right)
     steps = [
@@ -905,7 +905,7 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
         pulse = 0.5 + 0.5 * math.sin(frame_idx * 1.8)
         b_bg = lerp_color((110, 20, 24), (165, 28, 32), pulse)
         if reset_state == "blocked":
-            b_txt = "INTERLOCK TRIPPED (LATCHED) — QUENCH ≥ 210°F / LOW FLOW · BYPASS OPEN · VFD 0%"
+            b_txt = "INTERLOCK TRIPPED (LATCHED) — QUENCH ≥ 200°F / LOW FLOW · BYPASS OPEN · VFD 0%"
         else:
             b_txt = "INTERLOCK LATCHED — WATER RESTORED (1.16 GPM) · COOLING BELOW 190°F BEFORE RESET"
         draw_pill(draw, (16, 54, 944, 86), b_txt, bg=(*b_bg, 250), fg=WHITE, border=(*RED, 255), style="bold", size=10.2, radius=7)
@@ -925,7 +925,7 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
         draw_pill(
             draw,
             (16, 54, 944, 86),
-            "WARNING — QUENCH WATER LOST (0.00 GPM) · OUTLET TEMPERATURE RISING RAPIDLY TOWARD 210°F!",
+            "WARNING — QUENCH WATER LOST (0.00 GPM) · OUTLET TEMPERATURE RISING RAPIDLY TOWARD 200°F!",
             bg=(115, 52, 12, 245),
             fg=(255, 237, 213),
             border=(*ORANGE, 240),
@@ -1002,7 +1002,7 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
     else:
         draw_text(draw, (253, 222), "NO SPRAY", "bold", 8.5, (254, 202, 202), "mm")
     # Live RTD probe tag at Quench outlet
-    rtd_col = RED if temp >= 210.0 else (ORANGE_LT if temp >= 195.0 else CYAN)
+    rtd_col = RED if temp >= 200.0 else (ORANGE_LT if temp >= 195.0 else CYAN)
     draw_pill(draw, (224, 246, 282, 268), f"{temp:.1f}°F", bg=(10, 18, 34, 235), fg=rtd_col, border=(*rtd_col, 220), style="mono_bold", size=9.2)
 
     # Duct Quench -> CPVC Column
@@ -1024,7 +1024,7 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
         size=7.6,
         radius=4,
     )
-    draw_text(draw, (359, 256), "Max 210°F", "mono", 8.0, TEXT_MUTED, "mm")
+    draw_text(draw, (359, 256), "Max 200°F", "mono", 8.0, TEXT_MUTED, "mm")
 
     # Blower circle (x = 434, y = 228)
     draw.line([(s(394), s(228)), (s(414), s(228))], fill=(*CPVC_WALL, 210), width=s(2.4))
@@ -1067,7 +1067,7 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
     else:
         draw_pill(draw, btn_box, "INTERLOCK ARMED · OK", bg=(16, 52, 42, 220), fg=MINT, border=(*EMERALD, 150), style="bold", size=9.0, radius=7)
 
-    draw_text(draw, (28, 326), "Trips: ≥210°F | <0.25 GPM | Power Loss", "mono", 8.3, TEXT_MUTED, "lm")
+    draw_text(draw, (28, 326), "Trips: ≥200°F | <0.25 GPM | Power Loss", "mono", 8.3, TEXT_MUTED, "lm")
     draw_text(draw, (28, 342), "Latches until <190°F + manual operator reset", "regular", 8.3, TEXT_DIM, "lm")
 
     # --- Right Panel: Live Trend Chart (x = 494..944, y = 96..360) ---
@@ -1084,21 +1084,21 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
     def x_fr(idx: int) -> float:
         return lerp(gx0 + 4, gx1 - 4, idx / (total_frames - 1))
 
-    # Danger zone red tint above 210°F
-    y210 = y_temp(210.0)
-    draw.rectangle([s(gx0 + 1), s(gy0 + 1), s(gx1 - 1), s(y210)], fill=(239, 68, 68, 30))
+    # Danger zone red tint above 200°F
+    y200 = y_temp(200.0)
+    draw.rectangle([s(gx0 + 1), s(gy0 + 1), s(gx1 - 1), s(y200)], fill=(239, 68, 68, 30))
 
     # Horizontal grid & labeled limits
-    for tv, lbl, col in [(230, "230°", TEXT_DIM), (210, "210°", RED), (188, "188°", EMERALD), (175, "175°", TEXT_DIM)]:
+    for tv, lbl, col in [(230, "230°", TEXT_DIM), (200, "200°", RED), (188, "188°", EMERALD), (175, "175°", TEXT_DIM)]:
         yy = y_temp(tv)
-        if tv in (210, 188):
+        if tv in (200, 188):
             for dx in range(int(gx0), int(gx1), 10):
                 draw.line([(s(dx), s(yy)), (s(min(dx + 6, gx1)), s(yy))], fill=(*col, 190), width=s(1.3))
         else:
             draw.line([(s(gx0), s(yy)), (s(gx1), s(yy))], fill=(*GRID_LINE, 220), width=s(1))
-        draw_text(draw, (gx0 - 6, yy), lbl, "mono_bold" if tv in (210, 188) else "mono", 8.5, col, "rm")
+        draw_text(draw, (gx0 - 6, yy), lbl, "mono_bold" if tv in (200, 188) else "mono", 8.5, col, "rm")
 
-    draw_text(draw, (gx1 - 6, y210 - 9), "210°F CPVC TRIP LIMIT", "bold", 8.2, RED, "rm")
+    draw_text(draw, (gx1 - 6, y200 - 9), "200°F CPVC TRIP LIMIT", "bold", 8.2, RED, "rm")
     draw_text(draw, (gx1 - 6, y_temp(188.0) + 10), "188°F PID Setpoint (Tsat 183.9°F)", "regular", 8.0, MINT, "rm")
 
     # Phase vertical dividers on chart
@@ -1113,7 +1113,7 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
             p0 = (s(x_fr(i)), s(y_temp(INTERLOCK_PROFILE[i]["temp"])))
             p1 = (s(x_fr(i + 1)), s(y_temp(INTERLOCK_PROFILE[i + 1]["temp"])))
             t_hi = max(INTERLOCK_PROFILE[i]["temp"], INTERLOCK_PROFILE[i + 1]["temp"])
-            seg_c = RED if t_hi >= 210.0 else (ORANGE_LT if t_hi >= 195.0 else EMERALD)
+            seg_c = RED if t_hi >= 200.0 else (ORANGE_LT if t_hi >= 195.0 else EMERALD)
             draw.line([p0, p1], fill=(*seg_c, 255), width=s(2.4))
     # Highlight trip marker if reached (frame 14)
     if frame_idx >= 14:
@@ -1121,7 +1121,7 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
         draw.ellipse([s(tx - 5), s(ty - 5), s(tx + 5), s(ty + 5)], fill=(*RED, 255), outline=(*WHITE, 255), width=s(1.2))
     # Current cursor dot
     cx, cy = x_fr(frame_idx), y_temp(temp)
-    cur_c = RED if temp >= 210.0 else (ORANGE_LT if temp >= 195.0 else EMERALD)
+    cur_c = RED if temp >= 200.0 else (ORANGE_LT if temp >= 195.0 else EMERALD)
     draw.ellipse([s(cx - 4.5), s(cy - 4.5), s(cx + 4.5), s(cy + 4.5)], fill=(*cur_c, 255), outline=(*WHITE, 255), width=s(1.4))
 
     # Lower subplot: Water Flow GPM (y = 290..346, range 0..1.5 GPM) — label sits cleanly above box!
@@ -1158,8 +1158,8 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
         (
             "QUENCH OUTLET",
             f"{temp:.1f}°F",
-            "CPVC Limit: 210°F",
-            RED if temp >= 210.0 else (ORANGE_LT if temp >= 195.0 else EMERALD),
+            "CPVC Limit: 200°F",
+            RED if temp >= 200.0 else (ORANGE_LT if temp >= 195.0 else EMERALD),
         ),
         (
             "SPRAY WATER",

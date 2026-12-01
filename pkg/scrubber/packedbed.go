@@ -196,22 +196,12 @@ func SizePackedBed(
 		}
 		so2OutletPPM = so2InletPPM * (1.0 - so2Eff)
 		nSO2Removed = nSO2In * so2Eff
-
-		// Verhoff-Banchero (1974) sulfuric acid dew point [K] assuming 1.5% SO2->SO3 oxidation.
-		pTotalMmHg := float64(quenchedGas.Pressure) / 133.322368
-		pH2OMmHg := math.Max(1.0, quenchedGas.H2O*pTotalMmHg)
-		pSO3MmHg := math.Max(1e-5, 0.015*quenchedGas.SO2*pTotalMmHg)
-		lnH2O := math.Log(pH2OMmHg)
-		lnSO3 := math.Log(pSO3MmHg)
-		invT := 2.276 - 0.0294*lnH2O - 0.0858*lnSO3 + 0.0062*lnH2O*lnSO3
-		if invT > 1.5 && invT < 3.5 {
-			sulfurAcidDewF = model.Kelvin(1000.0 / invT).Fahrenheit()
-		} else {
-			sulfurAcidDewF = 285.0
-		}
+		sulfurAcidDewF = ComputeSulfurAcidDewPointF(quenchedGas)
 	}
 
-	nahco3KgPerHr := (nHClRemoved + 2.0*nSO2Removed) * nahco3ExcessFactor * nahco3MWKgPerMol * 3600.0
+	nahco3HClKgPerHr := nHClRemoved * nahco3ExcessFactor * nahco3MWKgPerMol * 3600.0
+	nahco3SO2KgPerHr := 2.0 * nSO2Removed * nahco3ExcessFactor * nahco3MWKgPerMol * 3600.0
+	nahco3KgPerHr := nahco3HClKgPerHr + nahco3SO2KgPerHr
 
 	// Irrigated packing bed pressure drop using Sauter equivalent sphere diameter
 	// d_p,eq = 6*(1 - eps)/a_p (scaled from 207 m^2/m^3 for open PP Pall rings, or 185 m^2/m^3
@@ -270,6 +260,8 @@ func SizePackedBed(
 		SO2RemovalEfficiency:     so2Eff,
 		SulfurAcidDewPointF:      sulfurAcidDewF,
 		NaHCO3ConsumptionKgPerHr: nahco3KgPerHr,
+		NaHCO3HClKgPerHr:         nahco3HClKgPerHr,
+		NaHCO3SO2KgPerHr:         nahco3SO2KgPerHr,
 		RecirculationFlow:        recircFlow,
 		RecirculationFlowGPM:     recircFlow.GPM(),
 		SumpPH:                   input.SumpPHTarget,
@@ -307,4 +299,26 @@ func SizePackedBed(
 	}
 
 	return outletGas, res, nil
+}
+
+// ComputeSulfurAcidDewPointF computes the Verhoff-Banchero (1974) H2SO4 dew point [deg F]
+// for a flue gas stream assuming 1.5% SO2->SO3 oxidation.
+func ComputeSulfurAcidDewPointF(gas model.GasComposition) float64 {
+	if gas.SO2 <= 0 {
+		return 0.0
+	}
+	pTotal := float64(gas.Pressure)
+	if pTotal <= 0 {
+		pTotal = float64(model.StandardPressurePa)
+	}
+	pTotalMmHg := pTotal / 133.322368
+	pH2OMmHg := math.Max(1.0, gas.H2O*pTotalMmHg)
+	pSO3MmHg := math.Max(1e-5, 0.015*gas.SO2*pTotalMmHg)
+	lnH2O := math.Log(pH2OMmHg)
+	lnSO3 := math.Log(pSO3MmHg)
+	invT := 2.276 - 0.0294*lnH2O - 0.0858*lnSO3 + 0.0062*lnH2O*lnSO3
+	if invT > 1.5 && invT < 3.5 {
+		return model.Kelvin(1000.0 / invT).Fahrenheit()
+	}
+	return 285.0
 }

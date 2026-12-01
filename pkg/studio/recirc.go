@@ -78,13 +78,31 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 
 	saltingHrs := p.EffectiveSaltingHours()
 	firingHrs := p.FiringDurationHours
+	so2ActiveHrs := firingHrs * 0.85
 
-	// HCl neutralized & NaHCO3 reagent consumed ONLY during the active peak salting window.
+	// HCl neutralized during active peak salting, plus SO2 neutralized across the full firing
+	// for solid sulfur-bearing fuels (coal, peat, ag-biomass).
+	const so2MWKgPerMol = 0.0640638
 	nHClRemovedMolS := design.QuenchedGas.MolarFlowMolPerSec * design.QuenchedGas.HCl * design.PackedBed.HClRemovalEfficiency
+	nSO2RemovedMolS := design.QuenchedGas.MolarFlowMolPerSec * design.QuenchedGas.SO2 * design.PackedBed.SO2RemovalEfficiency
 	hclNeutralizedKg := nHClRemovedMolS * hclMWKgPerMol * 3600.0 * saltingHrs
 	hclNeutralizedLbs := round2(hclNeutralizedKg / model.KgPerLb)
+	so2NeutralizedKg := nSO2RemovedMolS * so2MWKgPerMol * 3600.0 * so2ActiveHrs
+	so2NeutralizedLbs := round2(so2NeutralizedKg / model.KgPerLb)
+	hasHCl := saltingHrs > 0 && hclNeutralizedLbs > 0
+	hasSO2 := design.PackedBed.SO2InletPPM > 0 && nSO2RemovedMolS > 0
 
-	nahco3Kg := design.PackedBed.NaHCO3ConsumptionKgPerHr * saltingHrs
+	nahco3HClKg := design.PackedBed.NaHCO3HClKgPerHr * saltingHrs
+	nahco3SO2Kg := design.PackedBed.NaHCO3SO2KgPerHr * so2ActiveHrs
+	nahco3Kg := nahco3HClKg + nahco3SO2Kg
+	if design.PackedBed.NaHCO3HClKgPerHr == 0 && design.PackedBed.NaHCO3SO2KgPerHr == 0 && design.PackedBed.NaHCO3ConsumptionKgPerHr > 0 {
+		// Fallback for synthetic test fixtures that only populate NaHCO3ConsumptionKgPerHr.
+		hrs := saltingHrs
+		if hrs <= 0 && nSO2RemovedMolS > 0 {
+			hrs = so2ActiveHrs
+		}
+		nahco3Kg = design.PackedBed.NaHCO3ConsumptionKgPerHr * hrs
+	}
 	bakingSodaLbs := round1(nahco3Kg / model.KgPerLb)
 	bags15 := 0
 	sacks50 := 0
@@ -101,24 +119,32 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 
 	// Dissolved-solids TDS increase per firing [g/L]:
 	//   HCl + NaHCO3 -> NaCl(aq) + H2O + CO2(g)
-	// Plus 15% unreacted NaHCO3 buffer and soluble wood-ash potassium/carbonate salts.
+	//   SO2 + 2 NaHCO3 -> Na2SO3(aq) + H2O + 2 CO2(g)
+	// Plus 15% unreacted NaHCO3 buffer and soluble wood/coal/peat ash salts.
+	const na2so3MWGPerMol = 126.043
 	naclGrams := nHClRemovedMolS * 3600.0 * saltingHrs * naclMWGPerMol
-	stoichNaHCO3Grams := nHClRemovedMolS * 3600.0 * saltingHrs * nahco3MWGPerMol
+	na2so3Grams := nSO2RemovedMolS * 3600.0 * so2ActiveHrs * na2so3MWGPerMol
+	stoichNaHCO3Grams := (nHClRemovedMolS*3600.0*saltingHrs + 2.0*nSO2RemovedMolS*3600.0*so2ActiveHrs) * nahco3MWGPerMol
 	excessNaHCO3Grams := math.Max(0.0, nahco3Kg*1000.0-stoichNaHCO3Grams)
 
 	solubleAshGrams := 35.0 // minor combustion / soda dust baseline
 	isWood := design.Input.FuelType == model.FuelWood || design.Input.FuelType == model.FuelWoodSalt
-	if isWood {
+	isDirtySolid := model.IsSolidDirtyFuel(design.Input.FuelType)
+	if isDirtySolid {
+		solubleAshGrams = 30.0 * firingHrs // heavier soluble mineral / sulfate fly-ash carryover
+	} else if isWood {
 		solubleAshGrams = 18.0 * firingHrs // ~18 g/hr soluble K2CO3/wood-ash minerals
 	} else if p.VaporGlazeMode == VaporGlazeSoda {
 		solubleAshGrams = 32.0 * firingHrs // airborne Na2CO3 vapor glaze carryover
 	}
 
-	endTDSGL := round1((naclGrams + excessNaHCO3Grams + solubleAshGrams) / math.Max(sumpLiters, 1.0))
+	endTDSGL := round1((naclGrams + na2so3Grams + excessNaHCO3Grams + solubleAshGrams) / math.Max(sumpLiters, 1.0))
 
 	// Firings before full dump: governed by TDS ceiling (150 g/L / SG 1.105) AND ash-sludge hygiene limit.
 	maxHygieneFirings := 10
-	if isWood {
+	if isDirtySolid {
+		maxHygieneFirings = 4
+	} else if isWood {
 		maxHygieneFirings = 6
 	} else if p.VaporGlazeMode == VaporGlazeSoda {
 		maxHygieneFirings = 8
@@ -174,14 +200,25 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 
 	var steps []string
 	if bakingSodaLbs > 0 {
+		step2 := fmt.Sprintf("2. Peak Salting Window (%.1f hrs): Dose remaining ~%.1f lbs baking soda gradually over the %.1f-hr salting window (%.1f lbs total -> %d × 15 lb bulk bag; %s).",
+			saltingHrs, round1(math.Max(0.0, bakingSodaLbs-initialChargeLbs)), saltingHrs, bakingSodaLbs, bags15, sackNote)
+		nextFiringKind := "salt"
+		if !hasHCl && hasSO2 {
+			step2 = fmt.Sprintf("2. Continuous SO2 Neutralization (%.1f hrs): Dose remaining ~%.1f lbs baking soda steadily across the %.1f-hr firing (%.1f lbs total -> %d × 15 lb bulk bag; %s).",
+				firingHrs, round1(math.Max(0.0, bakingSodaLbs-initialChargeLbs)), firingHrs, bakingSodaLbs, bags15, sackNote)
+			nextFiringKind = "solid-fuel"
+		} else if hasHCl && hasSO2 {
+			step2 = fmt.Sprintf("2. Combined Acid Neutralization (%.1f hr salting + %.1f hr SO2): Dose remaining ~%.1f lbs baking soda across the firing and peak salting window (%.1f lbs total -> %d × 15 lb bulk bag; %s).",
+				saltingHrs, firingHrs, round1(math.Max(0.0, bakingSodaLbs-initialChargeLbs)), bakingSodaLbs, bags15, sackNote)
+			nextFiringKind = "salt/solid-fuel"
+		}
 		steps = []string{
 			fmt.Sprintf("1. Pre-Firing Charge: Fill baffled sump to %.0f gal working level and dissolve %.1f lbs initial baking soda buffer (target pH 8.0–8.5).", sumpGal, initialChargeLbs),
-			fmt.Sprintf("2. Peak Salting Window (%.1f hrs): Dose remaining ~%.1f lbs baking soda gradually over the %.1f-hr salting window (%.1f lbs total -> %d × 15 lb bulk bag; %s).",
-				saltingHrs, round1(math.Max(0.0, bakingSodaLbs-initialChargeLbs)), saltingHrs, bakingSodaLbs, bags15, sackNote),
+			step2,
 			fmt.Sprintf("3. Evaporative Makeup: Potable water (via IPC 608 Air Gap / ASSE 1013 RPZ) automatically replaces ~%.0f gal evaporated steam over the %.0f-hr firing — saving %.1f%% water vs once-through (%.0f gal -> %.0f gal).",
 				evapMakeupGal, firingHrs, waterSavedPct, onceThroughGal, recircMakeupGal),
-			fmt.Sprintf("4. Between-Firing Reuse: Leave cooled neutral brine in sump for up to %d firing(s) (~%.1f g/L TDS added per firing); skim/strain ash basket and top up %.1f lbs baking soda before the next salt firing.",
-				firingsBeforeDump, endTDSGL, bakingSodaLbs),
+			fmt.Sprintf("4. Between-Firing Reuse: Leave cooled neutral brine in sump for up to %d firing(s) (~%.1f g/L TDS added per firing); skim/strain ash basket and top up %.1f lbs baking soda before the next %s firing.",
+				firingsBeforeDump, endTDSGL, bakingSodaLbs, nextFiringKind),
 			fmt.Sprintf("5. Full Dump & Rinse (every %d firing(s) or SG >= %.3f): Cool <= 140 F (IPC 702.5), confirm pH 6.5–8.5, strain ash sludge, drain to sanitary sewer, and run 5-min fresh-water flush.",
 				firingsBeforeDump, dumpSpecificGravity),
 		}
@@ -198,11 +235,25 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 
 	var summary string
 	if bakingSodaLbs > 0 {
-		summary = fmt.Sprintf(
-			"Closed-loop %.0f-gal baffled sump saves %.1f%% water vs once-through (%.0f gal makeup vs %.0f gal once-through). Neutralizing %.2f lbs HCl over a %.1f-hr salting window uses %.1f lbs bulk baking soda (%d × 15 lb bag; %s) and adds ~%.1f g/L TDS — reuse sump for up to %d firing(s) before full dump at SG >= %.3f (150 g/L).",
-			sumpGal, waterSavedPct, recircMakeupGal, onceThroughGal, hclNeutralizedLbs, saltingHrs,
-			bakingSodaLbs, bags15, sackNote, endTDSGL, firingsBeforeDump, dumpSpecificGravity,
-		)
+		if !hasHCl && hasSO2 {
+			summary = fmt.Sprintf(
+				"Closed-loop %.0f-gal baffled sump saves %.1f%% water vs once-through (%.0f gal makeup vs %.0f gal once-through). Neutralizing %.2f lbs SO2 across a %.1f-hr firing uses %.1f lbs bulk baking soda (%d × 15 lb bag; %s) and adds ~%.1f g/L TDS — reuse sump for up to %d firing(s) before full dump at SG >= %.3f (150 g/L).",
+				sumpGal, waterSavedPct, recircMakeupGal, onceThroughGal, so2NeutralizedLbs, firingHrs,
+				bakingSodaLbs, bags15, sackNote, endTDSGL, firingsBeforeDump, dumpSpecificGravity,
+			)
+		} else if hasHCl && hasSO2 {
+			summary = fmt.Sprintf(
+				"Closed-loop %.0f-gal baffled sump saves %.1f%% water vs once-through (%.0f gal makeup vs %.0f gal once-through). Neutralizing %.2f lbs HCl (%.1f-hr salting) + %.2f lbs SO2 (%.1f-hr firing) uses %.1f lbs bulk baking soda (%d × 15 lb bag; %s) and adds ~%.1f g/L TDS — reuse sump for up to %d firing(s) before full dump at SG >= %.3f (150 g/L).",
+				sumpGal, waterSavedPct, recircMakeupGal, onceThroughGal, hclNeutralizedLbs, saltingHrs, so2NeutralizedLbs, firingHrs,
+				bakingSodaLbs, bags15, sackNote, endTDSGL, firingsBeforeDump, dumpSpecificGravity,
+			)
+		} else {
+			summary = fmt.Sprintf(
+				"Closed-loop %.0f-gal baffled sump saves %.1f%% water vs once-through (%.0f gal makeup vs %.0f gal once-through). Neutralizing %.2f lbs HCl over a %.1f-hr salting window uses %.1f lbs bulk baking soda (%d × 15 lb bag; %s) and adds ~%.1f g/L TDS — reuse sump for up to %d firing(s) before full dump at SG >= %.3f (150 g/L).",
+				sumpGal, waterSavedPct, recircMakeupGal, onceThroughGal, hclNeutralizedLbs, saltingHrs,
+				bakingSodaLbs, bags15, sackNote, endTDSGL, firingsBeforeDump, dumpSpecificGravity,
+			)
+		}
 	} else {
 		summary = fmt.Sprintf(
 			"Closed-loop %.0f-gal baffled sump saves %.1f%% water vs once-through (%.0f gal makeup vs %.0f gal once-through) with 0 lbs baking soda required (%s mode). Reuse settled sump water up to %d firings (~%.1f g/L dissolved solids/firing) before cooling <= 140 F and dumping.",
