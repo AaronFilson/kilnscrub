@@ -372,6 +372,12 @@ func assessElectrical(project StudioProject, design model.ScrubberDesign) Electr
 		}
 	}
 
+	if project.BlowerDriveOption == BlowerDriveCompressorAirAtomize {
+		summary += " NOTE: Add your studio air compressor's separate ~2.5-3.7 kW (240V 20-30A) continuous load to total site power, and verify a 100%-duty compressor rating."
+	} else if project.BlowerDriveOption == BlowerDriveDualBypassBlowers && reqV == 120 {
+		summary += " NOTE: Two 120V Ametek Lamb 3-stage bypass blowers draw ~22-26 A combined — use 240V models or split onto two independent 120V 20A circuits."
+	}
+
 	return ElectricalAssessment{
 		Status:               status,
 		RequiredVoltage:      reqV,
@@ -810,6 +816,7 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 			exhaustSafetyNote += fmt.Sprintf(" ACTION NEEDED: %.0f ft property line is below the 10 ft IMC 501.3.1 exhaust setback.", project.PropertyLineFt)
 		}
 	}
+	exhaustSafetyNote += " REDUCTION CO LIFE-SAFETY NOTICE: Wet scrubbers absorb ~0% of carbon monoxide (CO), and quenching cools the plume so it lacks thermal buoyancy while reduction firings emit 10,000-50,000 ppm CO — terminate stack elevated outdoors clear of roofs/air intakes and install CO alarms in adjacent indoor spaces."
 
 	switch {
 	case project.AmbientWinterF <= 45.0:
@@ -929,15 +936,27 @@ func assessDrain(project StudioProject, design model.ScrubberDesign) DrainAssess
 	}
 
 	if lbs <= 0 {
+		if project.VaporGlazeMode == VaporGlazeSoda {
+			return DrainAssessment{
+				Status:                 StatusCaution,
+				SaltingHours:           0,
+				BakingSodaLbsPerFiring: 0,
+				BakingSoda15LbBags:     0,
+				BakingSoda50LbSacks:    0,
+				BulkPackagingLabel:     "0 lbs baking soda (caustic Na2CO3 soda-glaze sump -> neutralize DOWNWARD w/ citric acid)",
+				TargetDrainPH:          targetPH,
+				Summary:                fmt.Sprintf("Soda glazing (Na2CO3) generates 0 ppm HCl (0 lbs baking soda), but unabsorbed soda-ash carryover makes the sump CAUSTIC (pH 10.0-11.5). Cool sump <=140 F (IPC 702.5), strain ash solids, stir in food-grade citric acid or vinegar to lower pH into %s (40 CFR 403.5), NEVER discharge to a septic system, and confirm local POTW clearance for dissolved colorant metals (Cu, Cr, Co, Pb, Cd, Zn, Ba).", targetPH),
+			}
+		}
 		return DrainAssessment{
 			Status:                 StatusOK,
 			SaltingHours:           0,
 			BakingSodaLbsPerFiring: 0,
 			BakingSoda15LbBags:     0,
 			BakingSoda50LbSacks:    0,
-			BulkPackagingLabel:     "0 lbs required (zero HCl/SO2 mode)",
+			BulkPackagingLabel:     "0 lbs required (zero HCl/SO2 mode; check wood-acid/ash pH)",
 			TargetDrainPH:          targetPH,
-			Summary:                fmt.Sprintf("Zero HCl/SO2 neutralization required (%s mode: 0 lbs baking soda). Cool sump/blowdown water to <=140 F (IPC 702.5 PVC/ABS drain limit), strain ash/solids, and confirm pH %s (federal 40 CFR 403.5(b)(2) floor >=5.0) before sanitary drain release.", project.VaporGlazeMode, targetPH),
+			Summary:                fmt.Sprintf("Zero HCl/SO2 neutralization required (%s mode: 0 lbs baking soda; wood pyroligneous acids may shift unbuffered water mildly acidic, so verify pH %s per 40 CFR 403.5(b)(2) >=5.0 floor). Cool sump <=140 F (IPC 702.5), strain ash/tar solids, NEVER discharge to a septic system, and confirm POTW pretreatment rules for dissolved colorant metals.", project.VaporGlazeMode, targetPH),
 		}
 	}
 
@@ -972,7 +991,7 @@ func assessDrain(project StudioProject, design model.ScrubberDesign) DrainAssess
 		BakingSoda50LbSacks:    sacks50,
 		BulkPackagingLabel:     bulkLabel,
 		TargetDrainPH:          targetPH,
-		Summary:                fmt.Sprintf("Stock %.1f lbs bulk baking soda (%s) for %s (15%% pH buffer). Cool/temper sump and live blowdown to <=140 F before PVC/ABS drains (IPC 702.5), settle wood ash, verify neutralized pH %s (IPC 803.1; federal 40 CFR 403.5(b)(2) strictly prohibits pH < 5.0), and check local POTW chloride/sulfite/heavy-metal sludge limits.", lbs, bulkLabel, acidDetail, targetPH),
+		Summary:                fmt.Sprintf("Stock %.1f lbs bulk baking soda (%s) for %s (15%% pH buffer). Cool/temper sump and live blowdown to <=140 F before PVC/ABS drains (IPC 702.5), settle wood ash, verify neutralized pH %s (IPC 803.1; federal 40 CFR 403.5(b)(2) strictly prohibits pH < 5.0), NEVER dump to a septic system, and obtain local POTW clearance for high-chloride brine TDS & dissolved heavy-metal chlorides (Cu, Cr, Co, Pb, Cd, Zn, Ba — 0%% caught by 100 um filter bags).", lbs, bulkLabel, acidDetail, targetPH),
 	}
 }
 

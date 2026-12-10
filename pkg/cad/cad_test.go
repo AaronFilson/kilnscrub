@@ -597,3 +597,47 @@ func TestSTLVoluteEdgeManifoldAndR12DXFCompliance(t *testing.T) {
 		t.Errorf("exported binary STL has %d unbalanced/non-manifold half-edges, want 0", unmatched)
 	}
 }
+
+func TestASMEB165FlangesNeutralAxisDXFAndAlloyC276BOM(t *testing.T) {
+	design := sampleSaltKilnDesign()
+	dxfBytes, err := cad.ExportDXF(design)
+	if err != nil {
+		t.Fatalf("ExportDXF: %v", err)
+	}
+	dxf := string(dxfBytes)
+
+	// Verify authentic ASME B16.5 Class 150 annotations, neutral-axis K=0.5 roll note, CPVC warning, and end caps.
+	for _, want := range []string{
+		"ASME B16.5 CL150",
+		"NEUTRAL_CIRC=",
+		"DO NOT COLD-ROLL CPVC",
+		"QUENCH TOP CLOSURE CAP",
+		"QUENCH BOTTOM DRAIN CAP",
+	} {
+		if !strings.Contains(dxf, want) {
+			t.Errorf("DXF missing expected fabrication annotation %q", want)
+		}
+	}
+
+	// Verify Alloy C-276 severe-duty BOM scales superalloy cost & weight above 316L baseline.
+	exp := cad.NewExporter()
+	baseBOM, err := exp.GenerateBOM(design)
+	if err != nil {
+		t.Fatalf("GenerateBOM(316L): %v", err)
+	}
+	c276Design := design
+	c276Design.Quench.Material = "Alloy C-276 (UNS N10276)"
+	c276Design.Venturi.Material = "Alloy C-276 (UNS N10276)"
+	c276BOM, err := exp.GenerateBOM(c276Design)
+	if err != nil {
+		t.Fatalf("GenerateBOM(C-276): %v", err)
+	}
+	if c276BOM.TotalCostUSD < baseBOM.TotalCostUSD+2500.0 {
+		t.Errorf("expected Alloy C-276 BOM ($%.2f) to exceed 316L BOM ($%.2f) by >= $2,500",
+			c276BOM.TotalCostUSD, baseBOM.TotalCostUSD)
+	}
+	if c276BOM.TotalWeightKg <= baseBOM.TotalWeightKg {
+		t.Errorf("expected Alloy C-276 density (8890 kg/m3) to increase BOM weight: c276=%.2f <= 316L=%.2f",
+			c276BOM.TotalWeightKg, baseBOM.TotalWeightKg)
+	}
+}

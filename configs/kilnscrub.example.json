@@ -1,5 +1,5 @@
 {
-  "description": "Studio 24 cu.ft. Wood/Salt Kiln Scrubber Control Daemon Configuration (switch hal_mode to \"modbus\" for physical RS-485 PLC/VFD hardware; bypass_coil_deenergize_to_trip defaults true for fail-safe spring-return PLC coils; NFPA 86 requires an independent hardwired 200 F manual-reset snap-disc + 24VDC latching safety relay aligned with the 200 F software limit)",
+  "description": "Studio 24 cu.ft. Wood/Salt Kiln Scrubber Control Daemon Configuration (switch hal_mode to \"modbus\" for physical RS-485 PLC/VFD hardware; bypass_coil_deenergize_to_trip defaults true for fail-safe spring-return PLC coils; pair with an independent hardwired 200 F manual-reset limit thermostat + 24VDC latching safety relay, or UL-listed excess-temp controller where NFPA 86 applies)",
   "hal_mode": "sim",
   "control": {
     "target_draft_in_wc": -0.05,
@@ -17,7 +17,7 @@
       "kp": 0.03,
       "ki": 0.008,
       "kd": 0.002,
-      "min_output": 0.2,
+      "min_output": 0.35,
       "max_output": 1.0,
       "anti_windup_gain": 0.5,
       "derivative_filter_time_const_ns": 500000000

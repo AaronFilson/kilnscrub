@@ -80,6 +80,7 @@ func NewServer(designer model.Designer, exporter model.CADExporter) *Server {
 	s.mux.HandleFunc("/api/control/stream", s.handleControlStream)
 	s.mux.HandleFunc("/api/control/reset", s.handleControlReset)
 	s.mux.HandleFunc("/api/control/setpoint", s.handleControlSetpoint)
+	s.mux.HandleFunc("/api/control/stoke-hold", s.handleControlStokeHold)
 	s.mux.HandleFunc("/api/control/fault", s.handleControlFault)
 	s.mux.HandleFunc("/api/studio/presets", s.handleStudioPresets)
 	s.mux.HandleFunc("/api/studio/evaluate", s.handleStudioEvaluate)

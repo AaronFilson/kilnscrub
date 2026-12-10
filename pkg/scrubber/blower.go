@@ -137,6 +137,14 @@ func SizeBlower(
 	eta := blowerStaticEfficiency
 	shaftPowerW := model.Watts((float64(qOp) * float64(totalSP)) / eta)
 	shaftHP := shaftPowerW.HP()
+	// Cold-air light-off density (~1.22 kg/m^3 dry ambient air at startup vs ~0.76 kg/m^3 hot saturated gas)
+	// increases centrifugal fan shaft BHP proportionally at constant RPM.
+	tAmb := float64(input.AmbientTempK)
+	if tAmb <= 200.0 {
+		tAmb = 293.15
+	}
+	rhoCold := ((pAmb * 0.028964) / (model.UniversalGasConst * tAmb)) * densityRatio
+	coldShaftHP := shaftHP * math.Max(1.0, rhoCold/math.Max(rhoOp, 0.20))
 	motorHP := selectStandardMotorHP(shaftHP)
 
 	// Impeller diameter and operating RPM from pressure/flow coefficients.
@@ -207,6 +215,7 @@ func SizeBlower(
 		Efficiency:              eta,
 		ShaftPower:              shaftPowerW,
 		ShaftPowerHP:            shaftHP,
+		ColdStartupShaftPowerHP: math.Round(coldShaftHP*100.0) / 100.0,
 		RecommendedMotorHP:      motorHP,
 		WheelDiameter:           model.Meters(wheelDiam),
 		OperatingRPM:            rpm,

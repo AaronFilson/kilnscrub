@@ -12,10 +12,16 @@ import (
 
 const (
 	density316LSS     = 8000.0 // kg/m^3
+	densityAlloyC276  = 8890.0 // kg/m^3 (UNS N10276 nickel-molybdenum-chromium superalloy)
 	densityCPVC       = 1550.0 // kg/m^3
 	densityPP         = 920.0  // kg/m^3
 	bulkDensityPallPP = 88.0   // kg/m^3 for 1" polypropylene Pall rings
 )
+
+func isNickelSuperalloy(mat string) bool {
+	lower := strings.ToLower(mat)
+	return strings.Contains(lower, "c-276") || strings.Contains(lower, "c276") || strings.Contains(lower, "hastelloy") || strings.Contains(lower, "al-6xn")
+}
 
 func round2(v float64) float64 {
 	return math.Round(v*100.0) / 100.0
@@ -67,27 +73,43 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 		blowerMat = "FRP / Chemical-Resistant Coated Steel"
 	}
 
-	// --- Stage 1: Quench Tower + Inlet Flue Duct (316L SS) ---
+	// --- Stage 1: Quench Tower + Inlet Flue Duct (316L SS or Alloy C-276) ---
+	quenchDensity := density316LSS
+	quenchSheetUnitCost := 165.0
+	quenchFlangeUnitCost := 105.0
+	if isNickelSuperalloy(quenchMat) {
+		quenchDensity = densityAlloyC276
+		quenchSheetUnitCost = 980.0
+		quenchFlangeUnitCost = 420.0
+	}
 	quenchShellArea := math.Pi * g.quenchDia * g.quenchH
 	quenchCapsArea := 2.0 * 0.25 * math.Pi * g.quenchDia * g.quenchDia
 	ductArea := math.Pi * g.ductDia * g.ductTotalLen
 	quenchSheetM2 := round2((quenchShellArea + quenchCapsArea + ductArea) * 1.15) // 15% scrap/nesting allowance
-	quenchSheetWeightKg := round2(quenchSheetM2 * g.quenchWall * density316LSS)
+	quenchSheetWeightKg := round2(quenchSheetM2 * g.quenchWall * quenchDensity)
 
 	quenchFlangeQty := 4.0 // 2 tower end flanges + 2 inlet duct flanges
-	quenchFlangeWeightKg := round2(2.0*flangeRingWeightKg(g.flangeQuench, density316LSS) +
-		2.0*flangeRingWeightKg(g.flangeDuct, density316LSS))
+	quenchFlangeWeightKg := round2(2.0*flangeRingWeightKg(g.flangeQuench, quenchDensity) +
+		2.0*flangeRingWeightKg(g.flangeDuct, quenchDensity))
 
-	// --- Stage 2: Wet Venturi Scrubber (316L SS) ---
+	// --- Stage 2: Wet Venturi Scrubber (316L SS or Alloy C-276) ---
+	ventDensity := density316LSS
+	ventSheetUnitCost := 195.0
+	ventFlangeUnitCost := 95.0
+	if isNickelSuperalloy(venturiMat) {
+		ventDensity = densityAlloyC276
+		ventSheetUnitCost = 1050.0
+		ventFlangeUnitCost = 390.0
+	}
 	ventConvArea := frustumLateralArea(g.ventInDia, g.ventThDia, g.ventConvLen)
 	ventThArea := math.Pi * g.ventThDia * g.ventThLen
 	ventDivArea := frustumLateralArea(g.ventThDia, g.ventOutDia, g.ventDivLen)
 	ventSheetM2 := round2((ventConvArea + ventThArea + ventDivArea) * 1.15)
-	ventSheetWeightKg := round2(ventSheetM2 * g.ventWall * density316LSS)
+	ventSheetWeightKg := round2(ventSheetM2 * g.ventWall * ventDensity)
 
 	ventFlangeQty := 4.0 // 2 inlet + 2 outlet flanges
-	ventFlangeWeightKg := round2(2.0*flangeRingWeightKg(g.flangeVentIn, density316LSS) +
-		2.0*flangeRingWeightKg(g.flangeVentOut, density316LSS))
+	ventFlangeWeightKg := round2(2.0*flangeRingWeightKg(g.flangeVentIn, ventDensity) +
+		2.0*flangeRingWeightKg(g.flangeVentOut, ventDensity))
 
 	// --- Stage 3: Packed-Bed Absorber Column + Sump + Packing + Demister (CPVC/PP) ---
 	// ColumnHeight already includes sumpH, so subtract sumpH from the upper shell to avoid double-counting.
@@ -145,8 +167,9 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 	vfdWeightKg := round2(4.5 + 1.2*motorHP)
 
 	// --- Safety Bypass Damper & Instrumentation ---
-	damperCost := round2(480.0 + 420.0*g.ductDia)
-	damperWeightKg := round2(8.0 + 18.0*g.ductDia)
+	// High-temperature (>1800 F) refractory-insulated / 316L poppet or butterfly bypass damper + spring-return actuator.
+	damperCost := round2(920.0 + 780.0*g.ductDia)
+	damperWeightKg := round2(12.0 + 24.0*g.ductDia)
 
 	// --- Gaskets & 316 SS Fasteners ---
 	// Count one bolt set and one full-face gasket per mated flange joint (not per individual face).
@@ -166,7 +189,7 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			Quantity:    quenchSheetM2,
 			Unit:        "m2",
 			Spec:        fmt.Sprintf("D=%.0fmm x H=%.0fmm tower + D=%.0fmm x L=%.2fm duct, t=%.2fmm (incl. 15%% allowance)", g.quenchDia*1000, g.quenchH*1000, g.ductDia*1000, g.ductTotalLen, g.quenchWall*1000),
-			UnitCostUSD: 145.0,
+			UnitCostUSD: quenchSheetUnitCost,
 			WeightKg:    quenchSheetWeightKg,
 		},
 		{
@@ -175,8 +198,8 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			Material:    quenchMat,
 			Quantity:    quenchFlangeQty,
 			Unit:        "ea",
-			Spec:        fmt.Sprintf("2x D%.0fmm tower flanges + 2x D%.0fmm duct flanges, t=%.1fmm", g.quenchDia*1000, g.ductDia*1000, g.flangeQuench.Thickness*1000),
-			UnitCostUSD: 95.0,
+			Spec:        fmt.Sprintf("2x %s (tower) + 2x %s (duct), t=%.1fmm", g.flangeQuench.NPSLabel, g.flangeDuct.NPSLabel, g.flangeQuench.Thickness*1000),
+			UnitCostUSD: quenchFlangeUnitCost,
 			WeightKg:    quenchFlangeWeightKg,
 		},
 		{
@@ -186,7 +209,7 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			Quantity:    ventSheetM2,
 			Unit:        "m2",
 			Spec:        fmt.Sprintf("D_in=%.0fmm -> D_th=%.0fmm -> D_out=%.0fmm, t=%.2fmm (incl. 15%% allowance)", g.ventInDia*1000, g.ventThDia*1000, g.ventOutDia*1000, g.ventWall*1000),
-			UnitCostUSD: 175.0,
+			UnitCostUSD: ventSheetUnitCost,
 			WeightKg:    ventSheetWeightKg,
 		},
 		{
@@ -195,8 +218,8 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			Material:    venturiMat,
 			Quantity:    ventFlangeQty,
 			Unit:        "ea",
-			Spec:        fmt.Sprintf("2x D%.0fmm inlet + 2x D%.0fmm outlet bolted flanges + throat collar", g.ventInDia*1000, g.ventOutDia*1000),
-			UnitCostUSD: 85.0,
+			Spec:        fmt.Sprintf("2x %s (inlet) + 2x %s (outlet) bolted flanges + throat collar", g.flangeVentIn.NPSLabel, g.flangeVentOut.NPSLabel),
+			UnitCostUSD: ventFlangeUnitCost,
 			WeightKg:    ventFlangeWeightKg,
 		},
 		{
@@ -250,14 +273,24 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			WeightKg:    demisterWeightKg,
 		},
 		{
-			Category:    "Liquid & Chemical Handling",
-			Name:        "Atomizing Quench & Venturi Spray Nozzles",
-			Material:    "316L SS / PVDF",
-			Quantity:    sprayNozzleQty,
-			Unit:        "ea",
-			Spec:        fmt.Sprintf("%d quench full-cone (%.2f GPM total) + 2 venturi throat nozzles", g.quenchNozz, design.Quench.TotalSprayWaterGPM),
-			UnitCostUSD: 68.0,
-			WeightKg:    sprayNozzleWeightKg,
+			Category: "Liquid & Chemical Handling",
+			Name:     "Atomizing Quench & Venturi Spray Nozzles",
+			Material: func() string {
+				if isNickelSuperalloy(quenchMat) || isNickelSuperalloy(venturiMat) {
+					return "Alloy C-276 / Silicon Carbide"
+				}
+				return "316L SS / PVDF"
+			}(),
+			Quantity: sprayNozzleQty,
+			Unit:     "ea",
+			Spec:     fmt.Sprintf("%d quench full-cone (%.2f GPM total @ >=60 PSI constant-pressure header) + 2 venturi throat nozzles", g.quenchNozz, design.Quench.TotalSprayWaterGPM),
+			UnitCostUSD: func() float64 {
+				if isNickelSuperalloy(quenchMat) || isNickelSuperalloy(venturiMat) {
+					return 285.0
+				}
+				return 68.0
+			}(),
+			WeightKg: sprayNozzleWeightKg,
 		},
 		{
 			Category:    "Liquid & Chemical Handling",
@@ -306,10 +339,10 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 		{
 			Category:    "Safety & Instrumentation",
 			Name:        "Fail-Safe Spring-Return Hot-Gas Bypass Damper",
-			Material:    "316L SS / 24VDC Spring-Return Actuator",
+			Material:    "Refractory-Insulated 316L SS / 24VDC Spring-Return Actuator",
 			Quantity:    1,
 			Unit:        "ea",
-			Spec:        fmt.Sprintf("D=%.0fmm butterfly damper, fails OPEN on 200 F hardwired snap-disc & 200 F software limit / <0.25 GPM / power loss", g.ductDia*1000),
+			Spec:        fmt.Sprintf("D=%.0fmm high-temp (>1800 F) bypass damper + Stage 1 fail-closed isolation linkage, fails OPEN on 200 F hardwired limit / <0.25 GPM / power loss (connect to NFPA 211 Class A auxiliary bypass stack)", g.ductDia*1000),
 			UnitCostUSD: damperCost,
 			WeightKg:    damperWeightKg,
 		},
@@ -319,9 +352,9 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			Material:    "316 SS / NEMA 4X",
 			Quantity:    1,
 			Unit:        "lot",
-			Spec:        "NFPA 86 independent 200 F manual-reset snap-disc + 24VDC de-energize-to-trip latching safety relay, Type-K inlet TC, Pt100 quench RTD, +/-2 inWC draft transmitter, 0.25 GPM flow switch",
-			UnitCostUSD: 890.0,
-			WeightKg:    9.5,
+			Spec:        "Independent hardwired 200 F manual-reset limit thermostat + 24VDC de-energize-to-trip latching safety relay (use UL-listed excess-temp limit controller + listed fuel-gas shutoff valve where NFPA 86 applies), Type-K inlet TC, Pt100 quench RTD, +/-2 inWC draft transmitter, 0.25 GPM flow switch",
+			UnitCostUSD: 1180.0,
+			WeightKg:    11.5,
 		},
 		{
 			Category:    "Hardware & Seals",
@@ -358,7 +391,7 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			"All line-item WeightKg values represent TOTAL line-item weight (accounting for Quantity).",
 			"Sheet-metal quantities include fabrication nesting/scrap allowance (15% for 316L SS, 12% for CPVC/PP).",
 			"Costs are budgetary USD estimates for studio-scale fabrication and exclude labor, shipping, and taxes.",
-			"NFPA 86 & ASTM F441: Stage 3 CPVC/PP components MUST be protected by an independent hardwired 200 F manual-reset snap-disc + 24VDC latching safety relay driving the spring-return fail-open bypass damper (aligned with the 200 F / 93.3 C software interlock).",
+			"ASTM F441 & Thermal Interlock: Stage 3 Schedule 80 CPVC derates to 0.25x at 180 F and 0.20x at 200 F (Spears/Harvel); protect downstream plastic stages with an independent hardwired 200 F manual-reset limit thermostat + 24VDC latching safety relay driving the spring-return fail-open bypass damper (use a UL-listed NFPA 86 excess-temperature limit controller where code-mandated).",
 			"US Code Compliance: Include NEC 430.102 lockable NEMA 4X sight disconnect (<=50 ft) & NEC 430.122 125% VFD ampacity, IPC 608 Air Gap/ASSE 1013 RPZ backflow preventer, IPC 702.5 <=140 F drain cooldown, NFPA 211 >=2300 F ceramic flue gaskets & 36\" clearances, and NFPA 91 duct cleanouts/low-point drains & ASTM E84 Class 1 plastic ductwork.",
 		},
 	}

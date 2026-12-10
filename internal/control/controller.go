@@ -29,18 +29,22 @@ const (
 // ReferenceSignal = actual (PV) and ActualSignal = setpoint (SP) so positive gains in
 // model.DefaultControlConfig() produce negative feedback rather than runaway.
 type Controller struct {
-	tickMu       sync.Mutex
-	mu           sync.RWMutex
-	cfg          model.ControlConfig
-	draftFilter  *DraftFilter
-	interlock    *Interlock
-	draftPID     pid.AntiWindupController
-	quenchPID    pid.AntiWindupController
-	draftBias    float64
-	quenchBias   float64
-	status       model.ControlStatus
-	phWarning    bool
-	phWarningMsg string
+	tickMu         sync.Mutex
+	mu             sync.RWMutex
+	cfg            model.ControlConfig
+	draftFilter    *DraftFilter
+	interlock      *Interlock
+	draftPID       pid.AntiWindupController
+	quenchPID      pid.AntiWindupController
+	draftBias      float64
+	quenchBias     float64
+	stokeHold      bool
+	heldBlowerVFD  float64
+	hasLastHealthy bool
+	lastHealthyVFD float64
+	status         model.ControlStatus
+	phWarning      bool
+	phWarningMsg   string
 }
 
 // NewController validates cfg and builds a ready-to-run closed-loop scrubber controller.
@@ -108,7 +112,7 @@ func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.
 	}
 
 	// 1. Evaluate fail-safe interlock on raw sensor readings first.
-	ilState := c.interlock.Evaluate(readings, readErr, now)
+	ilState := c.interlock.EvaluateWithOptions(readings, readErr, now, c.stokeHold)
 	c.phWarning = ilState.PHWarning
 	c.phWarningMsg = ilState.PHWarningDetail
 
@@ -131,6 +135,7 @@ func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.
 			QuenchSprayValve: c.cfg.QuenchPID.MaxOutput, // Full spray cooling fail-safe
 			BypassDamperOpen: true,
 			AlarmLatched:     true,
+			StokeHoldActive:  c.stokeHold,
 			TripReason:       ilState.TripReason,
 		}
 		c.status = model.ControlStatus{
@@ -140,19 +145,32 @@ func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.
 			Readings:          sanitizeReadings(readings),
 			Commands:          cmd,
 			InterlockActive:   true,
+			StokeHoldActive:   c.stokeHold,
 			UpdatedAt:         now,
 		}
 		return cmd
 	}
 
 	// 4. Direct-acting PID updates: e = PV - SP => ReferenceSignal: actual, ActualSignal: setpoint.
-	c.draftPID.Update(pid.AntiWindupControllerInput{
-		ReferenceSignal:   float64(filteredDraft),
-		ActualSignal:      float64(c.cfg.TargetDraftPa),
-		FeedForwardSignal: c.draftBias,
-		SamplingInterval:  dt,
-	})
-	blowerOut := clampOutput(c.draftPID.State.ControlSignal, c.cfg.DraftPID.MinOutput, c.cfg.DraftPID.MaxOutput, c.draftBias)
+	// When Stoke / Door-Open VFD Hold is active, freeze BlowerVFD at its pre-hold speed and reset
+	// the draft PID integrator so opening a firebox or salt port neither winds the blower up to 100%
+	// (pulling cold tramp air across the ware) nor slams the kiln into over-suction on door close.
+	// Stage 1 quench spray PID remains actively modulating to absorb stoking thermal spikes!
+	var blowerOut float64
+	if c.stokeHold {
+		c.draftPID.Reset()
+		blowerOut = clampOutput(c.heldBlowerVFD, c.cfg.DraftPID.MinOutput, c.cfg.DraftPID.MaxOutput, c.draftBias)
+	} else {
+		c.draftPID.Update(pid.AntiWindupControllerInput{
+			ReferenceSignal:   float64(filteredDraft),
+			ActualSignal:      float64(c.cfg.TargetDraftPa),
+			FeedForwardSignal: c.draftBias,
+			SamplingInterval:  dt,
+		})
+		blowerOut = clampOutput(c.draftPID.State.ControlSignal, c.cfg.DraftPID.MinOutput, c.cfg.DraftPID.MaxOutput, c.draftBias)
+		c.lastHealthyVFD = blowerOut
+		c.hasLastHealthy = true
+	}
 
 	c.quenchPID.Update(pid.AntiWindupControllerInput{
 		ReferenceSignal:   float64(readings.QuenchOutletTemp),
@@ -167,6 +185,7 @@ func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.
 		QuenchSprayValve: valveOut,
 		BypassDamperOpen: false,
 		AlarmLatched:     false,
+		StokeHoldActive:  c.stokeHold,
 		TripReason:       model.TripNone,
 	}
 
@@ -182,6 +201,7 @@ func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.
 		Readings:          readings,
 		Commands:          cmd,
 		InterlockActive:   false,
+		StokeHoldActive:   c.stokeHold,
 		UpdatedAt:         now,
 	}
 	return cmd
@@ -356,6 +376,43 @@ func (c *Controller) SetSetpoints(targetDraftInWC *float64, quenchSetpointF *flo
 	}
 	c.cfg = next
 	return c.cfg, nil
+}
+
+// SetStokeHold engages or releases Wood-Stoking / Door-Open VFD Hold Mode.
+// While enabled, BlowerVFD is frozen at its last healthy pre-hold output and the draft PID
+// integrator is held at zero (preventing VFD windup to 100% when a firebox door or salt port
+// opens), while Stage 1 quench spray cooling and all 200 F / 0.25 GPM safety trips remain active.
+func (c *Controller) SetStokeHold(enabled bool) model.ControlStatus {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if enabled && !c.stokeHold {
+		c.stokeHold = true
+		if c.hasLastHealthy {
+			c.heldBlowerVFD = c.lastHealthyVFD
+		} else {
+			c.heldBlowerVFD = c.draftBias
+		}
+		c.draftPID.Reset()
+	} else if !enabled && c.stokeHold {
+		c.stokeHold = false
+		c.draftPID.Reset()
+		c.draftFilter.Reset()
+	}
+
+	c.status.StokeHoldActive = c.stokeHold
+	c.status.Commands.StokeHoldActive = c.stokeHold
+	if !c.status.InterlockActive && c.stokeHold {
+		c.status.Commands.BlowerVFD = clampOutput(c.heldBlowerVFD, c.cfg.DraftPID.MinOutput, c.cfg.DraftPID.MaxOutput, c.draftBias)
+	}
+	return c.status
+}
+
+// StokeHold reports whether Wood-Stoking / Door-Open VFD Hold Mode is currently engaged.
+func (c *Controller) StokeHold() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.stokeHold
 }
 
 func clampOutput(val, minOut, maxOut, fallback float64) float64 {

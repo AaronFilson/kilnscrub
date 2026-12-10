@@ -153,6 +153,7 @@ type StudioProject struct {
 	DeluxeCondensingReclaimer bool              `json:"deluxe_condensing_reclaimer,omitempty"`
 	DeluxeVariableThroatVFD   bool              `json:"deluxe_variable_throat_vfd,omitempty"`
 	DeluxeStage1HeatRecovery  bool              `json:"deluxe_stage1_heat_recovery,omitempty"`
+	InformativeCase           string            `json:"informative_case,omitempty"`
 	PropertyLineFt            float64           `json:"property_line_ft"`
 	AmbientWinterF            float64           `json:"ambient_winter_f"`
 	AvailableVoltage          int               `json:"available_voltage"`
@@ -170,7 +171,7 @@ type StudioPreset struct {
 	Project  StudioProject `json:"project"`
 }
 
-// Presets returns the 5 curated studio and maker presets.
+// Presets returns the 7 curated studio and maker presets.
 func Presets() []StudioPreset {
 	rakuIn := model.DefaultSaltKilnInput()
 	rakuIn.KilnVolumeCuFt = 6.0
@@ -205,12 +206,33 @@ func Presets() []StudioPreset {
 	foundryIn.FuelType = model.FuelGas
 	foundryIn.VenturiThroatVelocity = 75.0
 
+	bourryWoodIn := model.DefaultSaltKilnInput()
+	bourryWoodIn.KilnVolumeCuFt = 20.0
+	bourryWoodIn.PeakExitTempF = 2381.0
+	bourryWoodIn.SaltRateLbsPerHr = 0.0
+	bourryWoodIn.ExcessAirFraction = 0.10
+	bourryWoodIn.FuelType = model.FuelWood
+	bourryWoodIn.AmbientTempK = model.CelsiusToKelvin(10.0)
+	bourryWoodIn.AmbientPressurePa = 93800.0
+	bourryWoodIn.SprayWaterTempK = model.CelsiusToKelvin(12.0)
+
+	portableWoodIn := model.DefaultSaltKilnInput()
+	portableWoodIn.KilnVolumeCuFt = 6.0
+	portableWoodIn.PeakExitTempF = 2381.0
+	portableWoodIn.SaltRateLbsPerHr = 0.0
+	portableWoodIn.ExcessAirFraction = 0.10
+	portableWoodIn.FuelType = model.FuelWood
+	portableWoodIn.VenturiThroatVelocity = 65.0
+	portableWoodIn.AmbientTempK = model.CelsiusToKelvin(10.0)
+	portableWoodIn.AmbientPressurePa = 93800.0
+	portableWoodIn.SprayWaterTempK = model.CelsiusToKelvin(12.0)
+
 	return []StudioPreset{
 		{
 			ID:       "electric_raku_6",
-			Name:     "Small Electric / Test / Raku Hood",
-			Tagline:  "Compact 6 cu.ft. low-fire & raku smoke hood built with no-weld hardware on a standard 120V garage circuit.",
-			Audience: "Home potters, test kilns & raku studios",
+			Name:     "Small Gas Test Kiln / Raku Canopy Hood",
+			Tagline:  "Compact 6 cu.ft. Cone 06 low-fire gas test kiln & raku fume scrubber on a 120V circuit (Note: post-firing floor raku trash-can smoke requires an overhead capture canopy).",
+			Audience: "Home potters, low-fire gas test kilns & small raku workshops",
 			Badge:    "120V Friendly · No-Weld",
 			Project: StudioProject{
 				PresetID:            "electric_raku_6",
@@ -374,6 +396,81 @@ func Presets() []StudioPreset {
 				AvailableVoltage:    240,
 				GardenHoseGPM:       5.0,
 				Input:               foundryIn,
+			},
+		},
+		{
+			ID:       "bourry_wood_20",
+			Name:     "Bourry-Box Reduction Wood Kiln (14-Hr Off-Grid)",
+			Tagline:  "Off-grid 20 cu.ft. Cone 10 Bourry-box wood kiln (14-hr reduction, 0 salt): Kusakabe-style >750 C gated secondary-air smoke/CO oxidizer + 22\" stoneware tower + $0 wood-ash buffer (520 W solar hybrid or 0 W tall reheat chimney; zero pressure vessels).",
+			Audience: "Off-grid, bushland & rural studio potters on rainwater & solar PV",
+			Badge:    "Off-Grid Validated · Ceramic + Wood-Ash",
+			Project: StudioProject{
+				PresetID:            "bourry_wood_20",
+				StudioName:          "Bourry-Box Off-Grid Wood Kiln (14-Hr Cone 10)",
+				FiringCone:          "Cone 10",
+				FiringDurationHours: 14.0,
+				SaltingHours:        0.0,
+				VaporGlazeMode:      VaporGlazeNone,
+				BuildPath:           BuildPathLocalCeramic,
+				CorrosionTier:       CorrosionTierStandard316L,
+				SnapToCOTS:          true,
+				IncludeSilencer:     false,
+				StageAlignment:      StageAlignmentInlineIDBlower,
+				PackedBedLayout:     PackedBedLayoutSingleColumn,
+				VenturiLayout:       VenturiLayoutSingleThroat,
+				CompactFootprint:    false,
+				SharedBaffledSump:   true,
+				ControlTier:         ControlTierElectromechanicalOnly,
+				BlowerDriveOption:   BlowerDriveIndustrialRadialVFD,
+				ParallelPipeSizeIn:  4.0,
+				PackingMediaOption:  PackingMediaDIYCeramicRings,
+				ShopCompressorSCFM:  15.0,
+				ZeroElectricity:     false,
+				LocalRegion:         LocalRegionGeneral,
+				LocalAlkali:         LocalAlkaliWoodAshLye,
+				LocalDraftMode:      LocalDraftNaturalChimney,
+				LocalBoilerSource:   LocalBoilerDedicatedHearth,
+				LocalPumpMode:       LocalPumpManualTreadle,
+				LocalAfterburner:    true,
+				PropertyLineFt:      80.0,
+				AmbientWinterF:      50.0,
+				AvailableVoltage:    230,
+				GardenHoseGPM:       4.0,
+				Input:               bourryWoodIn,
+			},
+		},
+		{
+			ID:       "portable_wood_6",
+			Name:     "Fast-Fire Portable Wood Kiln (3-Hr Stoneware)",
+			Tagline:  "6 cu.ft. Cone 10 fast-fire portable wood kiln (3-hr climb on two wheelbarrows of wood -> 3.3x hourly burn rate, ~106 kW): realistic blower/water sizing showing why a 200 L drum (~150 L safe drawdown) requires a mid-firing refill at ~1.5 hrs (~297 L total budget).",
+			Audience: "Fast-fire wood potters, workshops & small off-grid/backyard kilns",
+			Badge:    "3-Hr Fast-Fire · 3.3x Burn Rate (Mid-Fire Refill)",
+			Project: StudioProject{
+				PresetID:            "portable_wood_6",
+				StudioName:          "Fast-Fire Portable Wood Kiln (3-Hr Cone 10)",
+				FiringCone:          "Cone 10",
+				FiringDurationHours: 3.0,
+				SaltingHours:        0.0,
+				VaporGlazeMode:      VaporGlazeNone,
+				BuildPath:           BuildPathCOTSNoWeld,
+				CorrosionTier:       CorrosionTierStandard316L,
+				SnapToCOTS:          true,
+				IncludeSilencer:     true,
+				StageAlignment:      StageAlignmentInlineIDBlower,
+				PackedBedLayout:     PackedBedLayoutSingleColumn,
+				VenturiLayout:       VenturiLayoutSingleThroat,
+				CompactFootprint:    false,
+				SharedBaffledSump:   true,
+				ControlTier:         ControlTierElectromechanicalOnly,
+				BlowerDriveOption:   BlowerDriveIndustrialRadialVFD,
+				ParallelPipeSizeIn:  4.0,
+				PackingMediaOption:  PackingMediaDIYCeramicRings,
+				ShopCompressorSCFM:  15.0,
+				PropertyLineFt:      50.0,
+				AmbientWinterF:      50.0,
+				AvailableVoltage:    240,
+				GardenHoseGPM:       4.0,
+				Input:               portableWoodIn,
 			},
 		},
 	}
@@ -594,6 +691,7 @@ func (p StudioProject) EffectiveLocalAlkali() string {
 // to canonical "standard_316l", and clamps salting_hours to firing_duration_hours.
 func (p StudioProject) Normalize() StudioProject {
 	out := p
+	out.InformativeCase = strings.ToLower(strings.TrimSpace(out.InformativeCase))
 	if out.CorrosionTier == "" || out.CorrosionTier == CorrosionTierHobby316L {
 		out.CorrosionTier = CorrosionTierStandard316L
 	}
@@ -740,6 +838,9 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 		if in.AmbientTempK == 0 || math.Abs(float64(in.AmbientTempK-model.CelsiusToKelvin(20.0))) < 0.1 {
 			in.AmbientTempK = model.Kelvin(prof.ambientTempK)
 		}
+	}
+	if p.FiringDurationHours > 0 {
+		in.FiringDurationHours = p.FiringDurationHours
 	}
 	return in
 }
@@ -945,6 +1046,11 @@ func (p StudioProject) Validate() error {
 	}
 	if !isFinite(p.GardenHoseGPM) || p.GardenHoseGPM <= 0 || p.GardenHoseGPM > 100.0 {
 		return fmt.Errorf("garden_hose_gpm must be finite and in (0, 100], got %v", p.GardenHoseGPM)
+	}
+	switch strings.ToLower(strings.TrimSpace(p.InformativeCase)) {
+	case "", InformativeCaseChimneyTopSpray:
+	default:
+		return fmt.Errorf("informative_case must be empty or %q, got %q", InformativeCaseChimneyTopSpray, p.InformativeCase)
 	}
 	if err := p.EffectiveDesignInput().Validate(); err != nil {
 		return fmt.Errorf("input: %w", err)

@@ -72,8 +72,44 @@ const (
 // Exact reference firing temperature rise from 20 C (68 F / 293.15 K) to 2400 F (1588.7056 K).
 var refPeakDeltaTK = float64(model.FahrenheitToKelvin(2400.0)) - 293.15
 
+// FastFireThermalMultiplier returns the peak thermal fuel-burn multiplier (>= 1.0) when a fuel-fired
+// kiln climbs to PeakExitTempF significantly faster than standard studio firing ramp schedules
+// (~210 F/hr for solid/wood fuels -> ~11 hrs to Cone 10; ~285 F/hr for gas -> ~6.2 hrs to Cone 06).
+// For example, a 6 cu.ft. portable fast-fire wood kiln reaching Cone 10 (2381 F) in 3.0 hours burns
+// two wheelbarrows of wood (~3.31x higher hourly fuel & flue-gas rate than a 12-14 hr schedule).
+func FastFireThermalMultiplier(input model.DesignInput) float64 {
+	if input.FiringDurationHours <= 0 {
+		return 1.0
+	}
+	fuel := input.FuelType
+	if fuel == "" {
+		fuel = model.FuelWoodSalt
+	}
+	refRampFPerHr := 285.0 // clean gas studio ramp baseline
+	if fuel == model.FuelWood || fuel == model.FuelWoodSalt || model.IsSolidDirtyFuel(fuel) {
+		refRampFPerHr = 210.0 // solid-fuel / wood studio ramp baseline
+	}
+	tAmbF := input.AmbientTempK.Fahrenheit()
+	if !math.IsNaN(tAmbF) && tAmbF < -40.0 || tAmbF > 140.0 {
+		tAmbF = 68.0
+	}
+	deltaTF := math.Max(300.0, input.PeakExitTempF-tAmbF)
+	nominalHours := math.Max(3.5, deltaTF/refRampFPerHr)
+	if input.FiringDurationHours >= nominalHours*0.95 {
+		return 1.0
+	}
+	mult := math.Pow(nominalHours/math.Max(input.FiringDurationHours, 1.0), 0.92)
+	if mult < 1.0 {
+		return 1.0
+	}
+	if mult > 4.2 {
+		return 4.2
+	}
+	return mult
+}
+
 // computeInletFlueGas derives kiln exit gas composition, molar flow, and thermophysical state
-// from firing volume, temperature, fuel type, excess air, and salt introduction rate.
+// from firing volume, temperature, fuel type, excess air, firing speed, and salt introduction rate.
 func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []string, error) {
 	var warnings []string
 
@@ -91,7 +127,12 @@ func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []strin
 	if tempScale > 1.80 {
 		tempScale = 1.80
 	}
-	thermalWatts := input.KilnVolumeCuFt * refHeatLoadWattsPerCuFt * tempScale
+	fastFireMult := FastFireThermalMultiplier(input)
+	thermalWatts := input.KilnVolumeCuFt * refHeatLoadWattsPerCuFt * tempScale * fastFireMult
+	if fastFireMult > 1.05 {
+		warnings = append(warnings, fmt.Sprintf("FAST-FIRE THERMAL LOAD SCALING (%.1f-hr firing to %.0f F -> %.2fx burn rate = %.1f kW): Shortening firing duration requires %.2fx higher hourly fuel & combustion-gas throughput, increasing evaporative quench water demand and blower capacity proportionally.",
+			input.FiringDurationHours, input.PeakExitTempF, fastFireMult, thermalWatts/1000.0, fastFireMult))
+	}
 
 	e := input.ExcessAirFraction
 	var nN2, nCO2, nH2O, nO2, nSO2 float64
@@ -171,6 +212,13 @@ func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []strin
 	}
 	if err := thermo.PopulateGasProperties(&gas); err != nil {
 		return model.GasComposition{}, nil, fmt.Errorf("populate inlet flue gas: %w", err)
+	}
+	// First-Law enthalpy sanity check: if high excess-air dilution + high PeakExitTempF would imply
+	// flue sensible enthalpy > 90% of modeled fuel LHV, warn that external burner input is proportionally higher.
+	flueSensibleW := gas.MolarFlowMolPerSec * gas.EnthalpyJPerMol
+	if flueSensibleW > 0.90*thermalWatts {
+		warnings = append(warnings, fmt.Sprintf("HIGH EXCESS-AIR ENTHALPY NOTE (e=%.2f at %.0f F): Maintaining %.0f F exit gas with %.0f%% excess air carries %.1f kW sensible flue enthalpy (exceeding %.1f kW baseline kiln-volume LHV estimate); size burners/flues for full diluted enthalpy load.",
+			e, input.PeakExitTempF, input.PeakExitTempF, e*100.0, flueSensibleW/1000.0, thermalWatts/1000.0))
 	}
 	return gas, warnings, nil
 }
@@ -260,13 +308,23 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 	if model.IsSolidDirtyFuel(input.FuelType) {
 		warnings = append(warnings, fmt.Sprintf("TAR & HEAVY FLY-ASH FOULING GUARD (%s): Coal, peat/turf, and ag-biomass emit sticky phenolic/coal tars and 8-20%% fly ash that plug fine packing — install a hot (>750 C) secondary-air masonry smoke-burner/afterburner throat ahead of Stage 1 and skim tar/ash from Sump Pool #1.", input.FuelType))
 	}
+	if input.ExcessAirFraction <= 0.20 {
+		warnings = append(warnings, "REDUCTION CARBON MONOXIDE (CO) LIFE-SAFETY WARNING: Sub-stoichiometric reduction stages generate 10,000-50,000 ppm (1-5%) unburned CO (NIOSH IDLH = 1,200 ppm). Wet scrubbers absorb ~0% of insoluble CO while quenching exhaust to ~172-184 F (extinguishing chimney-top flame burnout and thermal plume buoyancy) — site strictly outdoors with vertical stack termination above rooflines, use >750 C pre-quench secondary-air oxidation outside heavy reduction waves, and operate calibrated CO alarms.")
+	}
+	if input.PeakExitTempF > 1650.0 {
+		warnings = append(warnings, fmt.Sprintf("REFRACTORY HOT-DUCT REQUIREMENT (%.0f F INLET): Bare 14-ga 316L stainless loses structural strength and oxidizes rapidly above 1,600-1,700 F (melting ~2,500 F) — line the kiln-to-Stage-1 transition flue and bypass tee with >=2.5\" insulating firebrick (IFB) or castable refractory up to the wetted quench zone.", input.PeakExitTempF))
+	}
+	if blowerRes.ColdStartupShaftPowerHP > blowerRes.RecommendedMotorHP {
+		warnings = append(warnings, fmt.Sprintf("COLD-AIR STARTUP DENSITY OVERLOAD GUARD: Cold dry ambient air at light-off requires %.2f BHP at full RPM (vs %.2f BHP on hot 184 F humid gas, %.2f HP motor) — limit VFD frequency <=75%% Hz (or throttle blast gate) until quench gas warms above 150 F.",
+			blowerRes.ColdStartupShaftPowerHP, blowerRes.ShaftPowerHP, blowerRes.RecommendedMotorHP))
+	}
 
 	notes := []string{
 		fmt.Sprintf("Material boundary: Stage 1 Quench & Stage 2 Venturi fabricated in %s; Stage 3 Absorber in %s (protected by 200 F bypass interlock).", quenchRes.Material, packedRes.Material),
 		fmt.Sprintf("Quench cools %.0f F flue gas to %.1f F adiabatic saturation (evaporating %.2f GPM, spraying %.2f GPM at %.1fx overspray).",
 			input.PeakExitTempF, quenchRes.OutletTemp.Fahrenheit(), quenchRes.EvaporatedWaterGPM, quenchRes.TotalSprayWaterGPM, quenchRes.OversprayFactor),
-		fmt.Sprintf("Venturi achieves d50 = %.2f um (NaCl fume) / %.2f um (wood ash) at %.1f inWC pressure drop.",
-			venturiRes.CutDiameterD50Microns, venturiRes.WoodAshCutDiameterD50Microns, venturiRes.PressureDropInWC),
+		fmt.Sprintf("Venturi achieves d50 = %.2f um (NaCl fume) / %.2f um (mineral ash) / %.2f um (hydrophobic wood-smoke soot, f=0.25 -> %.1f%% smoke PM2.5 capture) at %.1f inWC pressure drop.",
+			venturiRes.CutDiameterD50Microns, venturiRes.WoodAshCutDiameterD50Microns, venturiRes.WoodSmokeCutDiameterD50Microns, venturiRes.OverallWoodSmokePM25Efficiency*100.0, venturiRes.PressureDropInWC),
 		fmt.Sprintf("Packed bed operates at %.1f%% of Eckert flooding with %.2f%% HCl removal (%.2f kg/hr NaHCO3 at pH %.1f).",
 			packedRes.PercentOfFlood, packedRes.HClRemovalEfficiency*100.0, packedRes.NaHCO3ConsumptionKgPerHr, packedRes.SumpPH),
 		fmt.Sprintf("ID Blower delivers %.0f ACFM at %.2f inWC total static pressure (%.2f shaft HP -> %.2f HP NEMA motor).",

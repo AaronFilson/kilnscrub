@@ -88,6 +88,9 @@ type DesignInput struct {
 	DuctLength          Meters  `json:"duct_length_m"`
 	// DuctDiameter is the flue duct diameter in meters; when 0, it is auto-sized from flue velocity.
 	DuctDiameter Meters `json:"duct_diameter_m"`
+	// FiringDurationHours is the total firing duration in hours (optional; when > 0 and faster than
+	// nominal studio ramp rates, computeInletFlueGas scales peak thermal fuel burn rate for fast-fire kilns).
+	FiringDurationHours float64 `json:"firing_duration_hours,omitempty"`
 }
 
 // DefaultSaltKilnInput returns the reference 24 cu.ft. wood/salt kiln
@@ -185,6 +188,9 @@ func (d DesignInput) Validate() error {
 	if !isFinite(float64(d.DuctLength)) || d.DuctLength < 0 || !isFinite(float64(d.DuctDiameter)) || d.DuctDiameter < 0 {
 		return fmt.Errorf("duct dimensions must be finite and non-negative")
 	}
+	if !isFinite(d.FiringDurationHours) || d.FiringDurationHours < 0 || d.FiringDurationHours > 168.0 {
+		return fmt.Errorf("firing_duration_hours must be finite and in [0, 168], got %v", d.FiringDurationHours)
+	}
 	return nil
 }
 
@@ -242,40 +248,51 @@ type QuenchResult struct {
 type EfficiencyPoint struct {
 	ParticleDiameter        Meters  `json:"particle_diameter_m"`
 	ParticleDiameterMicrons float64 `json:"particle_diameter_um"`
-	// WoodAshEfficiency is fractional capture efficiency on [0, 1] at ParticleDiameter.
+	// WoodAshEfficiency is fractional capture efficiency on [0, 1] at ParticleDiameter (mineral fly ash, 2400 kg/m^3, f=0.50).
 	WoodAshEfficiency float64 `json:"wood_ash_efficiency"`
-	// NaClFumeEfficiency is fractional capture efficiency on [0, 1] at ParticleDiameter.
+	// NaClFumeEfficiency is fractional capture efficiency on [0, 1] at ParticleDiameter (hydrophilic NaCl, 2160 kg/m^3, f=0.50).
 	NaClFumeEfficiency float64 `json:"nacl_fume_efficiency"`
+	// WoodSmokeEfficiency is fractional capture efficiency on [0, 1] for hydrophobic wood-smoke soot (1800 kg/m^3, f=0.25, EPA-600/2-77-172).
+	WoodSmokeEfficiency float64 `json:"wood_smoke_efficiency"`
 }
 
 // VenturiResult captures Stage 2 (316L SS Wet Venturi Scrubber) geometry and particulate capture.
 type VenturiResult struct {
-	InletDiameter    Meters            `json:"inlet_diameter_m"`
-	ThroatDiameter   Meters            `json:"throat_diameter_m"`
-	OutletDiameter   Meters            `json:"outlet_diameter_m"`
-	ConvergingLength Meters            `json:"converging_length_m"`
-	ThroatLength     Meters            `json:"throat_length_m"`
-	DivergingLength  Meters            `json:"diverging_length_m"`
-	WallThickness    Meters            `json:"wall_thickness_m"`
-	ThroatVelocity   MetersPerSec      `json:"throat_velocity_m_s"`
-	LGRatio          float64           `json:"lg_ratio"`
-	LiquidFlow       CubicMetersPerSec `json:"liquid_flow_m3_s"`
-	LiquidFlowGPM    float64           `json:"liquid_flow_gpm"`
-	DropletDiameter  Meters            `json:"droplet_diameter_m"`
+	InletDiameter           Meters            `json:"inlet_diameter_m"`
+	ThroatDiameter          Meters            `json:"throat_diameter_m"`
+	OutletDiameter          Meters            `json:"outlet_diameter_m"`
+	ConvergingLength        Meters            `json:"converging_length_m"`
+	ThroatLength            Meters            `json:"throat_length_m"`
+	DivergingLength         Meters            `json:"diverging_length_m"`
+	WallThickness           Meters            `json:"wall_thickness_m"`
+	ThroatVelocity          MetersPerSec      `json:"throat_velocity_m_s"`
+	LGRatio                 float64           `json:"lg_ratio"`
+	LiquidFlow              CubicMetersPerSec `json:"liquid_flow_m3_s"`
+	LiquidFlowGPM           float64           `json:"liquid_flow_gpm"`
+	DropletDiameter         Meters            `json:"droplet_diameter_m"`
+	NukiyamaDropletDiameter Meters            `json:"nukiyama_droplet_diameter_m,omitempty"`
+	DropletAccelBeta        float64           `json:"droplet_accel_beta,omitempty"`
 	// CutDiameterD50 is the Calvert cut diameter d_50 (50% collection) for condensed NaCl fume (2160 kg/m^3).
 	CutDiameterD50        Meters  `json:"cut_diameter_d50_m"`
 	CutDiameterD50Microns float64 `json:"cut_diameter_d50_um"`
 	// WoodAshCutDiameterD50 is the Calvert cut diameter d_50 for wood fly ash (2400 kg/m^3).
-	WoodAshCutDiameterD50        Meters            `json:"wood_ash_cut_diameter_d50_m"`
-	WoodAshCutDiameterD50Microns float64           `json:"wood_ash_cut_diameter_d50_um"`
-	EfficiencyCurve              []EfficiencyPoint `json:"efficiency_curve"`
-	// OverallWoodAshEfficiency is fractional collection efficiency on [0, 1].
+	WoodAshCutDiameterD50        Meters  `json:"wood_ash_cut_diameter_d50_m"`
+	WoodAshCutDiameterD50Microns float64 `json:"wood_ash_cut_diameter_d50_um"`
+	// WoodSmokeCutDiameterD50 is the Yung-Calvert (EPA-600/2-77-172) finite-throat cut diameter d_50
+	// for hydrophobic organic wood-smoke soot (1800 kg/m^3, f=0.25, Nukiyama-Tanasawa droplet SMD).
+	WoodSmokeCutDiameterD50        Meters            `json:"wood_smoke_cut_diameter_d50_m,omitempty"`
+	WoodSmokeCutDiameterD50Microns float64           `json:"wood_smoke_cut_diameter_d50_um,omitempty"`
+	EfficiencyCurve                []EfficiencyPoint `json:"efficiency_curve"`
+	// OverallWoodAshEfficiency is fractional collection efficiency on [0, 1] for mineral fly ash (d_g=1.5 um, f=0.50).
 	OverallWoodAshEfficiency float64 `json:"overall_wood_ash_efficiency"`
-	// OverallNaClFumeEfficiency is fractional collection efficiency on [0, 1].
+	// OverallNaClFumeEfficiency is fractional collection efficiency on [0, 1] for hydrophilic NaCl fume (d_g=0.55 um, f=0.50).
 	OverallNaClFumeEfficiency float64 `json:"overall_nacl_fume_efficiency"`
-	PressureDrop              Pascal  `json:"pressure_drop_pa"`
-	PressureDropInWC          float64 `json:"pressure_drop_in_wc"`
-	Material                  string  `json:"material"`
+	// OverallWoodSmokePM25Efficiency is fractional collection efficiency on [0, 1] for Kleeman (1999)
+	// hydrophobic submicron wood-smoke soot PM2.5 (d_g=0.30 um, sigma_g=1.75, rho=1800 kg/m^3, f=0.25).
+	OverallWoodSmokePM25Efficiency float64 `json:"overall_wood_smoke_pm25_efficiency"`
+	PressureDrop                   Pascal  `json:"pressure_drop_pa"`
+	PressureDropInWC               float64 `json:"pressure_drop_in_wc"`
+	Material                       string  `json:"material"`
 }
 
 // PackedBedResult captures Stage 3 (CPVC/PP Counter-Current Packed-Bed HCl Absorber & Chevron Demister).
@@ -360,16 +377,17 @@ type BlowerResult struct {
 	Flow                    CubicMetersPerSec `json:"flow_m3_s"`
 	FlowACFM                float64           `json:"flow_acfm"`
 	// Efficiency is fractional blower static efficiency on (0, 1] (typically 0.60-0.65).
-	Efficiency         float64      `json:"efficiency"`
-	ShaftPower         Watts        `json:"shaft_power_w"`
-	ShaftPowerHP       float64      `json:"shaft_power_hp"`
-	RecommendedMotorHP float64      `json:"recommended_motor_hp"`
-	WheelDiameter      Meters       `json:"wheel_diameter_m"`
-	OperatingRPM       float64      `json:"operating_rpm"`
-	OperatingPoint     CurvePoint   `json:"operating_point"`
-	FanCurve           []CurvePoint `json:"fan_curve"`
-	SystemCurve        []CurvePoint `json:"system_curve"`
-	Material           string       `json:"material"`
+	Efficiency              float64      `json:"efficiency"`
+	ShaftPower              Watts        `json:"shaft_power_w"`
+	ShaftPowerHP            float64      `json:"shaft_power_hp"`
+	ColdStartupShaftPowerHP float64      `json:"cold_startup_shaft_power_hp,omitempty"`
+	RecommendedMotorHP      float64      `json:"recommended_motor_hp"`
+	WheelDiameter           Meters       `json:"wheel_diameter_m"`
+	OperatingRPM            float64      `json:"operating_rpm"`
+	OperatingPoint          CurvePoint   `json:"operating_point"`
+	FanCurve                []CurvePoint `json:"fan_curve"`
+	SystemCurve             []CurvePoint `json:"system_curve"`
+	Material                string       `json:"material"`
 }
 
 // EnvelopeDimensions describes the overall bounding footprint and height of the assembled scrubber.
@@ -471,6 +489,7 @@ type ActuatorCommands struct {
 	QuenchSprayValve float64 `json:"quench_spray_valve"`
 	BypassDamperOpen bool    `json:"bypass_damper_open"`
 	AlarmLatched     bool    `json:"alarm_latched"`
+	StokeHoldActive  bool    `json:"stoke_hold_active,omitempty"`
 	TripReason       string  `json:"trip_reason,omitempty"`
 }
 
@@ -624,7 +643,7 @@ func DefaultControlConfig() ControlConfig {
 			Kp:                        0.03,
 			Ki:                        0.008,
 			Kd:                        0.002,
-			MinOutput:                 0.20,
+			MinOutput:                 0.35, // >= 0.875 GPM on 2.5 GPM header (3.5x above 0.25 GPM MinWaterFlow trip floor)
 			MaxOutput:                 1.0,
 			AntiWindUpGain:            0.5,
 			DerivativeFilterTimeConst: 500 * time.Millisecond,
@@ -719,6 +738,7 @@ type ControlStatus struct {
 	Readings          SensorReadings   `json:"readings"`
 	Commands          ActuatorCommands `json:"commands"`
 	InterlockActive   bool             `json:"interlock_active"`
+	StokeHoldActive   bool             `json:"stoke_hold_active,omitempty"`
 	UpdatedAt         time.Time        `json:"updated_at"`
 }
 

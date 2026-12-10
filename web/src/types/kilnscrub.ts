@@ -27,6 +27,7 @@ export interface DesignInput {
   sump_ph_target?: number;
   target_kiln_draft_in_wc: number;
   duct_length_m?: number;
+  firing_duration_hours?: number;
 }
 
 export interface StudioProject {
@@ -84,6 +85,7 @@ export interface StudioProject {
   deluxe_condensing_reclaimer?: boolean;
   deluxe_variable_throat_vfd?: boolean;
   deluxe_stage1_heat_recovery?: boolean;
+  informative_case?: "chimney_top_spray" | "" | string;
   corrosion_tier: "standard_316l" | "heavy_c276_frp" | string;
   stage_alignment: "inline_id_blower" | "eductor_dry_fan" | string;
   packed_bed_layout: "single_column" | "parallel_manifold" | string;
@@ -124,11 +126,22 @@ export interface StudioPreset {
   project: StudioProject;
 }
 
+export interface InformativeCaseSpec {
+  id: string;
+  name: string;
+  badge: string;
+  audience: string;
+  tagline: string;
+  recommended_preset: string;
+  seed_project: StudioProject;
+}
+
 export interface EfficiencyPoint {
   particle_diameter_m: number;
   particle_diameter_um: number;
   wood_ash_efficiency: number;
   nacl_fume_efficiency: number;
+  wood_smoke_efficiency?: number;
 }
 
 export interface CurvePoint {
@@ -182,11 +195,15 @@ export interface ScrubberDesign {
     lg_ratio: number;
     liquid_flow_gpm: number;
     droplet_diameter_m: number;
+    nukiyama_droplet_diameter_m?: number;
+    droplet_accel_beta?: number;
     cut_diameter_d50_um: number;
     wood_ash_cut_diameter_d50_um: number;
+    wood_smoke_cut_diameter_d50_um?: number;
     efficiency_curve: EfficiencyPoint[];
     overall_wood_ash_efficiency: number;
     overall_nacl_fume_efficiency: number;
+    overall_wood_smoke_pm25_efficiency?: number;
     pressure_drop_pa: number;
     pressure_drop_in_wc: number;
     material: string;
@@ -237,6 +254,7 @@ export interface ScrubberDesign {
     flow_acfm: number;
     efficiency: number;
     shaft_power_hp: number;
+    cold_startup_shaft_power_hp?: number;
     recommended_motor_hp: number;
     wheel_diameter_m: number;
     operating_rpm: number;
@@ -376,6 +394,7 @@ export interface ArchitectureOptionsResult {
   footprint_savings_pct: number;
   eductor: {
     enabled: boolean;
+    validation_badge?: string;
     motive_air_cfm: number;
     quenched_acfm: number;
     total_mixed_acfm: number;
@@ -392,6 +411,7 @@ export interface ArchitectureOptionsResult {
   };
   parallel_bed: {
     enabled: boolean;
+    validation_badge?: string;
     pipe_nominal_in: number;
     pipe_actual_id_in: number;
     pipe_count: number;
@@ -416,6 +436,7 @@ export interface ArchitectureOptionsResult {
   blower_drive: {
     option: string;
     label: string;
+    validation_badge?: string;
     fan_cost_usd: number;
     baseline_fan_cost_usd: number;
     cost_delta_usd: number;
@@ -472,6 +493,13 @@ export interface RecirculationPlan {
   dump_specific_gravity: number;
   firings_before_full_dump: number;
   top_up_soda_lbs_between_firings?: number;
+  evaporated_water_gal?: number;
+  total_firing_water_liters?: number;
+  reference_drum_liters?: number;
+  fits_single_200l_drum?: boolean;
+  mid_firing_drum_refills?: number;
+  drum_refill_interval_hours?: number;
+  drum_refill_alert?: string;
   dump_triggers: string[];
   schedule_steps: string[];
   summary: string;
@@ -514,6 +542,7 @@ export interface FrugalAssessment {
   scaling_warning: string;
   hcl_removal_pct: number;
   coarse_ash_capture_pct: number;
+  wood_smoke_pm25_capture_pct?: number;
   submicron_nacl_capture_pct: number;
   submicron_honest_note: string;
   thermal_immunity_note: string;
@@ -562,6 +591,9 @@ export interface FrugalAssessment {
   afterburner_note?: string;
   tar_mitigation_note?: string;
   regional_machinery_note?: string;
+  two_phase_liquid_draft_inwc?: number;
+  research_validation_badge?: string;
+  research_findings_note?: string;
 }
 
 export interface ShopPlan {
@@ -706,6 +738,83 @@ export interface ShopPlan {
   } | null;
 }
 
+export interface SprayDropletRegimePoint {
+  label: string;
+  nozzle_pressure_psi: number;
+  droplet_diameter_um: number;
+  terminal_vel_m_s: number;
+  relative_vel_m_s: number;
+  evap_lifetime_s: number;
+  entrained_upward: boolean;
+  flash_evaporates: boolean;
+  cut_d50_um: number;
+  capture_03um_smoke_pct: number;
+  capture_10um_pm25_pct: number;
+  capture_25um_pm25_pct: number;
+  capture_10um_char_pct: number;
+  verdict: string;
+}
+
+export interface ChimneySprayCaseStudy {
+  enabled: boolean;
+  case_id: string;
+  title: string;
+  classification_badge: string;
+  reservoir_liters: number;
+  reservoir_gal: number;
+  chimney_lift_m: number;
+  chimney_lift_ft: number;
+  residual_nozzle_psi: number;
+  spray_flow_gpm: number;
+  spray_flow_lpm: number;
+  spray_tiers: number;
+  box_width_m: number;
+  box_height_m: number;
+  upward_gas_vel_m_s: number;
+  droplet_diameter_um: number;
+  droplet_terminal_vel_m_s: number;
+  relative_slip_vel_m_s: number;
+  as_built_material_usd: number;
+  as_built_material_aud: number;
+  as_built_hardware_detail: string;
+  cut_diameter_d50_um: number;
+  smoke_soot_03um_capture_pct: number;
+  fine_pm_10um_capture_pct: number;
+  pm25_boundary_25um_capture_pct: number;
+  overall_wood_smoke_pm25_pct: number;
+  overall_fly_ash_capture_pct: number;
+  coarse_char_10um_capture_pct: number;
+  estimated_wood_burned_kg: number;
+  total_raw_pm_grams: number;
+  captured_coarse_carbon_grams: number;
+  escaped_submicron_pm25_grams: number;
+  tub_carbon_concentration_g_l: number;
+  tub_optical_depth_1m: number;
+  black_water_optical_proof_note: string;
+  chimney_top_inlet_temp_f: number;
+  full_quench_evap_l_hr: number;
+  full_quench_firing_liters: number;
+  reservoir_volumes_required: number;
+  droplet_600um_lifetime_s: number;
+  fine_50um_lifetime_ms: number;
+  effective_thermal_contact_pct: number;
+  reaerosolization_note: string;
+  natural_chimney_draft_inwc: number;
+  counter_spray_drag_inwc: number;
+  down_flue_buoyancy_loss_inwc?: number;
+  draft_conflict_note: string;
+  mid_firing_drum_refill_note?: string;
+  unbuffered_rainwater_ph: number;
+  wood_ash_buffer_fix_note: string;
+  poly_pipe_hazard_note: string;
+  droplet_sweep: SprayDropletRegimePoint[];
+  recommended_preset_id: string;
+  engineered_pm_capture_pct: number;
+  engineered_cut_or_mode_label: string;
+  engineered_comparison_summary: string;
+  key_findings: string[];
+}
+
 export interface StudioEvaluation {
   project: StudioProject;
   design: ScrubberDesign;
@@ -715,6 +824,7 @@ export interface StudioEvaluation {
   recirculation: RecirculationPlan;
   shop_plan: ShopPlan;
   frugal?: FrugalAssessment | null;
+  chimney_spray_case_study?: ChimneySprayCaseStudy | null;
   build_guide_md: string;
   operations_checklist_md: string;
 }
@@ -724,6 +834,7 @@ export interface ControlStatus {
   filtered_draft_pa: number;
   filtered_draft_in_wc: number;
   interlock_active: boolean;
+  stoke_hold_active?: boolean;
   updated_at: string;
   readings: {
     draft_pa: number;
@@ -741,6 +852,7 @@ export interface ControlStatus {
     quench_spray_valve: number;
     bypass_damper_open: boolean;
     alarm_latched: boolean;
+    stoke_hold_active?: boolean;
     trip_reason: string;
   };
 }

@@ -259,6 +259,19 @@ func (d *Daemon) SetSetpoints(targetDraftInWC *float64, quenchSetpointF *float64
 	return d.controller.SetSetpoints(targetDraftInWC, quenchSetpointF)
 }
 
+// SetStokeHold toggles Wood-Stoking / Door-Open VFD Hold Mode on the controller and publishes
+// the updated status immediately to live telemetry subscribers.
+func (d *Daemon) SetStokeHold(enabled bool) model.ControlStatus {
+	st := d.controller.SetStokeHold(enabled)
+	d.hub.Publish(st)
+	return st
+}
+
+// StokeHold reports whether Wood-Stoking / Door-Open VFD Hold Mode is active.
+func (d *Daemon) StokeHold() bool {
+	return d.controller.StokeHold()
+}
+
 // InjectFault triggers or clears a simulated fault on the underlying HAL when supported
 // (e.g. "heat_spike", "water_loss", "clear_water_loss", "sensor_fault", "clear_sensor_fault",
 // "sump_ph", "clear_all"). Returns ErrFaultInjectionUnsupported on physical hardware HALs.

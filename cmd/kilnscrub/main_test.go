@@ -473,7 +473,16 @@ func TestRunPresetsTextAndJSON(t *testing.T) {
 			t.Fatalf("presets failed: %v (stderr: %s)", err, stderr.String())
 		}
 		out := stdout.String()
-		for _, id := range []string{"electric_raku_6", "gas_soda_14", "wood_salt_24", "coop_wood_48", "foundry_glass_16"} {
+		for _, id := range []string{
+			"electric_raku_6",
+			"gas_soda_14",
+			"wood_salt_24",
+			"coop_wood_48",
+			"foundry_glass_16",
+			"bourry_wood_20",
+			"portable_wood_6",
+			"chimney_top_spray",
+		} {
 			if !strings.Contains(out, id) {
 				t.Errorf("presets output missing %q;\n%s", id, out)
 			}
@@ -486,13 +495,17 @@ func TestRunPresetsTextAndJSON(t *testing.T) {
 			t.Fatalf("presets --json failed: %v (stderr: %s)", err, stderr.String())
 		}
 		var payload struct {
-			Presets []studio.StudioPreset `json:"presets"`
+			Presets          []studio.StudioPreset        `json:"presets"`
+			InformativeCases []studio.InformativeCaseSpec `json:"informative_cases"`
 		}
 		if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
 			t.Fatalf("unmarshal presets --json: %v", err)
 		}
-		if len(payload.Presets) != 5 {
-			t.Fatalf("got %d presets, want 5", len(payload.Presets))
+		if len(payload.Presets) != 7 {
+			t.Fatalf("got %d presets, want 7", len(payload.Presets))
+		}
+		if len(payload.InformativeCases) != 1 || payload.InformativeCases[0].ID != studio.InformativeCaseChimneyTopSpray {
+			t.Fatalf("unexpected informative_cases: %+v", payload.InformativeCases)
 		}
 	})
 }
@@ -514,6 +527,32 @@ func TestRunGuideStdoutAndOutDirAndProject(t *testing.T) {
 			if !strings.Contains(out, want) {
 				t.Errorf("guide stdout missing %q;\n%s", want, out)
 			}
+		}
+	})
+
+	t.Run("chimney_top_spray_informative_and_new_wood_presets", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		if err := run(context.Background(), []string{"guide", "--preset", "chimney_top_spray"}, &stdout, &stderr); err != nil {
+			t.Fatalf("guide --preset chimney_top_spray failed: %v (stderr: %s)", err, stderr.String())
+		}
+		out := stdout.String()
+		for _, want := range []string{
+			"Informative Case (chimney_top_spray) :",
+			"Special-Case Informative Audit: As-Built Chimney-Top Two-Tier Sprinkler Scrubber",
+			"bourry_wood_20",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("chimney_top_spray guide stdout missing %q;\n%s", want, out)
+			}
+		}
+
+		stdout.Reset()
+		stderr.Reset()
+		if err := run(context.Background(), []string{"guide", "--preset", "portable_wood_6", "--informative-case", "chimney_top_spray"}, &stdout, &stderr); err != nil {
+			t.Fatalf("guide --preset portable_wood_6 --informative-case chimney_top_spray failed: %v (stderr: %s)", err, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "portable_wood_6") || !strings.Contains(stdout.String(), "Informative Case (chimney_top_spray) :") {
+			t.Errorf("expected portable_wood_6 informative output, got:\n%s", stdout.String())
 		}
 	})
 
@@ -1495,7 +1534,8 @@ func TestRunUIStudioBackendRoutes(t *testing.T) {
 
 	// Wait until server is ready by polling /api/studio/presets.
 	var presetsPayload struct {
-		Presets []studio.StudioPreset `json:"presets"`
+		Presets          []studio.StudioPreset        `json:"presets"`
+		InformativeCases []studio.InformativeCaseSpec `json:"informative_cases"`
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	ready := false
@@ -1519,8 +1559,11 @@ func TestRunUIStudioBackendRoutes(t *testing.T) {
 		cancel()
 		t.Fatalf("ui studio server did not become ready on %s (stderr=%q)", addr, stderr.String())
 	}
-	if len(presetsPayload.Presets) != 5 {
-		t.Fatalf("GET /api/studio/presets returned %d presets, want 5", len(presetsPayload.Presets))
+	if len(presetsPayload.Presets) != 7 {
+		t.Fatalf("GET /api/studio/presets returned %d presets, want 7", len(presetsPayload.Presets))
+	}
+	if len(presetsPayload.InformativeCases) != 1 {
+		t.Fatalf("GET /api/studio/presets returned %d informative_cases, want 1", len(presetsPayload.InformativeCases))
 	}
 
 	// POST /api/studio/evaluate

@@ -135,6 +135,7 @@ type ModbusRTUClient struct {
 	transport       ModbusTransport
 	timeout         time.Duration
 	interFrameDelay time.Duration
+	maxRetries      int
 	lastTxDone      time.Time
 }
 
@@ -157,6 +158,19 @@ func NewModbusRTUClient(transport ModbusTransport, timeout time.Duration) (*Modb
 		timeout:         timeout,
 		interFrameDelay: ifd,
 	}, nil
+}
+
+// SetMaxRetries configures optional transient CRC/framing retry count (clamped to [0, 5])
+// to ride through single-frame RS-485 VFD PWM noise spikes without masking persistent bus faults.
+func (c *ModbusRTUClient) SetMaxRetries(n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n < 0 {
+		n = 0
+	} else if n > 5 {
+		n = 5
+	}
+	c.maxRetries = n
 }
 
 // Close closes the underlying ModbusTransport.
@@ -300,7 +314,8 @@ func (c *ModbusRTUClient) WriteMultipleRegisters(ctx context.Context, slaveID ui
 	return nil
 }
 
-// roundTrip sends req and reads/validates the Modbus RTU response frame.
+// roundTrip sends req and reads/validates the Modbus RTU response frame, optionally retrying
+// transient CRC/truncation noise spikes up to c.maxRetries times.
 // For FC03/FC04, expectedDataBytes is 2*quantity; for FC05/FC06/FC16, expectedDataBytes is 0 (fixed 8-byte response).
 func (c *ModbusRTUClient) roundTrip(ctx context.Context, slaveID, expectedFC uint8, req []byte, expectedDataBytes int) ([]byte, error) {
 	if ctx == nil {
@@ -313,6 +328,29 @@ func (c *ModbusRTUClient) roundTrip(ctx context.Context, slaveID, expectedFC uin
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	retries := c.maxRetries
+	var lastErr error
+	for attempt := 0; attempt <= retries; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		resp, err := c.roundTripOnceLocked(ctx, slaveID, expectedFC, req, expectedDataBytes)
+		if err == nil {
+			return resp, nil
+		}
+		lastErr = err
+		if !isTransientModbusFrameErr(err) {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+func isTransientModbusFrameErr(err error) bool {
+	return errors.Is(err, ErrModbusCRC) || errors.Is(err, ErrModbusFrameTooShort)
+}
+
+func (c *ModbusRTUClient) roundTripOnceLocked(ctx context.Context, slaveID, expectedFC uint8, req []byte, expectedDataBytes int) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

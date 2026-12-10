@@ -53,6 +53,15 @@ func NewInterlock(limits model.SafetyLimits) (*Interlock, error) {
 // Evaluate inspects the latest sensor snapshot (and optional HAL read error) at timestamp now,
 // updates hard-fault latching and pH warning status, and returns the resulting InterlockState.
 func (i *Interlock) Evaluate(readings model.SensorReadings, readErr error, now time.Time) InterlockState {
+	return i.EvaluateWithOptions(readings, readErr, now, false)
+}
+
+// EvaluateWithOptions inspects the latest sensor snapshot with optional wood-stoking / door-open
+// hold semantics. Even while stokeHold is true, 200 F thermal protection, < 0.25 GPM water-loss
+// protection, and sensor-fault trips remain 100% enforced; only the transient positive stoking
+// puff draft ceiling is widened (2.5x positive / 1.5x negative) to prevent nuisance trips when
+// the firebox or salt port is opened.
+func (i *Interlock) EvaluateWithOptions(readings model.SensorReadings, readErr error, now time.Time, stokeHold bool) InterlockState {
 	if now.IsZero() {
 		now = time.Now()
 	}
@@ -61,7 +70,7 @@ func (i *Interlock) Evaluate(readings model.SensorReadings, readErr error, now t
 	defer i.mu.Unlock()
 
 	i.hasEvaluated = true
-	fault := i.detectHardFaultLocked(readings, readErr, now)
+	fault := i.detectHardFaultLocked(readings, readErr, now, stokeHold)
 	i.activeFaultReason = fault
 	i.faultActive = fault != model.TripNone
 
@@ -158,7 +167,7 @@ func (i *Interlock) stateLocked() InterlockState {
 	}
 }
 
-func (i *Interlock) detectHardFaultLocked(readings model.SensorReadings, readErr error, now time.Time) string {
+func (i *Interlock) detectHardFaultLocked(readings model.SensorReadings, readErr error, now time.Time, stokeHold bool) string {
 	// 1. HAL read error, non-finite sensor readings, or missing/stale/future timestamp.
 	if readErr != nil {
 		return model.TripSensorFault
@@ -199,8 +208,14 @@ func (i *Interlock) detectHardFaultLocked(readings model.SensorReadings, readErr
 		return model.TripWaterLoss
 	}
 
-	// 4. Excessive draft magnitude: |DraftPa| > MaxDraftMagnitudePa.
-	if math.Abs(float64(readings.DraftPa)) > float64(i.limits.MaxDraftMagnitudePa) {
+	// 4. Excessive draft magnitude: |DraftPa| > MaxDraftMagnitudePa (widened for positive stoke puffs during stokeHold).
+	maxPosDraft := float64(i.limits.MaxDraftMagnitudePa)
+	maxNegDraft := float64(i.limits.MaxDraftMagnitudePa)
+	if stokeHold {
+		maxPosDraft *= 2.5
+		maxNegDraft *= 1.5
+	}
+	if float64(readings.DraftPa) > maxPosDraft || float64(readings.DraftPa) < -maxNegDraft {
 		return model.TripOverDraft
 	}
 

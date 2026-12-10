@@ -11,6 +11,62 @@ interface GuideTabProps {
   onSaveJSON: () => void;
 }
 
+function renderInlineMarkdown(text: string): React.ReactNode {
+  if (!text) return text;
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) => {
+    if (part.length >= 2 && part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code key={i} style={{ fontSize: "0.92em" }}>
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.length >= 4 && part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  });
+}
+
+function splitTableRow(rawLine: string): string[] {
+  let s = rawLine.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  const cells: string[] = [];
+  let cur = "";
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "\\" && i + 1 < s.length && s[i + 1] === "|") {
+      cur += "|";
+      i++;
+    } else if (s[i] === "|") {
+      cells.push(cur.trim());
+      cur = "";
+    } else {
+      cur += s[i];
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function isTableSeparator(cells: string[]): boolean {
+  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
+}
+
+function parseColAlign(sepCell: string): "left" | "center" | "right" {
+  const c = sepCell.trim();
+  if (c.startsWith(":") && c.endsWith(":")) return "center";
+  if (c.endsWith(":")) return "right";
+  return "left";
+}
+
+function isPipeTableLine(line: string): boolean {
+  const t = line.trim();
+  return t.startsWith("|") && t.indexOf("|", 1) > 0;
+}
+
 function InteractiveMarkdown({
   markdown,
   storageKey,
@@ -42,63 +98,168 @@ function InteractiveMarkdown({
   };
 
   const lines = (markdown || "").split("\n");
-  return (
-    <div className="md-doc">
-      {lines.map((raw, idx) => {
-        const line = raw.trimEnd();
-        if (!line.trim()) return <div key={idx} style={{ height: 6 }} />;
-        if (line.startsWith("### ")) return <h3 key={idx}>{line.slice(4)}</h3>;
-        if (line.startsWith("## ")) return <h2 key={idx}>{line.slice(3)}</h2>;
-        if (line.startsWith("# ")) return <h1 key={idx}>{line.slice(2)}</h1>;
-        if (line.startsWith("> ")) {
-          return (
-            <div
-              key={idx}
-              style={{
-                borderLeft: "3px solid var(--accent-blower)",
-                paddingLeft: 10,
-                color: "#bae6fd",
-                fontSize: 12.5,
-                margin: "4px 0",
-              }}
-            >
-              {line.slice(2)}
-            </div>
-          );
-        }
-        const checkMatch = /^\s*-\s*\[( |x|X)\]\s*(.*)$/.exec(line);
-        if (checkMatch) {
-          const itemKey = `${idx}:${checkMatch[2].slice(0, 40)}`;
-          const isChecked = !!checkedMap[itemKey];
-          return (
-            <label
-              key={idx}
-              className={`md-check-item ${isChecked ? "checked" : ""}`}
-            >
-              <input
-                type="checkbox"
-                checked={isChecked}
-                onChange={() => toggle(itemKey)}
-              />
-              <span>{checkMatch[2]}</span>
-            </label>
-          );
-        }
-        if (/^\s*-\s+/.test(line)) {
-          return (
-            <div key={idx} style={{ paddingLeft: 14, margin: "3px 0" }}>
-              • {line.replace(/^\s*-\s+/, "")}
-            </div>
-          );
-        }
-        return (
-          <p key={idx} style={{ margin: "4px 0" }}>
-            {line}
-          </p>
+  const elements: React.ReactNode[] = [];
+  let idx = 0;
+
+  while (idx < lines.length) {
+    const line = lines[idx].trimEnd();
+
+    // Parse consecutive GFM pipe-table rows into a responsive HTML data-table
+    if (isPipeTableLine(line)) {
+      const startIdx = idx;
+      const tableLines: string[] = [];
+      while (idx < lines.length && isPipeTableLine(lines[idx])) {
+        tableLines.push(lines[idx].trimEnd());
+        idx++;
+      }
+      if (tableLines.length >= 2) {
+        const parsedRows = tableLines.map(splitTableRow);
+        const headerCells = parsedRows[0];
+        const hasSep = isTableSeparator(parsedRows[1]);
+        const aligns = hasSep
+          ? parsedRows[1].map(parseColAlign)
+          : headerCells.map(() => "left" as const);
+        const bodyRows = parsedRows
+          .slice(hasSep ? 2 : 1)
+          .filter((r) => !isTableSeparator(r));
+
+        elements.push(
+          <div key={`tbl-${startIdx}`} className="table-wrap" style={{ margin: "8px 0" }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  {headerCells.map((cell, cIdx) => {
+                    const align = aligns[cIdx] || "left";
+                    return (
+                      <th
+                        key={cIdx}
+                        className={align === "right" ? "num" : undefined}
+                        style={align === "center" ? { textAlign: "center" } : undefined}
+                      >
+                        {renderInlineMarkdown(cell)}
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {bodyRows.map((row, rIdx) => (
+                  <tr key={rIdx}>
+                    {headerCells.map((_, cIdx) => {
+                      const align = aligns[cIdx] || "left";
+                      return (
+                        <td
+                          key={cIdx}
+                          className={align === "right" ? "num" : undefined}
+                          style={align === "center" ? { textAlign: "center" } : undefined}
+                        >
+                          {renderInlineMarkdown(row[cIdx] ?? "")}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         );
-      })}
-    </div>
-  );
+        continue;
+      }
+      // Single pipe line fallback: step back and render normally
+      idx = startIdx;
+    }
+
+    if (!line.trim()) {
+      elements.push(<div key={idx} style={{ height: 6 }} />);
+      idx++;
+      continue;
+    }
+    if (/^\s*---+\s*$/.test(line)) {
+      elements.push(
+        <hr
+          key={idx}
+          style={{ border: 0, borderTop: "1px solid rgba(148, 163, 184, 0.2)", margin: "10px 0" }}
+        />
+      );
+      idx++;
+      continue;
+    }
+    if (line.startsWith("#### ")) {
+      elements.push(<h4 key={idx} style={{ margin: "8px 0 4px" }}>{renderInlineMarkdown(line.slice(5))}</h4>);
+      idx++;
+      continue;
+    }
+    if (line.startsWith("### ")) {
+      elements.push(<h3 key={idx}>{renderInlineMarkdown(line.slice(4))}</h3>);
+      idx++;
+      continue;
+    }
+    if (line.startsWith("## ")) {
+      elements.push(<h2 key={idx}>{renderInlineMarkdown(line.slice(3))}</h2>);
+      idx++;
+      continue;
+    }
+    if (line.startsWith("# ")) {
+      elements.push(<h1 key={idx}>{renderInlineMarkdown(line.slice(2))}</h1>);
+      idx++;
+      continue;
+    }
+    if (line.startsWith("> ")) {
+      elements.push(
+        <div
+          key={idx}
+          style={{
+            borderLeft: "3px solid var(--accent-blower)",
+            paddingLeft: 10,
+            color: "#bae6fd",
+            fontSize: 12.5,
+            margin: "4px 0",
+          }}
+        >
+          {renderInlineMarkdown(line.slice(2))}
+        </div>
+      );
+      idx++;
+      continue;
+    }
+    const checkMatch = /^\s*-\s*\[( |x|X)\]\s*(.*)$/.exec(line);
+    if (checkMatch) {
+      const itemKey = `${idx}:${checkMatch[2].slice(0, 40)}`;
+      const isChecked = !!checkedMap[itemKey];
+      elements.push(
+        <label
+          key={idx}
+          className={`md-check-item ${isChecked ? "checked" : ""}`}
+        >
+          <input
+            type="checkbox"
+            checked={isChecked}
+            onChange={() => toggle(itemKey)}
+          />
+          <span>{renderInlineMarkdown(checkMatch[2])}</span>
+        </label>
+      );
+      idx++;
+      continue;
+    }
+    if (/^\s*-\s+/.test(line)) {
+      elements.push(
+        <div key={idx} style={{ paddingLeft: 14, margin: "3px 0" }}>
+          • {renderInlineMarkdown(line.replace(/^\s*-\s+/, ""))}
+        </div>
+      );
+      idx++;
+      continue;
+    }
+    elements.push(
+      <p key={idx} style={{ margin: "4px 0" }}>
+        {renderInlineMarkdown(line)}
+      </p>
+    );
+    idx++;
+  }
+
+  return <div className="md-doc">{elements}</div>;
 }
 
 type GuideSection = "readiness" | "bom" | "build" | "ops";
@@ -117,6 +278,7 @@ export function GuideTab({
     architecture_options: arch,
     recirculation: recirc,
     frugal,
+    chimney_spray_case_study: chimneyCase,
   } = evaluation;
   const isLocal = project.build_path === "local_ceramic_masonry";
 
@@ -201,6 +363,24 @@ export function GuideTab({
         {/* Chapter 1: Urban Site Readiness + Sump Recirculation */}
         {section === "readiness" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {chimneyCase?.enabled && (
+              <div className="site-check-item" style={{ borderColor: "rgba(245, 158, 11, 0.5)" }}>
+                <div className="control-row">
+                  <strong style={{ color: "#fde68a" }}>{chimneyCase.title}</strong>
+                  <span className="pill warn">{chimneyCase.classification_badge}</span>
+                </div>
+                <p style={{ fontSize: 12.5, color: "#e2e8f0", margin: "4px 0" }}>
+                  {chimneyCase.engineered_comparison_summary}
+                </p>
+                <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "var(--text-muted)" }}>
+                  {chimneyCase.key_findings.map((kf, idx) => (
+                    <li key={idx} style={{ marginBottom: 3 }}>
+                      {kf}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="grid-3">
               <div className="site-check-item">
                 <div className="control-row">
@@ -272,7 +452,22 @@ export function GuideTab({
 
             <div className="grid-2">
               <div className="site-check-item">
-                <strong style={{ marginBottom: 4 }}>Architecture &amp; Trade-Offs</strong>
+                <div className="control-row" style={{ marginBottom: 4 }}>
+                  <strong>Architecture &amp; Trade-Offs</strong>
+                  {isLocal && frugal?.research_validation_badge ? (
+                    <span className="pill ok">{frugal.research_validation_badge}</span>
+                  ) : arch.blower_drive.validation_badge ? (
+                    <span
+                      className={`pill ${
+                        arch.blower_drive.validation_badge.toUpperCase().includes("EXPERIMENTAL")
+                          ? "warn"
+                          : "info"
+                      }`}
+                    >
+                      {arch.blower_drive.validation_badge}
+                    </span>
+                  ) : null}
+                </div>
                 {isLocal && frugal ? (
                   <div style={{ fontSize: 12.5, color: "#cbd5e1" }}>
                     <p style={{ marginTop: 0 }}>{frugal.summary}</p>
@@ -283,6 +478,11 @@ export function GuideTab({
                       <strong>Local Alkali:</strong> {frugal.alkali_name} ({frugal.alkali_formula}) —{" "}
                       {fmt(frugal.alkali_kg_per_firing, 2)} kg/firing
                     </p>
+                    {frugal.research_findings_note && (
+                      <p style={{ marginBottom: 0, marginTop: 6, color: "#fde68a", fontSize: 12 }}>
+                        {frugal.research_findings_note}
+                      </p>
+                    )}
                     {frugal.regional_machinery_note && (
                       <p style={{ marginBottom: 0, marginTop: 6, color: "var(--text-muted)" }}>
                         {frugal.regional_machinery_note}
@@ -295,6 +495,16 @@ export function GuideTab({
                       <strong>Blower Drive ({arch.blower_drive.label}):</strong>{" "}
                       {arch.blower_drive.summary}
                     </p>
+                    {arch.eductor.enabled && arch.eductor.validation_badge && (
+                      <p style={{ margin: "4px 0", fontSize: 12, color: "#bae6fd" }}>
+                        <strong>Eductor Validation:</strong> {arch.eductor.validation_badge}
+                      </p>
+                    )}
+                    {arch.parallel_bed.enabled && arch.parallel_bed.validation_badge && (
+                      <p style={{ margin: "4px 0", fontSize: 12, color: "#fde68a" }}>
+                        <strong>CPVC Bundle Rating:</strong> {arch.parallel_bed.validation_badge}
+                      </p>
+                    )}
                     <p>
                       <strong>Packing Media ({arch.packing_media.label}):</strong>{" "}
                       {arch.packing_media.summary}
@@ -314,7 +524,31 @@ export function GuideTab({
                   <span className="pill ok">{fmt(recirc.water_saved_pct, 1)}% Water Saved</span>
                   <span className="pill info">Dump every {recirc.firings_before_full_dump} firing(s)</span>
                   <span className="pill warn">SG ≥ {recirc.dump_specific_gravity.toFixed(3)}</span>
+                  {(recirc.mid_firing_drum_refills ?? 0) > 0 ? (
+                    <span className="pill warn">
+                      {recirc.mid_firing_drum_refills}× Mid-Fire 200 L Refill
+                      {recirc.mid_firing_drum_refills === 1 ? "" : "s"} (~every{" "}
+                      {fmt(recirc.drum_refill_interval_hours, 1)} hr)
+                    </span>
+                  ) : recirc.fits_single_200l_drum ? (
+                    <span className="pill ok">Fits Single 200 L Drum (0 Mid-Fire Refills)</span>
+                  ) : null}
                 </div>
+                {recirc.drum_refill_alert && (
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: (recirc.mid_firing_drum_refills ?? 0) > 0 ? "#fde68a" : "#bae6fd",
+                      marginBottom: 6,
+                      padding: "6px 8px",
+                      borderRadius: 6,
+                      background: "rgba(15, 23, 42, 0.55)",
+                      border: "1px solid rgba(245, 158, 11, 0.35)",
+                    }}
+                  >
+                    {recirc.drum_refill_alert}
+                  </div>
+                )}
                 <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "var(--text-muted)" }}>
                   {recirc.schedule_steps.map((s, i) => (
                     <li key={i} style={{ marginBottom: 3 }}>

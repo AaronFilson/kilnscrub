@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  InformativeCaseSpec,
   StudioEvaluation,
   StudioPreset,
   StudioProject,
@@ -10,7 +11,7 @@ import {
   downloadBuildPacket,
   downloadExportArtifact,
   evaluateStudioProject,
-  fetchPresets,
+  fetchPresetsBundle,
   reconcileProject,
   triggerBlobDownload,
 } from "@/lib/api";
@@ -25,6 +26,7 @@ export default function KilnScrubDashboard() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("design");
   const [units, setUnits] = useState<"in" | "mm">("in");
   const [presets, setPresets] = useState<StudioPreset[]>([]);
+  const [informativeCases, setInformativeCases] = useState<InformativeCaseSpec[]>([]);
   const [project, setProject] = useState<StudioProject | null>(null);
   const [evaluation, setEvaluation] = useState<StudioEvaluation | null>(null);
   const [evalError, setEvalError] = useState<string>("");
@@ -44,10 +46,11 @@ export default function KilnScrubDashboard() {
   // Load curated presets and initialize with reference wood_salt_24 preset
   useEffect(() => {
     let cancelled = false;
-    fetchPresets()
-      .then((list) => {
+    fetchPresetsBundle()
+      .then(({ presets: list, informativeCases: cases }) => {
         if (cancelled || list.length === 0) return;
         setPresets(list);
+        setInformativeCases(cases);
         const ref = list.find((p) => p.id === "wood_salt_24") || list[0];
         setProject(reconcileProject(ref.project));
       })
@@ -285,6 +288,7 @@ export default function KilnScrubDashboard() {
           {project && (
             <StudioSidebar
               presets={presets}
+              informativeCases={informativeCases}
               project={project}
               onChange={setProject}
               onSelectPreset={handleSelectPreset}
@@ -319,6 +323,8 @@ export default function KilnScrubDashboard() {
 
       <ControlTab
         active={activeTab === "control"}
+        isLocalCeramic={project?.build_path === "local_ceramic_masonry"}
+        zeroElectricity={!!project?.zero_electricity}
         onStatusDotChange={setControlDot}
         onToast={showToast}
       />

@@ -27,6 +27,13 @@ type RecirculationPlan struct {
 	DumpSpecificGravity        float64  `json:"dump_specific_gravity"`
 	FiringsBeforeFullDump      int      `json:"firings_before_full_dump"`
 	TopUpSodaLbsBetweenFirings float64  `json:"top_up_soda_lbs_between_firings"`
+	EvaporatedWaterGal         float64  `json:"evaporated_water_gal"`
+	TotalFiringWaterLiters     float64  `json:"total_firing_water_liters"`
+	ReferenceDrumLiters        float64  `json:"reference_drum_liters"`
+	FitsSingle200LDrum         bool     `json:"fits_single_200l_drum"`
+	MidFiringDrumRefills       int      `json:"mid_firing_drum_refills"`
+	DrumRefillIntervalHours    float64  `json:"drum_refill_interval_hours"`
+	DrumRefillAlert            string   `json:"drum_refill_alert"`
 	DumpTriggers               []string `json:"dump_triggers"`
 	ScheduleSteps              []string `json:"schedule_steps"`
 	Summary                    string   `json:"summary"`
@@ -177,19 +184,69 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 	}
 	amortizedDumpGal := sumpGal / float64(firingsBeforeDump)
 	recircMakeupGal := round1(evapMakeupGal + amortizedDumpGal)
+	evapMakeupGalRounded := round1(evapMakeupGal)
+
+	// 200 L (~52.83 US gal) studio drum mid-firing refill check:
+	// A standard 200 L / 55 gal drum requires a >= 50 L (~13 gal) pump-suction heel to prevent
+	// submersible/mag-drive cavitation, leaving 150 L (~39.6 gal) safe evaporative drawdown per fill.
+	const (
+		litersPerUSGal    = 3.785411784
+		refDrumLiters     = 200.0
+		safeDrumDrawdownL = 150.0
+	)
+	evapLiters := evapMakeupGal * litersPerUSGal
+	totalFiringWaterL := round1(recircMakeupGal * litersPerUSGal)
+	fitsSingle200L := evapLiters <= safeDrumDrawdownL && totalFiringWaterL <= refDrumLiters
+	midFiringRefills := 0
+	refillIntervalHrs := 0.0
+	var drumRefillAlert string
+	if fitsSingle200L {
+		drumRefillAlert = fmt.Sprintf(
+			"SINGLE 200 L (55 GAL) DRUM SUFFICIENT (0 MID-FIRING REFILLS): Evaporates ~%.0f L (%.1f gal) over %.1f hrs (total budget ~%.0f L w/ sump amortization), preserving >=50 L pump-suction heel against cavitation.",
+			evapLiters, evapMakeupGalRounded, firingHrs, totalFiringWaterL,
+		)
+	} else {
+		excessL := math.Max(1.0, evapLiters-safeDrumDrawdownL)
+		midFiringRefills = int(math.Ceil(excessL / safeDrumDrawdownL))
+		if midFiringRefills < 1 {
+			midFiringRefills = 1
+		}
+		refillIntervalHrs = round1(firingHrs / float64(midFiringRefills+1))
+		recTankL := math.Ceil((evapLiters+60.0)/100.0) * 100.0
+		drumRefillAlert = fmt.Sprintf(
+			"MID-FIRING DRUM REFILL ALERT (%d× REFILLS REQUIRED): Firing evaporates ~%.0f L (%.1f gal; ~%.0f L total budget) over %.1f hrs vs 150 L safe drawdown in a 200 L (55 gal) drum — you WILL refill a single 200 L drum %d× mid-firing (every ~%.1f hrs), or plumb an automatic float valve / %.0f L reservoir!",
+			midFiringRefills, evapLiters, evapMakeupGalRounded, totalFiringWaterL, firingHrs, midFiringRefills, refillIntervalHrs, recTankL,
+		)
+	}
 
 	waterSavedPct := 0.0
 	if onceThroughGal > 0 {
 		waterSavedPct = round1(math.Max(0.0, math.Min(98.0, (1.0-recircMakeupGal/onceThroughGal)*100.0)))
 	}
 
-	dumpTriggers := []string{
-		fmt.Sprintf("Brine Hydrometer >= %.3f SG (~%.0f g/L dissolved NaCl/NaHCO3 — verifiable in 10 seconds with a $12 brine/salinity hydrometer)", dumpSpecificGravity, dumpTDSLimitGL),
-		fmt.Sprintf("Calculated dissolved TDS >= %.0f g/L (well below 360 g/L NaCl saturation so salt never cakes inside the mag-drive pump or spray nozzles)", dumpTDSLimitGL),
-		"Sump pH stays < 7.0 after stirring in scheduled baking soda top-up (alkalinity buffer exhausted)",
-		"Settled wood-ash / silica sludge depth exceeds 4\" in the baffled settling compartment",
-		"MANDATORY DRAIN RULE (IPC 702.5 & 40 CFR 403.5): ALWAYS cool sump liquor to <= 140 F (60 C) and verify pH 6.5–8.5 (strictly >= 5.0) before draining to sanitary sewer",
+	var dumpTriggers []string
+	if hasHCl || hasSO2 {
+		dumpTriggers = []string{
+			fmt.Sprintf("Brine Hydrometer >= %.3f SG (~%.0f g/L dissolved NaCl/Na2SO3/NaHCO3 — verifiable in 10 seconds with a $12 brine hydrometer)", dumpSpecificGravity, dumpTDSLimitGL),
+			fmt.Sprintf("Calculated dissolved TDS >= %.0f g/L (below 360 g/L NaCl saturation so salt never crystallizes inside pump or nozzles)", dumpTDSLimitGL),
+			"Sump pH stays < 7.0 after stirring in scheduled baking soda top-up (alkalinity buffer exhausted)",
+			"Settled wood-ash / silica sludge depth exceeds 3–4\" in the baffled settling compartment",
+		}
+	} else if p.VaporGlazeMode == VaporGlazeSoda {
+		dumpTriggers = []string{
+			"CAUSTIC SODA-KILN SUMP CHECK (pH > 9.5–11.5): Unreacted Na2CO3/NaOH vapor carryover drives sump pH strongly alkaline — neutralize down to pH 6.5–8.5 with food-grade citric acid or white vinegar (do NOT add baking soda to a caustic sump!)",
+			"Settled fly-ash / glaze-fume sludge depth exceeds 3–4\" in the baffled settling compartment",
+			"Conductivity / TDS exceeds 50 g/L or foaming occurs in the recirculation pump",
+		}
+	} else {
+		dumpTriggers = []string{
+			"ZERO-SALT WOOD/GAS SLUDGE & TAR TRIGGER (Note: Brine hydrometer SG 1.105 does NOT apply at 0 salt!): Dump/clean when settled charcoal/ash mud exceeds 3\" or dark pyroligneous tar discolors & foams the sump",
+			"Pyroligneous Wood-Acid pH Drop (< 7.0): Hardwood acetic/formic acid vapors + 15% CO2 acidify unbuffered water to pH ~3.8 — buffer with ~0.5–1.0 kg leached hardwood ash or 0.5 lb baking soda to hold pH 7.5–8.5",
+		}
 	}
+	dumpTriggers = append(dumpTriggers,
+		"MANDATORY POTW PRETREATMENT & HEAVY-METAL RULE (40 CFR 403.5 & IPC 702.5): Cool <= 140 F (60 C), confirm pH 6.5–8.5, and DO NOT discharge untested salt/glaze/coal brine to a septic system or sanitary sewer without local POTW approval & dissolved heavy-metal (Cu, Cr, Co, Pb, Cd, Zn, Ba) / chloride assay (100 um filter bags remove 0% of dissolved metal chlorides!).",
+	)
 
 	var sackNote string
 	if bakingSodaLbs > 50.0 {
@@ -219,17 +276,21 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 				evapMakeupGal, firingHrs, waterSavedPct, onceThroughGal, recircMakeupGal),
 			fmt.Sprintf("4. Between-Firing Reuse: Leave cooled neutral brine in sump for up to %d firing(s) (~%.1f g/L TDS added per firing); skim/strain ash basket and top up %.1f lbs baking soda before the next %s firing.",
 				firingsBeforeDump, endTDSGL, bakingSodaLbs, nextFiringKind),
-			fmt.Sprintf("5. Full Dump & Rinse (every %d firing(s) or SG >= %.3f): Cool <= 140 F (IPC 702.5), confirm pH 6.5–8.5, strain ash sludge, drain to sanitary sewer, and run 5-min fresh-water flush.",
+			fmt.Sprintf("5. Full Dump & Pretreatment Disposal (every %d firing(s) or SG >= %.3f): Cool <= 140 F (IPC 702.5), confirm pH 6.5–8.5, strain ash sludge, verify local POTW dissolved heavy-metal & chloride limits (NEVER dump brine to septic!), and run 5-min fresh-water flush.",
 				firingsBeforeDump, dumpSpecificGravity),
 		}
 	} else {
+		bufferHint := "dose ~0.5 lb baking soda or 0.5–1 kg leached wood ash to buffer pyroligneous wood/CO2 acids to pH 8.0"
+		if p.VaporGlazeMode == VaporGlazeSoda {
+			bufferHint = "DO NOT pre-add baking soda — unreacted Na2CO3 soda fume raises sump pH to 10–11.5; neutralize down to pH 7.5–8.5 with citric acid/vinegar before disposal"
+		}
 		steps = []string{
-			fmt.Sprintf("1. Pre-Firing Fill (%s mode, 0 ppm HCl): Fill baffled sump to %.0f gal with clean tap water (optional 1 cup baking soda keeps pH ~8.0).", p.VaporGlazeMode, sumpGal),
-			fmt.Sprintf("2. Closed-Loop Makeup: Replaces only ~%.0f gal evaporated quench water over the %.0f-hr firing — saving %.1f%% water vs once-through (%.0f gal -> %.0f gal).",
-				evapMakeupGal, firingHrs, waterSavedPct, onceThroughGal, recircMakeupGal),
-			fmt.Sprintf("3. Multi-Firing Reuse: Reuse settled water for up to %d firings (~%.1f g/L dissolved ash/soda per firing), cleaning the 50-mesh pump strainer between firings.",
+			fmt.Sprintf("1. Pre-Firing Fill (%s mode, 0 ppm HCl): Fill baffled sump to %.0f gal with clean water (%s).", p.VaporGlazeMode, sumpGal, bufferHint),
+			fmt.Sprintf("2. Closed-Loop Makeup & 200 L Drum Check: Replaces ~%.0f gal (~%.0f L) evaporated quench water over %.0f hrs (%s).",
+				evapMakeupGal, evapLiters, firingHrs, drumRefillAlert),
+			fmt.Sprintf("3. Multi-Firing Reuse: Reuse settled water for up to %d firings (~%.1f g/L dissolved ash/soda per firing), cleaning the pump strainer between firings.",
 				firingsBeforeDump, endTDSGL),
-			"4. Full Dump & Rinse: Cool <= 140 F (IPC 702.5), strain settled ash solids, confirm pH 6.5–8.5 (40 CFR 403.5), drain cleanly, and refill.",
+			"4. Full Dump & Pretreatment Check: Cool <= 140 F (IPC 702.5), strain settled char/ash solids, confirm pH 6.5–8.5, and verify POTW local heavy-metal/glaze-fume rules (40 CFR 403.5) before disposal.",
 		}
 	}
 
@@ -277,6 +338,13 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 		DumpSpecificGravity:        dumpSpecificGravity,
 		FiringsBeforeFullDump:      firingsBeforeDump,
 		TopUpSodaLbsBetweenFirings: bakingSodaLbs,
+		EvaporatedWaterGal:         evapMakeupGalRounded,
+		TotalFiringWaterLiters:     totalFiringWaterL,
+		ReferenceDrumLiters:        refDrumLiters,
+		FitsSingle200LDrum:         fitsSingle200L,
+		MidFiringDrumRefills:       midFiringRefills,
+		DrumRefillIntervalHours:    refillIntervalHrs,
+		DrumRefillAlert:            drumRefillAlert,
 		DumpTriggers:               dumpTriggers,
 		ScheduleSteps:              steps,
 		Summary:                    summary,

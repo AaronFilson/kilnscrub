@@ -21,7 +21,7 @@ flowchart TD
     S3["5. Stage 3: Packed-Bed HCl/SO2 Absorber & Demister<br/>pkg/scrubber/packedbed.go (Eckert GPDC, Ergun dP, NTU-HTU, Verhoff-Banchero)"]
     S4["6. Stage 4: Induced-Draft Blower & System Curve<br/>pkg/scrubber/blower.go (Haaland friction + total static dP + fan curve)"]
 
-    STUDIO["7. Studio Evaluator Pipeline (pkg/studio)<br/>EvaluateFrugal -> AssessOptions -> AssessCOTS -> AssessRecirculation -> AssessUrban"]
+    STUDIO["7. Studio Evaluator Pipeline (pkg/studio)<br/>EvaluateFrugal -> AssessOptions -> AssessCOTS -> AssessRecirculation -> AssessUrban -> EvaluateChimneyTopSpray"]
     DOCS["8. Deliverables & Fabrication Artifacts<br/>GenerateShopPlan + SVG + GenerateBuildGuide + OperationsChecklist + pkg/cad (.stl/.dxf/BOM) + BuildPacket (.zip)"]
     CTRL["9. Active Closed-Loop Controller (internal/control)<br/>LPF Draft PID + Quench PID + Hardwired/Software 200°F & <0.25 GPM Interlock (Sim / Modbus RTU)"]
 

@@ -164,8 +164,20 @@ func (b *dxfBuilder) addText(layer string, x, y, height float64, text string) {
 		layer, x, y, height, text)
 }
 
-// addRect draws a rolled cylinder flat pattern rectangle with seam centerline and annotation.
+type cylinderPortCutout struct {
+	xFrac    float64 // fractional circumferential position in (0, 1)
+	yMM      float64 // axial height from bottom edge in mm
+	radiusMM float64 // cutout radius in mm
+}
+
+// addRolledCylinder draws a rolled cylinder flat pattern rectangle with seam centerline and annotation.
 func (b *dxfBuilder) addRolledCylinder(x, y, width, height float64, title, subtitle string, refLinesY []float64) {
+	b.addRolledCylinderWithPorts(x, y, width, height, title, subtitle, refLinesY, nil)
+}
+
+// addRolledCylinderWithPorts draws a rolled cylinder flat pattern rectangle (sized along the K=0.5
+// neutral-axis circumference pi*(ID+t)) with optional laser/plasma port cutouts and zone lines.
+func (b *dxfBuilder) addRolledCylinderWithPorts(x, y, width, height float64, title, subtitle string, refLinesY []float64, ports []cylinderPortCutout) {
 	b.addLine(layerCutOutline, x, y, x+width, y)
 	b.addLine(layerCutOutline, x+width, y, x+width, y+height)
 	b.addLine(layerCutOutline, x+width, y+height, x, y+height)
@@ -178,6 +190,18 @@ func (b *dxfBuilder) addRolledCylinder(x, y, width, height float64, title, subti
 	for _, ry := range refLinesY {
 		if ry > 5.0 && ry < height-5.0 {
 			b.addLine(layerBendRoll, x, y+ry, x+width, y+ry)
+		}
+	}
+
+	// Nozzle, duct-entry, and drain port cutouts placed clear of the weld seam edges.
+	for _, p := range ports {
+		if p.radiusMM <= 0 {
+			continue
+		}
+		px := x + clamp(p.xFrac, 0.08, 0.92)*width
+		py := y + clamp(p.yMM, p.radiusMM+8.0, height-p.radiusMM-8.0)
+		if px-p.radiusMM > x+4.0 && px+p.radiusMM < x+width-4.0 && py-p.radiusMM > y+4.0 && py+p.radiusMM < y+height-4.0 {
+			b.addCircle(layerCutOutline, px, py, p.radiusMM)
 		}
 	}
 
@@ -291,10 +315,36 @@ func (b *dxfBuilder) addFlangePattern(originX, originY float64, f flangeSpec, ti
 	textH := clamp(od*0.045, 14.0, 32.0)
 	b.addText(layerAnnotations, originX, originY+od+textH*1.6, textH,
 		fmt.Sprintf("%s (QTY %d)", title, qty))
-	b.addText(layerAnnotations, originX, originY+od+textH*0.3, textH*0.75,
-		fmt.Sprintf("%s | OD=%.1f ID=%.1f BCD=%.1f %dxD%.1fmm",
-			material, od, id, bcd, f.BoltCount, f.BoltHoleD*toMM))
+	npsTag := f.NPSLabel
+	if npsTag == "" {
+		npsTag = "ANSI CL150"
+	}
+	b.addText(layerAnnotations, originX, originY+od+textH*0.3, textH*0.72,
+		fmt.Sprintf("%s | %s | OD=%.1f BORE=%.1f BCD=%.1f %dxD%.1fmm",
+			material, npsTag, od, id, bcd, f.BoltCount, f.BoltHoleD*toMM))
 	return od, od
+}
+
+// addEndCapDisk draws a circular vessel closure plate / end-cap blank (with optional center drain hole).
+func (b *dxfBuilder) addEndCapDisk(originX, originY, outerDiaMM, drainHoleDiaMM float64, title, material string, qty int) (w, h float64) {
+	cx := originX + 0.5*outerDiaMM
+	cy := originY + 0.5*outerDiaMM
+	b.addCircle(layerCutOutline, cx, cy, 0.5*outerDiaMM)
+	if drainHoleDiaMM > 0 {
+		b.addCircle(layerCutOutline, cx, cy, 0.5*drainHoleDiaMM)
+	}
+	b.addLine(layerCenterlines, cx-0.55*outerDiaMM, cy, cx+0.55*outerDiaMM, cy)
+	b.addLine(layerCenterlines, cx, cy-0.55*outerDiaMM, cx, cy+0.55*outerDiaMM)
+
+	textH := clamp(outerDiaMM*0.045, 14.0, 32.0)
+	b.addText(layerAnnotations, originX, originY+outerDiaMM+textH*1.6, textH,
+		fmt.Sprintf("%s (QTY %d)", title, qty))
+	sub := fmt.Sprintf("%s | OD=%.1fmm", material, outerDiaMM)
+	if drainHoleDiaMM > 0 {
+		sub = fmt.Sprintf("%s | OD=%.1fmm DRAIN_PORT=%.1fmm", material, outerDiaMM, drainHoleDiaMM)
+	}
+	b.addText(layerAnnotations, originX, originY+outerDiaMM+textH*0.3, textH*0.72, sub)
+	return outerDiaMM, outerDiaMM
 }
 
 func (b *dxfBuilder) build() []byte {
@@ -382,34 +432,55 @@ func (e *Exporter) ExportDXF(design model.ScrubberDesign) ([]byte, error) {
 	rowY := 0.0
 	rowMaxH := 0.0
 
-	// 1a. Quench Tower Shell
-	qCirc := math.Pi * g.quenchDia * toMM
+	// 1a. Quench Tower Shell (neutral-axis K=0.5 roll circumference pi*(ID+t), with inlet/outlet/spray ports)
+	qCirc := math.Pi * (g.quenchDia + g.quenchWall) * toMM
 	qH := g.quenchH * toMM
-	dxf.addRolledCylinder(
+	qPorts := []cylinderPortCutout{
+		{xFrac: 0.25, yMM: qH - math.Max(0.65*g.ductDia*toMM, 0.16*qH), radiusMM: 0.5 * g.ductDia * toMM},
+		{xFrac: 0.75, yMM: math.Max(0.65*g.ventInDia*toMM, 0.14*qH), radiusMM: 0.5 * g.ventInDia * toMM},
+	}
+	nozzN := g.quenchNozz
+	if nozzN > 6 {
+		nozzN = 6
+	}
+	for i := 0; i < nozzN; i++ {
+		qPorts = append(qPorts, cylinderPortCutout{
+			xFrac:    0.12 + 0.76*float64(i)/math.Max(1.0, float64(nozzN-1)),
+			yMM:      0.75 * qH,
+			radiusMM: 17.0, // 3/4" NPT spray-lance coupling cutout
+		})
+	}
+	dxf.addRolledCylinderWithPorts(
 		curX, rowY, qCirc, qH,
 		"STAGE 1: QUENCH TOWER SHELL",
-		fmt.Sprintf("%s t=%.2fmm | D=%.1fmm CIRC=%.1fmm H=%.1fmm",
+		fmt.Sprintf("%s t=%.2fmm | ID=%.1fmm NEUTRAL_CIRC=%.1fmm (K=0.5) H=%.1fmm",
 			quenchMat, g.quenchWall*toMM, g.quenchDia*toMM, qCirc, qH),
 		nil,
+		qPorts,
 	)
 	curX += qCirc + gapX
 	rowMaxH = math.Max(rowMaxH, qH)
 
-	// 1b. Venturi Throat Cylinder
-	vThCirc := math.Pi * g.ventThDia * toMM
+	// 1b. Venturi Throat Cylinder (neutral-axis circumference + 2x 1/2" NPT throat injection ports)
+	vThCirc := math.Pi * (g.ventThDia + g.ventWall) * toMM
 	vThL := g.ventThLen * toMM
-	dxf.addRolledCylinder(
+	vThPorts := []cylinderPortCutout{
+		{xFrac: 0.25, yMM: 0.5 * vThL, radiusMM: 13.5},
+		{xFrac: 0.75, yMM: 0.5 * vThL, radiusMM: 13.5},
+	}
+	dxf.addRolledCylinderWithPorts(
 		curX, rowY, vThCirc, vThL,
 		"STAGE 2: VENTURI THROAT SHELL",
-		fmt.Sprintf("%s t=%.2fmm | D=%.1fmm CIRC=%.1fmm L=%.1fmm",
+		fmt.Sprintf("%s t=%.2fmm | ID=%.1fmm NEUTRAL_CIRC=%.1fmm (K=0.5) L=%.1fmm",
 			venturiMat, g.ventWall*toMM, g.ventThDia*toMM, vThCirc, vThL),
 		nil,
+		vThPorts,
 	)
 	curX += vThCirc + gapX
 	rowMaxH = math.Max(rowMaxH, vThL)
 
-	// 1c. Packed-Bed Column Shell (with sump, packing support, packing top, and demister reference lines)
-	colCirc := math.Pi * g.colDia * toMM
+	// 1c. Packed-Bed Column Shell (extruded pipe reference or hot-formed PP; DO NOT cold-roll rigid CPVC)
+	colCirc := math.Pi * (g.colDia + g.colWall) * toMM
 	colH := g.colH * toMM
 	packBotMM := (g.sumpH + 0.30) * toMM
 	packTopMM := (g.sumpH + 0.30 + g.packH) * toMM
@@ -420,23 +491,29 @@ func (e *Exporter) ExportDXF(design model.ScrubberDesign) ([]byte, error) {
 			colZoneLines = append(colZoneLines, zLine)
 		}
 	}
-	dxf.addRolledCylinder(
+	colPorts := []cylinderPortCutout{
+		{xFrac: 0.25, yMM: g.sumpH*toMM + 0.65*g.ventOutDia*toMM, radiusMM: 0.5 * g.ventOutDia * toMM},
+		{xFrac: 0.50, yMM: math.Min(colH-80.0, packTopMM+90.0), radiusMM: 24.5}, // 1-1/2" spray header port
+		{xFrac: 0.75, yMM: 75.0, radiusMM: 24.5},                                // 1-1/2" sump suction/drain port
+	}
+	dxf.addRolledCylinderWithPorts(
 		curX, rowY, colCirc, colH,
 		"STAGE 3: PACKED-BED COLUMN SHELL",
-		fmt.Sprintf("%s t=%.2fmm | D=%.1fmm CIRC=%.1fmm H=%.1fmm",
+		fmt.Sprintf("%s t=%.2fmm | ID=%.1fmm CIRC=%.1fmm H=%.1fmm (USE EXTRUDED CPVC PIPE OR HOT-FORMED PP — DO NOT COLD-ROLL CPVC)",
 			colMat, g.colWall*toMM, g.colDia*toMM, colCirc, colH),
 		colZoneLines,
+		colPorts,
 	)
 	curX += colCirc + gapX
 	rowMaxH = math.Max(rowMaxH, colH)
 
-	// 1d. Inlet Flue Duct Shell
-	ductCirc := math.Pi * g.ductDia * toMM
+	// 1d. Inlet Flue Duct Shell (neutral-axis circumference)
+	ductCirc := math.Pi * (g.ductDia + g.ductWall) * toMM
 	ductL := g.ductStubLen * toMM
 	dxf.addRolledCylinder(
 		curX, rowY, ductCirc, ductL,
 		"INLET FLUE DUCT SHELL",
-		fmt.Sprintf("%s t=%.2fmm | D=%.1fmm CIRC=%.1fmm L=%.1fmm",
+		fmt.Sprintf("%s t=%.2fmm | ID=%.1fmm NEUTRAL_CIRC=%.1fmm (K=0.5) L=%.1fmm",
 			quenchMat, g.ductWall*toMM, g.ductDia*toMM, ductCirc, ductL),
 		nil,
 	)
@@ -498,6 +575,18 @@ func (e *Exporter) ExportDXF(design model.ScrubberDesign) ([]byte, error) {
 		if fh > rowMaxH {
 			rowMaxH = fh
 		}
+	}
+
+	// Stage 1 Top Closure Plate & Bottom Drain Closure Plate (completing the closed quench weldment).
+	qCapODMM := (g.quenchDia + 2.0*g.quenchWall) * toMM
+	cw, ch := dxf.addEndCapDisk(curX, rowY, qCapODMM, 0, "QUENCH TOP CLOSURE CAP", quenchMat, 1)
+	curX += cw + gapX
+	if ch > rowMaxH {
+		rowMaxH = ch
+	}
+	_, ch2 := dxf.addEndCapDisk(curX, rowY, qCapODMM, 48.5, "QUENCH BOTTOM DRAIN CAP", quenchMat, 1)
+	if ch2 > rowMaxH {
+		rowMaxH = ch2
 	}
 
 	// Sheet title block annotation below Row 1.

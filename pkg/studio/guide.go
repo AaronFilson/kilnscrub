@@ -139,7 +139,7 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	fmt.Fprintf(&b, "- **Selected Tier (%s):** %s\n", CorrosionTierLabel(p.CorrosionTier), u.Corrosion.MaterialSummary)
 	fmt.Fprintf(&b, "- **Maintenance Guidance:** %s\n", u.Corrosion.SodaComparison)
 	fmt.Fprintf(&b, "- **Inspection Schedule:** %s\n", u.Corrosion.InspectionInterval)
-	fmt.Fprintf(&b, "- **Blower / Motive Drive (`%s`):** %s\n", a.BlowerDrive.Option, a.BlowerDrive.Summary)
+	fmt.Fprintf(&b, "- **Blower / Motive Drive (`%s`):** [%s] %s\n", a.BlowerDrive.Option, a.BlowerDrive.ValidationBadge, a.BlowerDrive.Summary)
 	for _, cav := range a.BlowerDrive.Caveats {
 		fmt.Fprintf(&b, "  - *Blower Note:* %s\n", cav)
 	}
@@ -220,8 +220,8 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 			r.SumpVolumeGal, c.PackedColumn.Name)
 	}
 	if !a.Eductor.Enabled {
-		sealDropIn := math.Max(26.0, math.Ceil(d.Blower.TotalStaticPressureInWC+6.0))
-		fmt.Fprintf(&b, "   - **MANDATORY Barometric Water-Seal Leg (Negative-Pressure ID Blower):** Route the Stage 3 gravity return pipe into the atmospheric vented sump through a submerged U-trap / barometric seal leg with at least **`%.0f\"` vertical drop** (exceeding the `%.1f inWC` blower suction + 6\" margin) so suction never pulls ambient air backward up the drain or holds liquid up in the column.\n",
+		sealDropIn := math.Max(36.0, math.Ceil(d.Blower.TotalStaticPressureInWC+16.0))
+		fmt.Fprintf(&b, "   - **MANDATORY Barometric Water-Seal Leg (Negative-Pressure ID Blower):** Elevate Stage 3 above the atmospheric vented sump and route the gravity return pipe through a submerged barometric seal leg with at least **`%.0f\"` vertical drop** (exceeding the `%.1f inWC` blower suction + `16\"` surge margin) so suction can NEVER reverse-siphon sump liquor up into the packed column.\n",
 			sealDropIn, d.Blower.TotalStaticPressureInWC)
 	}
 	b.WriteString("2. **CPVC Solvent-Welding Best Practice:** Chamfer pipe edges, wipe clean, apply purple ASTM F656 primer liberally to both pipe and socket, apply heavy-bodied Schedule 80 CPVC cement, seat with a 1/4-turn twist, hold 30 seconds, and allow **24 hours full cure** before hot-water or firing service.\n")
@@ -305,6 +305,9 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	// 5. Closed-Loop Sump Recirculation Summary.
 	b.WriteString("## 5. Closed-Loop Sump Recirculation & Dump Schedule\n\n")
 	fmt.Fprintf(&b, "%s\n\n", r.Summary)
+	if r.DrumRefillAlert != "" {
+		fmt.Fprintf(&b, "> **200 L (`55 gal`) Drum Mid-Firing Water Budget:** %s\n\n", r.DrumRefillAlert)
+	}
 	for _, step := range r.ScheduleSteps {
 		fmt.Fprintf(&b, "- %s\n", step)
 	}
@@ -386,6 +389,7 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 		}
 	}
 
+	appendChimneySprayCaseStudyMD(&b, eval.ChimneySprayCaseStudy)
 	return b.String()
 }
 
@@ -404,8 +408,12 @@ func generateLocalCeramicBuildGuide(eval StudioEvaluation) string {
 	fmt.Fprintf(&b, "> **Kiln Profile:** %.1f cu.ft. | **Firing:** %s (%.0f F peak, %.0f hrs; %.1f hr salting) | **Glaze Mode:** `%s` | **Build Path:** `%s`\n",
 		d.Input.KilnVolumeCuFt, p.FiringCone, d.Input.PeakExitTempF, p.FiringDurationHours, p.EffectiveSaltingHours(),
 		p.VaporGlazeMode, p.BuildPath)
-	fmt.Fprintf(&b, "> **Region:** %s | **Draft Mode:** `%s` (%s) | **Zero Electricity:** `%v` (`%.0f W`) | **Est. Local Cost:** %s | **Alkali:** %s (`%s`)\n\n",
+	fmt.Fprintf(&b, "> **Region:** %s | **Draft Mode:** `%s` (%s) | **Zero Electricity:** `%v` (`%.0f W`) | **Est. Local Cost:** %s | **Alkali:** %s (`%s`)\n",
 		fr.RegionLabel, fr.DraftMode, fr.DraftModeLabel, fr.ZeroElectricity, fr.PowerWatts, fr.LocalCurrencyEstimate, fr.AlkaliName, fr.AlkaliFormula)
+	if fr.ResearchValidationBadge != "" {
+		fmt.Fprintf(&b, "> **Research Audit Classification:** `[%s]` — %s\n", fr.ResearchValidationBadge, fr.ResearchFindingsNote)
+	}
+	b.WriteString("\n")
 
 	b.WriteString("## 1. Key Masonry & Gravity Dimensions at a Glance\n\n")
 	b.WriteString("| Stage / Component | Studio Size (Imperial) | Engineering Size (Metric) | Notes |\n")
@@ -541,8 +549,11 @@ func generateLocalCeramicBuildGuide(eval StudioEvaluation) string {
 	if fr.ScalingWarning != "" {
 		fmt.Fprintf(&b, "  - *Alkali Caution:* %s\n", fr.ScalingWarning)
 	}
-	fmt.Fprintf(&b, "- **Honest Capture Performance:** HCl acid gas **`%.1f%%`** | Coarse wood fly ash **`%.1f%%`** | Submicron NaCl fume **`%.0f%%`**. %s\n",
-		fr.HClRemovalPct, fr.CoarseAshCapturePct, fr.SubmicronNaClCapturePct, fr.SubmicronHonestNote)
+	fmt.Fprintf(&b, "- **Honest Capture Performance:** HCl acid gas **`%.1f%%`** | Coarse wood fly ash **`%.1f%%`** | Wood-smoke PM2.5 (`0.30 um` hydrophobic soot, `f=0.25`) **`%.1f%%`** | Submicron NaCl fume **`%.0f%%`**. %s\n",
+		fr.HClRemovalPct, fr.CoarseAshCapturePct, fr.WoodSmokePM25CapturePct, fr.SubmicronNaClCapturePct, fr.SubmicronHonestNote)
+	if eval.Recirculation.DrumRefillAlert != "" {
+		fmt.Fprintf(&b, "- **200 L (`55 gal`) Drum Water Refill Budget:** %s\n", eval.Recirculation.DrumRefillAlert)
+	}
 	b.WriteString("- **Manual Firing-Day Sequence:**\n")
 	for _, step := range fr.ManualSteps {
 		fmt.Fprintf(&b, "  - %s\n", step)
@@ -586,7 +597,31 @@ func generateLocalCeramicBuildGuide(eval StudioEvaluation) string {
 			fmt.Fprintf(&b, "  - [ ] %s\n", req)
 		}
 	}
+	appendChimneySprayCaseStudyMD(&b, eval.ChimneySprayCaseStudy)
 	return b.String()
+}
+
+func appendChimneySprayCaseStudyMD(b *strings.Builder, cs *ChimneySprayCaseStudy) {
+	if cs == nil || !cs.Enabled {
+		return
+	}
+	b.WriteString("\n## 8. Special-Case Informative Audit: As-Built Chimney-Top Two-Tier Sprinkler Scrubber\n\n")
+	fmt.Fprintf(b, "> **Classification:** `%s`\n", cs.ClassificationBadge)
+	fmt.Fprintf(b, "> **As-Built Hardware (~$%.0f AUD / ~$%.0f USD):** %s\n\n", cs.AsBuiltMaterialAUD, cs.AsBuiltMaterialUSD, cs.AsBuiltHardwareDetail)
+	fmt.Fprintf(b, "- **Aerosol Capture Reality (Greenfield Gap vs. Coarse Char):** Cut diameter **`d50 = %.2f um`** | **`0.3 um` wood-smoke peak `%.2f%%`** | **`1.0 um` PM2.5 `%.2f%%`** | **Integrated smoke soot PM2.5 `%.2f%%`** | **Fly-ash `%.1f%%`** | **`10 um` coarse char `%.1f%%`**.\n",
+		cs.CutDiameterD50Um, cs.SmokeSoot03UmCapturePct, cs.FinePM10UmCapturePct, cs.OverallWoodSmokePM25Pct, cs.OverallFlyAshCapturePct, cs.CoarseChar10UmCapturePct)
+	for _, finding := range cs.KeyFindings {
+		fmt.Fprintf(b, "- %s\n", finding)
+	}
+	b.WriteString("\n### Droplet & Pressure \"Sweet-Spot\" Sweep (Open Chimney-Top Box vs. Engineered Venturi)\n\n")
+	b.WriteString("| Spray Regime | Pressure (PSI) | Droplet `d_d` (um) | `u_t` / `u_rel` (m/s) | `d²` Evap Life | `0.3 um` Smoke | `1.0 um` PM2.5 | `10 um` Char | Engineering Verdict |\n")
+	b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---|\n")
+	for _, pt := range cs.DropletSweep {
+		fmt.Fprintf(b, "| %s | %.1f | %.0f | %.2f / %.2f | %.3f s | %.2f%% | %.1f%% | %.1f%% | %s |\n",
+			pt.Label, pt.NozzlePressurePSI, pt.DropletDiameterUm, pt.TerminalVelMS, pt.RelativeVelMS,
+			pt.EvapLifetimeSec, pt.Capture03UmSmokePct, pt.Capture10UmPM25Pct, pt.Capture10UmCharPct, pt.Verdict)
+	}
+	fmt.Fprintf(b, "\n> **Engineered Upgrade Path (`%s`):** %s\n", cs.RecommendedPresetID, cs.EngineeredComparisonSummary)
 }
 
 // GenerateOperationsChecklist produces a friendly firing-day operating, safety,
@@ -623,8 +658,11 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 			u.Drain.BakingSodaLbsPerFiring, u.Drain.BulkPackagingLabel, windowText)
 		fmt.Fprintf(&b, "- [ ] **Pre-Charge Alkaline Sump (%.0f gal working fill):** Check sump specific gravity with a brine hydrometer (must be `< %.3f SG` before reuse; dump first if `>= %.3f SG`). Dissolve **%.1f lbs** initial bulk baking soda buffer and verify starting `pH 8.0 - 8.5` with test strips (never start a %s firing on unbuffered tap water!).\n",
 			r.SumpVolumeGal, r.DumpSpecificGravity, r.DumpSpecificGravity, r.InitialChargeLbs, firingLabel)
+	} else if p.VaporGlazeMode == VaporGlazeSoda {
+		fmt.Fprintf(&b, "- [ ] **Sump Prep (`soda` mode — 0 lbs baking soda; Caustic `Na2CO3` Carryover):** Verify baffled sump is at ~%.0f gal clean tap-water working level (reusable up to %d firings). Do NOT pre-dose baking soda — soda-ash vapor carryover shifts sump alkaline (`pH 10.0 - 11.5`), so keep food-grade citric acid or vinegar ready for post-firing neutralization.\n",
+			r.SumpVolumeGal, r.FiringsBeforeFullDump)
 	} else {
-		fmt.Fprintf(&b, "- [ ] **Sump Prep (`%s` mode — 0 lbs HCl neutralization):** Verify baffled sump is at ~%.0f gal working level (reusable up to %d firings with ash skimming); optional 1 cup baking soda keeps sump mildly alkaline (`pH ~8.0`).\n",
+		fmt.Fprintf(&b, "- [ ] **Sump Prep (`%s` mode — 0 lbs HCl neutralization):** Verify baffled sump is at ~%.0f gal working level (reusable up to %d firings with ash/tar skimming); optional 1–2 cups baking soda buffers condensed wood pyroligneous organic acids (`pH 7.5 - 8.5`).\n",
 			p.VaporGlazeMode, r.SumpVolumeGal, r.FiringsBeforeFullDump)
 	}
 	b.WriteString("- [ ] **Inspect Ash Strainer & Nozzles:** Clean the 50-mesh pump Y-strainer basket and confirm quench + venturi nozzles spray evenly.\n")
@@ -648,6 +686,12 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 	fmt.Fprintf(&b, "- [ ] **Watch Quench Outlet Temp (`%.0f - 188 F` normal):** Adiabatic saturation sits near **%.1f F** at peak heat. If outlet temp climbs above `192 F`, inspect quench water pressure immediately; both the hardwired snap-disc and software backup latch at **`200 F`** to protect CPVC.\n",
 		d.Quench.OutletTemp.Fahrenheit(), d.Quench.OutletTemp.Fahrenheit())
 	b.WriteString("- [ ] **Hourly Sump pH & Level Checks:** Dip a pH strip every hour (target **`pH 7.5 - 8.5`**). If pH dips below `7.0`, stir in another 2–3 lbs of bulk baking soda slurry.\n")
+	if r.DrumRefillAlert != "" {
+		fmt.Fprintf(&b, "- [ ] **200 L (`55 gal`) Drum Mid-Firing Water Refill Watch:** %s\n", r.DrumRefillAlert)
+	}
+	if usesVFD {
+		b.WriteString("- [ ] **Wood-Stoking / Door-Open VFD Hold:** Engage **Stoke Hold** on the dashboard (or `POST /api/control/stoke-hold`) before opening firebox doors or salt ports so the VFD holds steady speed instead of ramping to 100% on open-door tramp air (Stage 1 quench cooling and `200 F` safety trips stay active).\n")
+	}
 
 	if d.Input.FuelType == "wood_salt" || d.Input.FuelType == "wood" || model.IsSolidDirtyFuel(d.Input.FuelType) {
 		b.WriteString("- [ ] **Solid-Fuel Stoking Surge & Cooled Blowdown Tips:** Heavy wood, coal, peat, or ag-biomass stokes create 20–60 second gas bursts (`1.5x-2.0x` average flow). Feed smaller, drier charges steadily so draft tracks smoothly, and route any hot sump bleed/blowdown (`~184 F`) into a **heat-rated cooling catch tank or cold-water tempering tee (`<= 140 F` per IPC 702.5)** — NEVER discharge hot `184 F` blowdown directly into PVC/ABS building drains!\n")
@@ -688,8 +732,8 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 		fmt.Fprintf(&b, "  - %s\n", trig)
 	}
 	b.WriteString("- [ ] **MANDATORY Drain Temperature Check (`<= 140 F`, IPC 702.5):** Measure sump liquor temperature with a thermometer before draining — allow full cooldown or dilute with cold water until **`<= 140 F (60 C)`** so hot brine never warps/melts PVC or ABS sanitary piping.\n")
-	b.WriteString("- [ ] **Ash Settling & Filtration:** Allow sump solids to settle; decant or pump cooled sump water through a 5-gallon bucket lined with a fine paint/mesh filter bag to trap wood ash and silica sludge (evaluate sludge for hazardous disposal if firing heavy-metal glazes such as Pb, Ba, Cd, Cr, or Co).\n")
-	fmt.Fprintf(&b, "- [ ] **pH-Verified Drain Release (`pH %s`, IPC 803.1 & 40 CFR 403.5(b)(2)):** Test cooled clear sump water with pH strips. Federal pretreatment law strictly prohibits **`pH < 5.0`**; if below `6.5`, stir in bulk baking soda until neutralized into **`pH %s`**, then flush down a sanitary drain with fresh dilution water (confirm local POTW brine/chloride rules).\n",
+	b.WriteString("- [ ] **Ash Settling & Dissolved Heavy-Metal Chloride Warning (`40 CFR 403.5`):** Allow sump solids to settle and strain through a fine filter bag to trap insoluble ash/silica, BUT note that `100 um` filter bags remove **`0%` of dissolved heavy-metal chlorides** (`Cu, Cr, Co, Pb, Cd, Zn, Ba` volatilized from ceramic colorants/ash) or soluble chloride TDS (`>250-1,000 mg/L` local POTW caps).\n")
+	fmt.Fprintf(&b, "- [ ] **POTW Pretreatment Clearance & NO-Septic Rule (`pH %s`, IPC 803.1 & 40 CFR 403.5(b)(2)):** NEVER discharge scrubber brine to a septic system or storm drain. Verify cooled sump `pH %s` (`pH < 5.0` is federally prohibited; use baking soda if acidic or citric acid/vinegar if caustic soda-kiln `pH > 8.5`), and discharge to sanitary sewer ONLY with written local POTW pretreatment approval (otherwise evaporate in a lined tray or haul as industrial wastewater).\n",
 		u.Drain.TargetDrainPH, u.Drain.TargetDrainPH)
 	b.WriteString("- [ ] **5-Minute Buffered / Fresh-Water Rinse:** Run clean tap water (or pH 8 buffered rinse in salt mode) through the pump, quench nozzles, and venturi manifold for 5 minutes so dried salt crystals do not seize the mag-drive impeller or clog orifices between firings.\n")
 	fmt.Fprintf(&b, "- [ ] **Log Maintenance:** Record firing hours and schedule next corrosion check (**%s**).\n", u.Corrosion.InspectionInterval)

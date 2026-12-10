@@ -41,6 +41,17 @@ type ControlBackend interface {
 	InjectFault(action string, value float64) error
 }
 
+// StokeHoldControlBackend is an optional extension implemented by control backends that support
+// Wood-Stoking / Door-Open VFD Hold Mode (freezing BlowerVFD and draft PID integration while a
+// firebox door or salt port is opened).
+type StokeHoldControlBackend interface {
+	SetStokeHold(enabled bool) model.ControlStatus
+}
+
+type stokeHoldRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
 type controlDisabledResponse struct {
 	Enabled bool `json:"enabled"`
 }
@@ -216,6 +227,53 @@ func (s *Server) handleControlReset(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, b.Status())
+}
+
+func (s *Server) handleControlStokeHold(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !enforceSameOrigin(w, r) || !enforceJSONContentType(w, r) {
+		return
+	}
+
+	b := s.getControlBackend()
+	if b == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "live control backend is not enabled")
+		return
+	}
+	sh, ok := b.(StokeHoldControlBackend)
+	if !ok {
+		writeJSONError(w, http.StatusNotImplemented, "stoke-hold mode is not supported by active control backend")
+		return
+	}
+
+	body, err := readLimitedBody(r)
+	if err != nil {
+		writeBodyReadError(w, err)
+		return
+	}
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		writeJSONError(w, http.StatusBadRequest, "request body must be a JSON object")
+		return
+	}
+
+	var req stokeHoldRequest
+	if err := json.Unmarshal(trimmed, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid JSON payload: %v", err))
+		return
+	}
+	if req.Enabled == nil {
+		writeJSONError(w, http.StatusBadRequest, "enabled boolean field is required")
+		return
+	}
+
+	st := sh.SetStokeHold(*req.Enabled)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, st)
 }
 
 func (s *Server) handleControlSetpoint(w http.ResponseWriter, r *http.Request) {
