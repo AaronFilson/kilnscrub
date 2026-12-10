@@ -13,14 +13,22 @@ type fallbackSerialPort struct {
 }
 
 // OpenSerialPort provides a pure-Go fallback opener on non-Linux platforms so cross-compiled
-// binaries build cleanly with CGO_ENABLED=0. On non-Linux hosts, the serial device's baud/8N1
+// binaries build cleanly with CGO_ENABLED=0. On non-Linux hosts, the serial device's baud/parity
 // parameters must be pre-configured by the OS (e.g. via stty/mode).
 func OpenSerialPort(device string, baudRate int) (ModbusTransport, error) {
+	return OpenSerialPortWithParity(device, baudRate, ModbusParityNone)
+}
+
+// OpenSerialPortWithParity validates baudRate and parity and opens device on non-Linux platforms.
+func OpenSerialPortWithParity(device string, baudRate int, parity string) (ModbusTransport, error) {
 	if device == "" {
 		return nil, fmt.Errorf("serial device path must not be empty")
 	}
 	if !isSupportedBaudRate(baudRate) {
 		return nil, fmt.Errorf("unsupported serial baud rate %d", baudRate)
+	}
+	if _, err := normalizeModbusParity(parity); err != nil {
+		return nil, err
 	}
 	f, err := os.OpenFile(device, os.O_RDWR, 0)
 	if err != nil {

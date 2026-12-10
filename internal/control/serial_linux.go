@@ -26,10 +26,20 @@ type serialPort struct {
 // and configures raw 8N1 framing at baudRate using stdlib syscall TCGETS/TCSETS ioctls
 // with zero external dependencies (CGO_ENABLED=0 compatible).
 func OpenSerialPort(device string, baudRate int) (ModbusTransport, error) {
+	return OpenSerialPortWithParity(device, baudRate, ModbusParityNone)
+}
+
+// OpenSerialPortWithParity opens a Linux serial/RS-485 device with configurable Modbus framing:
+// "N" (8N1), "E" (8E1 Modbus standard even parity), "O" (8O1 odd parity), or "N2" (8N2 2 stop bits).
+func OpenSerialPortWithParity(device string, baudRate int, parity string) (ModbusTransport, error) {
 	if device == "" {
 		return nil, fmt.Errorf("serial device path must not be empty")
 	}
 	baudFlag, err := linuxBaudFlag(baudRate)
+	if err != nil {
+		return nil, err
+	}
+	normParity, err := normalizeModbusParity(parity)
 	if err != nil {
 		return nil, err
 	}
@@ -39,9 +49,9 @@ func OpenSerialPort(device string, baudRate int) (ModbusTransport, error) {
 		return nil, fmt.Errorf("open serial device %q: %w", device, err)
 	}
 
-	if err := configureLinuxTermios(fd, baudFlag); err != nil {
+	if err := configureLinuxTermios(fd, baudFlag, normParity); err != nil {
 		_ = syscall.Close(fd)
-		return nil, fmt.Errorf("configure serial device %q (%d baud 8N1): %w", device, baudRate, err)
+		return nil, fmt.Errorf("configure serial device %q (%d baud %s): %w", device, baudRate, normParity, err)
 	}
 
 	// Best-effort flush of stale input/output bytes before starting Modbus RTU framing.
@@ -56,17 +66,28 @@ func OpenSerialPort(device string, baudRate int) (ModbusTransport, error) {
 	return &serialPort{file: file}, nil
 }
 
-func configureLinuxTermios(fd int, baudFlag uint32) error {
+func configureLinuxTermios(fd int, baudFlag uint32, parity string) error {
 	var t syscall.Termios
 	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), uintptr(syscall.TCGETS), uintptr(unsafe.Pointer(&t))); errno != 0 {
 		return errno
 	}
 
-	// Raw 8N1 configuration: no input/output processing, no canonical mode, no echo, no parity, 1 stop bit.
+	// Raw 8-data-bit configuration with selectable Modbus RTU parity / stop bits (8N1, 8E1, 8O1, 8N2).
 	t.Iflag = 0
 	t.Oflag = 0
 	t.Lflag = 0
-	t.Cflag = baudFlag | syscall.CS8 | syscall.CREAD | syscall.CLOCAL
+	cflag := uint32(baudFlag | syscall.CS8 | syscall.CREAD | syscall.CLOCAL)
+	switch parity {
+	case ModbusParityEven:
+		cflag |= syscall.PARENB
+		t.Iflag = syscall.INPCK
+	case ModbusParityOdd:
+		cflag |= syscall.PARENB | syscall.PARODD
+		t.Iflag = syscall.INPCK
+	case ModbusParityNone2:
+		cflag |= syscall.CSTOPB
+	}
+	t.Cflag = cflag
 	t.Ispeed = baudFlag
 	t.Ospeed = baudFlag
 	t.Cc[syscall.VMIN] = 0

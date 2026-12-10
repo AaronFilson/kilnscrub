@@ -26,6 +26,7 @@ type StudioEvaluation struct {
 	Recirculation         RecirculationPlan         `json:"recirculation"`
 	ShopPlan              ShopPlan                  `json:"shop_plan"`
 	Frugal                *FrugalAssessment         `json:"frugal,omitempty"`
+	ChimneySprayCaseStudy *ChimneySprayCaseStudy    `json:"chimney_spray_case_study,omitempty"`
 	BuildGuideMD          string                    `json:"build_guide_md"`
 	OperationsChecklistMD string                    `json:"operations_checklist_md"`
 }
@@ -69,6 +70,7 @@ func (e *Evaluator) Evaluate(project StudioProject) (StudioEvaluation, error) {
 	}
 
 	frugal := EvaluateFrugal(project, design)
+	chimneyCase := EvaluateChimneyTopSpray(project, design, frugal)
 	cots := BuildCOTSSummary(project, design)
 	archOpts := EvaluateArchitectureOptions(project, design, cots)
 	recirc := BuildRecirculationPlan(project, design, cots)
@@ -76,14 +78,15 @@ func (e *Evaluator) Evaluate(project StudioProject) (StudioEvaluation, error) {
 	shopPlan := BuildShopPlan(project, design, cots, urban, archOpts)
 
 	eval := StudioEvaluation{
-		Project:             project,
-		Design:              design,
-		COTS:                cots,
-		Urban:               urban,
-		ArchitectureOptions: archOpts,
-		Recirculation:       recirc,
-		ShopPlan:            shopPlan,
-		Frugal:              frugal,
+		Project:               project,
+		Design:                design,
+		COTS:                  cots,
+		Urban:                 urban,
+		ArchitectureOptions:   archOpts,
+		Recirculation:         recirc,
+		ShopPlan:              shopPlan,
+		Frugal:                frugal,
+		ChimneySprayCaseStudy: chimneyCase,
 	}
 	eval.BuildGuideMD = GenerateBuildGuide(eval)
 	eval.OperationsChecklistMD = GenerateOperationsChecklist(eval)

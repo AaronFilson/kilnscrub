@@ -9,6 +9,7 @@ import {
   postControlFault,
   postControlReset,
   postControlSetpoint,
+  postControlStokeHold,
 } from "@/lib/api";
 
 interface TelemetrySample {
@@ -20,6 +21,8 @@ interface TelemetrySample {
 
 interface ControlTabProps {
   active: boolean;
+  isLocalCeramic?: boolean;
+  zeroElectricity?: boolean;
   onStatusDotChange: (state: "off" | "ok" | "warn" | "tripped") => void;
   onToast: (msg: string) => void;
 }
@@ -28,6 +31,8 @@ const MAX_SAMPLES = 90;
 
 export function ControlTab({
   active,
+  isLocalCeramic = false,
+  zeroElectricity = false,
   onStatusDotChange,
   onToast,
 }: ControlTabProps) {
@@ -207,6 +212,32 @@ export function ControlTab({
       status.commands.bypass_damper_open ||
       status.state === "TRIPPED")
   );
+  const stokeHoldActive = !!(
+    status &&
+    (status.stoke_hold_active || status.commands.stoke_hold_active)
+  );
+
+  const handleToggleStokeHold = async () => {
+    setBusy(true);
+    try {
+      const nextHold = !stokeHoldActive;
+      const st = await postControlStokeHold(nextHold);
+      setStatus(st);
+      setErrorMsg("");
+      reportDot(st, true);
+      onToast(
+        nextHold
+          ? "Stoke Hold ON — Blower VFD speed frozen while quench cooling & 200°F safety stay active"
+          : "Stoke Hold OFF — Closed-loop draft PID resumed"
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg);
+      onToast(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const renderStripChart = (
     title: string,
@@ -294,6 +325,23 @@ export function ControlTab({
 
   return (
     <div className="page-container" style={{ display: active ? "flex" : "none" }}>
+      {isLocalCeramic && zeroElectricity && (
+        <div
+          className="banner"
+          style={{
+            borderColor: "rgba(56, 189, 248, 0.45)",
+            background: "rgba(15, 23, 42, 0.85)",
+            fontSize: 12.5,
+            color: "#bae6fd",
+          }}
+        >
+          <strong>Active Design Project Is 0 W Off-Grid Local Ceramic Masonry:</strong> Your selected
+          brick/stoneware architecture runs on natural chimney or steam draft with{" "}
+          <strong>zero electric VFD, PLC, or power</strong>. The console below remains available to
+          preview or test the standalone active-scrubber control loop simulator.
+        </div>
+      )}
+
       {/* Status Header & Fail-Safe Interlock Banner */}
       <div className={`banner ${isTripped ? "banner-danger" : "banner-ok"}`}>
         <div className="card-header" style={{ marginBottom: 4 }}>
@@ -311,16 +359,33 @@ export function ControlTab({
             <span className={`pill ${halMode === "modbus" ? "warn" : "info"}`}>
               HAL: {halMode.toUpperCase()}
             </span>
+            {stokeHoldActive && !isTripped && (
+              <span className="pill warn">
+                STOKE HOLD: VFD FROZEN (QUENCH &amp; 200°F SAFETY ACTIVE)
+              </span>
+            )}
           </div>
-          <button
-            id="btn-ctrl-reset"
-            type="button"
-            className="btn btn-danger"
-            disabled={busy || !enabled}
-            onClick={handleReset}
-          >
-            Reset Interlock
-          </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              id="btn-ctrl-stoke-hold"
+              type="button"
+              className={`btn ${stokeHoldActive ? "btn-primary" : ""}`}
+              disabled={busy || !enabled || isTripped}
+              onClick={handleToggleStokeHold}
+              title="Freeze Blower VFD speed during wood stoking or door opening while keeping Stage 1 quench PID and 200°F / 0.25 GPM trips active"
+            >
+              {stokeHoldActive ? "End Stoke Hold (Resume Draft PID)" : "Stoke / Door-Open VFD Hold"}
+            </button>
+            <button
+              id="btn-ctrl-reset"
+              type="button"
+              className="btn btn-danger"
+              disabled={busy || !enabled}
+              onClick={handleReset}
+            >
+              Reset Interlock
+            </button>
+          </div>
         </div>
         <div style={{ fontSize: 12.5, color: "#e2e8f0" }}>
           {isTripped

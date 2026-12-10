@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import type { StudioPreset, StudioProject } from "@/types/kilnscrub";
+import type { InformativeCaseSpec, StudioPreset, StudioProject } from "@/types/kilnscrub";
 import { CONE_OPTIONS, inferConeFromTemp, mToIn, reconcileProject } from "@/lib/api";
 
 interface StudioSidebarProps {
   presets: StudioPreset[];
+  informativeCases?: InformativeCaseSpec[];
   project: StudioProject;
   onChange: (next: StudioProject) => void;
   onSelectPreset: (preset: StudioPreset) => void;
@@ -17,6 +18,7 @@ interface StudioSidebarProps {
 
 export function StudioSidebar({
   presets,
+  informativeCases = [],
   project,
   onChange,
   onSelectPreset,
@@ -156,6 +158,71 @@ export function StudioSidebar({
             </button>
           </div>
         </div>
+
+        <div className="control" style={{ marginTop: 4 }}>
+          <span className="control-hint" style={{ fontWeight: 600 }}>
+            Special-Case Informative Study
+          </span>
+          <button
+            id="btn-toggle-chimney-case"
+            type="button"
+            className={`btn btn-sm ${project.informative_case === "chimney_top_spray" ? "btn-primary" : "btn-ghost"}`}
+            style={{ width: "100%", justifyContent: "space-between", textAlign: "left" }}
+            onClick={() => {
+              patch({
+                informative_case:
+                  project.informative_case === "chimney_top_spray"
+                    ? ""
+                    : "chimney_top_spray",
+              });
+            }}
+          >
+            <span>Chimney-Top Spray Box (As-Built Audit)</span>
+            <span className={`pill ${project.informative_case === "chimney_top_spray" ? "warn" : ""}`}>
+              {project.informative_case === "chimney_top_spray" ? "ACTIVE" : "Audit"}
+            </span>
+          </button>
+          {project.informative_case === "chimney_top_spray" && (
+            <div className="quick-chips" style={{ marginTop: 6 }}>
+              <button
+                type="button"
+                className="quick-chip"
+                onClick={() => {
+                  const specSeed = informativeCases.find((c) => c.id === "chimney_top_spray")?.seed_project;
+                  const bourry = presets.find((p) => p.id === "bourry_wood_20")?.project;
+                  const seed = specSeed || bourry;
+                  if (seed) {
+                    onChange(
+                      reconcileProject({
+                        ...seed,
+                        informative_case: "chimney_top_spray",
+                      })
+                    );
+                  }
+                }}
+              >
+                20 cu.ft. Off-Grid Bourry Seed
+              </button>
+              <button
+                type="button"
+                className="quick-chip"
+                onClick={() => {
+                  const fast6 = presets.find((p) => p.id === "portable_wood_6")?.project;
+                  if (fast6) {
+                    onChange(
+                      reconcileProject({
+                        ...fast6,
+                        informative_case: "chimney_top_spray",
+                      })
+                    );
+                  }
+                }}
+              >
+                6 cu.ft. 3-Hr Fast-Fire Seed
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* STEP 2: Your Kiln & Firing */}
@@ -250,7 +317,7 @@ export function StudioSidebar({
                 patch({ firing_duration_hours: parseFloat(e.target.value) })
               }
             >
-              {[6, 8, 10, 12, 16, 20, 24, 36, 48].map((hr) => (
+              {[3, 6, 8, 10, 12, 14, 16, 20, 24, 36, 48].map((hr) => (
                 <option key={hr} value={hr}>
                   {hr} hours
                 </option>
@@ -492,7 +559,9 @@ export function StudioSidebar({
                 checked={!!project.local_afterburner}
                 onChange={(e) => patch({ local_afterburner: e.target.checked })}
               />
-              <span>Stage 0 Masonry Tar Afterburner &amp; Skim Weir (0 W · best for coal/peat/PKS)</span>
+              <span>
+                Stage 0 Masonry Tar Afterburner &amp; Skim Weir (&gt;750°C Kusakabe secondary-air · 0 W · wood/coal/peat)
+              </span>
             </label>
 
             {project.local_draft_mode !== "natural_chimney" && (
@@ -743,7 +812,7 @@ export function StudioSidebar({
                       checked={!!project.deluxe_stage1_heat_recovery}
                       onChange={(e) => patch({ deluxe_stage1_heat_recovery: e.target.checked })}
                     />
-                    <span>Stage 1 Water-Jacket Pre-Cooler (-35% water)</span>
+                    <span>Stage 1 Water-Jacket Pre-Cooler (-35% water · Concept / ASME Stamp)</span>
                   </label>
                 </div>
               );
@@ -894,10 +963,10 @@ export function StudioSidebar({
                     Side-Channel Regenerative Blower
                   </option>
                   <option value="dual_bypass_blowers" disabled={isEductor}>
-                    Dual 3-Stage Tangential Bypass Blowers
+                    Dual 3-Stage Bypass Blowers [Experimental · Light Non-Salt ≤170 CFM]
                   </option>
                   <option value="compressor_air_atomize" disabled={isEductor}>
-                    Shop Compressor Air-Atomize (25 µm)
+                    Shop Compressor Air-Atomize (25 µm · 100%-Duty Air)
                   </option>
                   <option value="compressor_eductor_only" disabled={isEductor}>
                     Shop Compressor Eductor (Feasibility)

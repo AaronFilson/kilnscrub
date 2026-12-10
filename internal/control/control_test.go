@@ -960,3 +960,74 @@ func TestDaemonShutdownCallbackRaceAndResetSerialization(t *testing.T) {
 	}
 	<-tickDone
 }
+
+func TestStokeHoldFreezesVFDWhileKeepingQuenchAndSafetyActive(t *testing.T) {
+	cfg := model.DefaultControlConfig()
+	if cfg.QuenchPID.MinOutput < 0.30 {
+		t.Fatalf("expected raised QuenchPID.MinOutput >= 0.30 to prevent low-flow self-trip, got %.2f", cfg.QuenchPID.MinOutput)
+	}
+	ctrl, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController: %v", err)
+	}
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	dt := cfg.LoopInterval
+
+	// Run 10 nominal ticks to establish steady pre-hold BlowerVFD.
+	var preHoldCmd model.ActuatorCommands
+	for i := 0; i < 10; i++ {
+		now = now.Add(dt)
+		preHoldCmd = ctrl.Step(nominalReadings(now), nil, dt, now)
+	}
+
+	// Engage Stoke / Door-Open VFD Hold.
+	holdStatus := ctrl.SetStokeHold(true)
+	if !ctrl.StokeHold() || !holdStatus.StokeHoldActive || !holdStatus.Commands.StokeHoldActive {
+		t.Fatalf("expected StokeHoldActive=true on status and commands: %+v", holdStatus)
+	}
+
+	// Simulate open stoke door (draft jumps to +1.8 inWC puff, quench outlet heats to 196 F).
+	// BlowerVFD must remain frozen at preHoldCmd.BlowerVFD (no windup to 100%, no TripOverDraft),
+	// while QuenchSprayValve actively increases to reject the thermal spike!
+	rStoke := nominalReadings(now.Add(dt))
+	rStoke.DraftPa = model.InWCToPascal(1.8) // > 1.0 inWC normal limit, <= 2.5 inWC stoke puff allowance
+	rStoke.DraftInWC = 1.8
+	rStoke.QuenchOutletTemp = model.FahrenheitToKelvin(196.0)
+	var stokeCmd model.ActuatorCommands
+	for i := 0; i < 20; i++ {
+		now = now.Add(dt)
+		rStoke.Timestamp = now
+		stokeCmd = ctrl.Step(rStoke, nil, dt, now)
+	}
+	if stokeCmd.BypassDamperOpen || ctrl.Status().InterlockActive {
+		t.Fatalf("expected stoke puff (+1.8 inWC) not to trip EXCESSIVE_DRAFT during StokeHold: %+v", ctrl.Status())
+	}
+	if math.Abs(stokeCmd.BlowerVFD-preHoldCmd.BlowerVFD) > 1e-9 {
+		t.Fatalf("expected BlowerVFD frozen at %.4f during StokeHold, got %.4f", preHoldCmd.BlowerVFD, stokeCmd.BlowerVFD)
+	}
+	if stokeCmd.QuenchSprayValve <= preHoldCmd.QuenchSprayValve+0.05 {
+		t.Fatalf("expected Stage 1 QuenchSprayValve to keep modulating upward during StokeHold: pre=%.3f stoke=%.3f",
+			preHoldCmd.QuenchSprayValve, stokeCmd.QuenchSprayValve)
+	}
+
+	// Release StokeHold -> zero draft integrator windup when returning to nominal draft.
+	relStatus := ctrl.SetStokeHold(false)
+	if ctrl.StokeHold() || relStatus.StokeHoldActive {
+		t.Fatalf("expected StokeHoldActive=false after release")
+	}
+	now = now.Add(dt)
+	postCmd := ctrl.Step(nominalReadings(now), nil, dt, now)
+	if postCmd.BlowerVFD > 0.70 {
+		t.Fatalf("expected zero draft PID windup after releasing StokeHold, got BlowerVFD=%.3f", postCmd.BlowerVFD)
+	}
+
+	// Re-engage StokeHold and verify 200 F thermal trip STILL fires uncompromised!
+	ctrl.SetStokeHold(true)
+	now = now.Add(dt)
+	rOverTemp := nominalReadings(now)
+	rOverTemp.QuenchOutletTemp = model.FahrenheitToKelvin(201.0)
+	tripCmd := ctrl.Step(rOverTemp, nil, dt, now)
+	if !tripCmd.BypassDamperOpen || tripCmd.TripReason != model.TripHighQuenchTemp || tripCmd.BlowerVFD != 0.0 {
+		t.Fatalf("200 F thermal safety trip MUST remain active during StokeHold, got %+v", tripCmd)
+	}
+}

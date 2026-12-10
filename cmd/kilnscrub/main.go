@@ -191,15 +191,21 @@ func resolveStudioProject(presetID, projectPath string) (studio.StudioProject, e
 	}
 	if presetTrim != "" {
 		preset, ok := studio.PresetByID(presetTrim)
-		if !ok {
-			presets := studio.Presets()
-			ids := make([]string, 0, len(presets))
-			for _, p := range presets {
-				ids = append(ids, p.ID)
-			}
-			return studio.StudioProject{}, fmt.Errorf("unknown preset %q (available: %s)", presetTrim, strings.Join(ids, ", "))
+		if ok {
+			return preset.Project, nil
 		}
-		return preset.Project, nil
+		if sc, scOK := studio.SpecialCaseByID(presetTrim); scOK {
+			return sc.SeedProject, nil
+		}
+		presets := studio.Presets()
+		ids := make([]string, 0, len(presets)+len(studio.SpecialCases()))
+		for _, p := range presets {
+			ids = append(ids, p.ID)
+		}
+		for _, sc := range studio.SpecialCases() {
+			ids = append(ids, sc.ID)
+		}
+		return studio.StudioProject{}, fmt.Errorf("unknown preset %q (available: %s)", presetTrim, strings.Join(ids, ", "))
 	}
 	return studio.DefaultProject(), nil
 }
@@ -282,10 +288,10 @@ func printDesignSummary(w io.Writer, d model.ScrubberDesign) {
 	fmt.Fprintf(w, "  Throat & Spray            : D_th=%.3f m (%.2f in) | v_th=%.1f m/s | L/G=%.4f (%.2f GPM)\n",
 		d.Venturi.ThroatDiameter, d.Venturi.ThroatDiameter.Inches(),
 		d.Venturi.ThroatVelocity, d.Venturi.LGRatio, d.Venturi.LiquidFlowGPM)
-	fmt.Fprintf(w, "  Calvert d50               : NaCl fume %.3f um | Wood ash %.3f um\n",
-		d.Venturi.CutDiameterD50Microns, d.Venturi.WoodAshCutDiameterD50Microns)
-	fmt.Fprintf(w, "  Overall Capture & dP      : NaCl %.1f%% | Wood ash %.1f%% | dP=%.2f inWC (%.0f Pa)\n\n",
-		d.Venturi.OverallNaClFumeEfficiency*100.0, d.Venturi.OverallWoodAshEfficiency*100.0,
+	fmt.Fprintf(w, "  Calvert d50               : NaCl fume %.3f um | Wood ash %.3f um | Wood smoke (f=0.25) %.3f um\n",
+		d.Venturi.CutDiameterD50Microns, d.Venturi.WoodAshCutDiameterD50Microns, d.Venturi.WoodSmokeCutDiameterD50Microns)
+	fmt.Fprintf(w, "  Overall Capture & dP      : NaCl %.1f%% | Wood ash %.1f%% | Wood smoke PM2.5 %.1f%% | dP=%.2f inWC (%.0f Pa)\n\n",
+		d.Venturi.OverallNaClFumeEfficiency*100.0, d.Venturi.OverallWoodAshEfficiency*100.0, d.Venturi.OverallWoodSmokePM25Efficiency*100.0,
 		d.Venturi.PressureDropInWC, d.Venturi.PressureDrop)
 
 	fmt.Fprintf(w, "Stage 3 - Packed-Bed HCl Absorber & Demister (%s)\n", d.PackedBed.Material)
@@ -307,8 +313,8 @@ func printDesignSummary(w io.Writer, d model.ScrubberDesign) {
 	fmt.Fprintf(w, "  dP Breakdown (inWC)       : Duct %.2f | Quench %.2f | Venturi %.2f | Bed %.2f | Demister %.2f | Draft %.2f\n",
 		d.Blower.Breakdown.DuctInWC, d.Blower.Breakdown.QuenchInWC, d.Blower.Breakdown.VenturiInWC,
 		d.Blower.Breakdown.PackedBedInWC, d.Blower.Breakdown.DemisterInWC, d.Blower.Breakdown.KilnDraftInWC)
-	fmt.Fprintf(w, "  Power & Wheel             : %.2f shaft HP -> %.2f HP motor (eta %.0f%%) | Wheel %.3f m (%.1f in) @ %.0f RPM\n\n",
-		d.Blower.ShaftPowerHP, d.Blower.RecommendedMotorHP, d.Blower.Efficiency*100.0,
+	fmt.Fprintf(w, "  Power & Wheel             : %.2f shaft HP (%.2f HP cold start) -> %.2f HP motor (eta %.0f%%) | Wheel %.3f m (%.1f in) @ %.0f RPM\n\n",
+		d.Blower.ShaftPowerHP, d.Blower.ColdStartupShaftPowerHP, d.Blower.RecommendedMotorHP, d.Blower.Efficiency*100.0,
 		d.Blower.WheelDiameter, d.Blower.WheelDiameter.Inches(), d.Blower.OperatingRPM)
 
 	fmt.Fprintf(w, "Skid Envelope               : L=%.2f m x W=%.2f m x H=%.2f m (%.1f x %.1f x %.1f ft) | Duct D=%.3f m (%.1f in) | Area=%.2f m2\n",
@@ -473,10 +479,15 @@ func runPresets(args []string, stdout, stderr io.Writer) error {
 	}
 
 	presets := studio.Presets()
+	specialCases := studio.SpecialCases()
 	if *asJSON {
 		payload := struct {
-			Presets []studio.StudioPreset `json:"presets"`
-		}{Presets: presets}
+			Presets          []studio.StudioPreset        `json:"presets"`
+			InformativeCases []studio.InformativeCaseSpec `json:"informative_cases"`
+		}{
+			Presets:          presets,
+			InformativeCases: specialCases,
+		}
 		out, err := json.MarshalIndent(payload, "", "  ")
 		if err != nil {
 			return fmt.Errorf("marshal presets json: %w", err)
@@ -492,6 +503,16 @@ func runPresets(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "  Name     : %s\n", p.Name)
 		fmt.Fprintf(stdout, "  Audience : %s\n", p.Audience)
 		fmt.Fprintf(stdout, "  Tagline  : %s\n", p.Tagline)
+	}
+	if len(specialCases) > 0 {
+		fmt.Fprintln(stdout, "\nSpecial-Case Informative Benchmarks (Diagnostic / Non-Compliant)")
+		fmt.Fprintln(stdout, "================================================================")
+		for _, sc := range specialCases {
+			fmt.Fprintf(stdout, "\n%s  [%s]\n", sc.ID, sc.Badge)
+			fmt.Fprintf(stdout, "  Name     : %s\n", sc.Name)
+			fmt.Fprintf(stdout, "  Audience : %s\n", sc.Audience)
+			fmt.Fprintf(stdout, "  Tagline  : %s\n", sc.Tagline)
+		}
 	}
 	return nil
 }
@@ -518,6 +539,7 @@ type studioOptionFlags struct {
 	deluxeCondensingReclaimer *bool
 	deluxeVariableThroatVFD   *bool
 	deluxeStage1HeatRecovery  *bool
+	informativeCase           *string
 }
 
 func bindStudioOptionFlags(fs *flag.FlagSet) studioOptionFlags {
@@ -543,6 +565,7 @@ func bindStudioOptionFlags(fs *flag.FlagSet) studioOptionFlags {
 		deluxeCondensingReclaimer: fs.Bool("deluxe-condensing-reclaimer", false, "Deluxe upgrade: ceramic-lined condensing plume abater & acid-condensate reclaimer"),
 		deluxeVariableThroatVFD:   fs.Bool("deluxe-variable-throat-vfd", false, "Deluxe upgrade: auto variable-throat venturi + VFD turndown"),
 		deluxeStage1HeatRecovery:  fs.Bool("deluxe-stage1-heat-recovery", false, "Deluxe upgrade: Stage 1 water-jacketed quench pre-cooler & heat reclaimer"),
+		informativeCase:           fs.String("informative-case", "", "Optional Special-Case Informative diagnostic benchmark (e.g. chimney_top_spray)"),
 	}
 }
 
@@ -622,6 +645,9 @@ func (f studioOptionFlags) applyExplicit(base studio.StudioProject, setFlags map
 	}
 	if setFlags["deluxe-stage1-heat-recovery"] {
 		proj.DeluxeStage1HeatRecovery = *f.deluxeStage1HeatRecovery
+	}
+	if setFlags["informative-case"] {
+		proj.InformativeCase = strings.ToLower(strings.TrimSpace(*f.informativeCase))
 	}
 	return proj
 }
@@ -737,8 +763,8 @@ func printStudioSummary(w io.Writer, eval studio.StudioEvaluation) {
 			laborLabel = fmt.Sprintf("%d jerrycans/hr or %.1f treadle min/hr (%s)",
 				f.Jerrycans20LPerHr, f.TreadleMinutesPerHr, f.ManualPumpType)
 		}
-		fmt.Fprintf(w, "Local Ceramic / Off-Grid : %s | %s | Power: %s\n",
-			f.RegionLabel, f.LocalCurrencyEstimate, powerLabel)
+		fmt.Fprintf(w, "Local Ceramic / Off-Grid : %s | %s | Power: %s [%s]\n",
+			f.RegionLabel, f.LocalCurrencyEstimate, powerLabel, f.ResearchValidationBadge)
 		fmt.Fprintf(w, "  Chimney & Draft : %.1f m (%.1f ft) @ %.0f F reheat | %.3f vs %.3f inWC (feasible=%v)\n",
 			f.ChimneyHeightM, f.ChimneyHeightFt, f.StackReheatTempF,
 			f.AvailableDraftInWC, f.RequiredDraftInWC, f.DraftFeasible)
@@ -758,13 +784,13 @@ func printStudioSummary(w io.Writer, eval studio.StudioEvaluation) {
 			f.GravityTankLiters, f.GravityTankGal, f.TankElevationFt, f.GravityHeadPSI, f.SprayFlowLPM, laborLabel)
 		fmt.Fprintf(w, "  Local Alkali    : %s (%s) | %.2f kg/firing ($%.2f)\n",
 			f.AlkaliName, f.AlkaliFormula, f.AlkaliKgPerFiring, f.AlkaliCostUSD)
-		fmt.Fprintf(w, "  Honest Capture  : HCl %.1f%% | Coarse Ash %.1f%% | Submicron NaCl %.1f%%\n",
-			f.HClRemovalPct, f.CoarseAshCapturePct, f.SubmicronNaClCapturePct)
+		fmt.Fprintf(w, "  Honest Capture  : HCl %.1f%% | Coarse Ash %.1f%% | Wood Smoke PM2.5 %.1f%% | Submicron NaCl %.1f%%\n",
+			f.HClRemovalPct, f.CoarseAshCapturePct, f.WoodSmokePM25CapturePct, f.SubmicronNaClCapturePct)
 	}
 	fmt.Fprintf(w, "Stage Options   : alignment=%s | bed=%s (%.0f\" pipe) | venturi=%s | compact=%v | controls=%s | delta=%+.2f USD\n",
 		a.StageAlignment, a.PackedBedLayout, a.ParallelBed.PipeNominalIn, a.VenturiLayout, a.CompactFootprint, a.ControlTier, a.CostDeltaUSD)
-	fmt.Fprintf(w, "Blower Drive    : %s (%s) | %.1f inWC | $%.2f (%+.2f USD) | feasible=%v\n",
-		a.BlowerDrive.Option, a.BlowerDrive.Label, a.BlowerDrive.RequiredStaticInWC, a.BlowerDrive.FanCostUSD, a.BlowerDrive.CostDeltaUSD, a.BlowerDrive.Feasible)
+	fmt.Fprintf(w, "Blower Drive    : %s (%s) | %.1f inWC | $%.2f (%+.2f USD) | feasible=%v [%s]\n",
+		a.BlowerDrive.Option, a.BlowerDrive.Label, a.BlowerDrive.RequiredStaticInWC, a.BlowerDrive.FanCostUSD, a.BlowerDrive.CostDeltaUSD, a.BlowerDrive.Feasible, a.BlowerDrive.ValidationBadge)
 	fmt.Fprintf(w, "Packing Media   : %s (%s) | %.0f%% voidage | %.2f inWC bed dP | $%.2f (%+.2f USD)\n",
 		a.PackingMedia.Option, a.PackingMedia.Label, a.PackingMedia.Voidage*100.0, a.PackingMedia.BedDPInWC, a.PackingMedia.MediaCostUSD, a.PackingMedia.CostDeltaUSD)
 	fmt.Fprintf(w, "Shop Compressor (Eductor vs Air-Atomize) : %.1f SCFM avail | Eductor: %.1f SCFM (~%.1f HP, feasible=%v) | Air-Atomize: %.1f SCFM @ 40 PSI (%.0f um, -%.1f inWC, saves $%.0f, feasible=%v)\n",
@@ -772,8 +798,12 @@ func printStudioSummary(w io.Writer, eval studio.StudioEvaluation) {
 		a.Compressor.AtomizeSCFMNeeded, a.Compressor.AtomizeDropletUm, a.Compressor.AtomizeDPSavedInWC, a.Compressor.AtomizeCostSavedUSD, a.Compressor.AtomizeFeasible)
 	fmt.Fprintf(w, "COTS Hardware   : $%.2f est. USD | Quench %.1f\" | Column %.1f\" (%.1f%% of flood) | %s\n",
 		c.EstimatedTotalUSD, c.QuenchVessel.NominalIn, c.PackedColumn.NominalIn, c.ActualPercentOfFlood, c.BlowerVFD.Name)
-	fmt.Fprintf(w, "Recirculation   : %.1f%% water saved | dump every %d firing(s) (SG >= %.3f)\n",
-		r.WaterSavedPct, r.FiringsBeforeFullDump, r.DumpSpecificGravity)
+	drumStatus := "fits single 200L drum (0 mid-firing refills)"
+	if !r.FitsSingle200LDrum {
+		drumStatus = fmt.Sprintf("%d mid-firing 200L drum refill(s) (~every %.1f hr)", r.MidFiringDrumRefills, r.DrumRefillIntervalHours)
+	}
+	fmt.Fprintf(w, "Recirculation   : %.1f%% water saved | dump every %d firing(s) (SG >= %.3f) | %.0f L firing water (%s)\n",
+		r.WaterSavedPct, r.FiringsBeforeFullDump, r.DumpSpecificGravity, r.TotalFiringWaterLiters, drumStatus)
 	fmt.Fprintf(w, "Shop Plan       : %d parts, %d cut-sheet items (%.1f\" L x %.1f\" W x %.1f\" H)\n",
 		len(sp.Parts), len(sp.CutList),
 		sp.OverallLengthIn, sp.OverallWidthIn, sp.OverallHeightIn)
@@ -790,6 +820,16 @@ func printStudioSummary(w io.Writer, eval studio.StudioEvaluation) {
 	fmt.Fprintf(w, "  Drain / Soda  : [%s] %s | target pH %s\n",
 		u.Drain.Status, u.Drain.BulkPackagingLabel, u.Drain.TargetDrainPH)
 	fmt.Fprintf(w, "  Corrosion     : [%s] %s\n", u.Corrosion.Status, u.Corrosion.InspectionInterval)
+	if cs := eval.ChimneySprayCaseStudy; cs != nil && cs.Enabled {
+		fmt.Fprintf(w, "Informative Case (%s) : [%s]\n", cs.CaseID, cs.ClassificationBadge)
+		fmt.Fprintf(w, "  As-Built Spray  : %.0f L tub | %.1f m lift -> %.1f PSI | %d-tier %.0f um brass sprinklers | u_rel=%.2f m/s (~$%.0f AUD / ~$%.0f USD)\n",
+			cs.ReservoirLiters, cs.ChimneyLiftM, cs.ResidualNozzlePSI, cs.SprayTiers, cs.DropletDiameterUm, cs.RelativeSlipVelMS, cs.AsBuiltMaterialAUD, cs.AsBuiltMaterialUSD)
+		fmt.Fprintf(w, "  PM2.5 vs Char   : d50=%.2f um | 0.3 um smoke %.2f%% | 1.0 um %.2f%% | smoke PM2.5 %.2f%% | 10 um char %.1f%% (%.0f g blackens 200L, tau=%.1f)\n",
+			cs.CutDiameterD50Um, cs.SmokeSoot03UmCapturePct, cs.FinePM10UmCapturePct, cs.OverallWoodSmokePM25Pct, cs.CoarseChar10UmCapturePct, cs.CapturedCoarseCarbonGrams, cs.TubOpticalDepth1M)
+		fmt.Fprintf(w, "  Quench & Draft  : %.1f L/hr full evap (%.0f L = %.1fx tub; 50 um flashes in %.1f ms) | %.3f inWC spray drag vs %.3f inWC chimney | unbuffered pH %.1f\n",
+			cs.FullQuenchEvapLHr, cs.FullQuenchFiringLiters, cs.ReservoirVolumesRequired, cs.Fine50UmLifetimeMs, cs.CounterSprayDragInWC, cs.NaturalChimneyDraftInWC, cs.UnbufferedRainwaterPH)
+		fmt.Fprintf(w, "  Engineered Fix  : %s\n", cs.EngineeredComparisonSummary)
+	}
 }
 
 func runPacket(args []string, stdout, stderr io.Writer) error {
@@ -866,9 +906,11 @@ func newStudioBackendAdapter(designer model.Designer, exporter model.CADExporter
 
 func (a *studioBackendAdapter) PresetsJSON() ([]byte, error) {
 	payload := struct {
-		Presets []studio.StudioPreset `json:"presets"`
+		Presets          []studio.StudioPreset        `json:"presets"`
+		InformativeCases []studio.InformativeCaseSpec `json:"informative_cases"`
 	}{
-		Presets: studio.Presets(),
+		Presets:          studio.Presets(),
+		InformativeCases: studio.SpecialCases(),
 	}
 	return json.Marshal(payload)
 }

@@ -689,3 +689,135 @@ func TestModbusHALDeenergizeToTripPolarity(t *testing.T) {
 		t.Fatal("expected bypass coil de-energized (false) after Controller sensor fault")
 	}
 }
+
+type mockMultiModbusBus struct {
+	mu            sync.Mutex
+	slaves        map[uint8]*mockModbusSlave
+	activeSlave   *mockModbusSlave
+	deadline      time.Time
+	transientCRCs int
+}
+
+func newMockMultiModbusBus(ids ...uint8) *mockMultiModbusBus {
+	b := &mockMultiModbusBus{slaves: make(map[uint8]*mockModbusSlave, len(ids))}
+	for _, id := range ids {
+		b.slaves[id] = newMockModbusSlave(id)
+	}
+	return b
+}
+
+func (b *mockMultiModbusBus) SetDeadline(t time.Time) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.deadline = t
+	for _, s := range b.slaves {
+		_ = s.SetDeadline(t)
+	}
+	return nil
+}
+
+func (b *mockMultiModbusBus) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, s := range b.slaves {
+		_ = s.Close()
+	}
+	return nil
+}
+
+func (b *mockMultiModbusBus) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(p) == 0 {
+		return 0, nil
+	}
+	s, ok := b.slaves[p[0]]
+	if !ok {
+		b.activeSlave = nil
+		return len(p), nil
+	}
+	b.activeSlave = s
+	corruptThis := false
+	if b.transientCRCs > 0 {
+		b.transientCRCs--
+		corruptThis = true
+	}
+	s.corruptCRC = corruptThis
+	return s.Write(p)
+}
+
+func (b *mockMultiModbusBus) Read(p []byte) (int, error) {
+	b.mu.Lock()
+	s := b.activeSlave
+	b.mu.Unlock()
+	if s == nil {
+		return 0, os.ErrDeadlineExceeded
+	}
+	return s.Read(p)
+}
+
+func TestModbusMultiSlaveMixedTempUnitsParityAndTransientRetry(t *testing.T) {
+	bus := newMockMultiModbusBus(1, 2, 3)
+	// Slave 1: PLC analog I/O (Draft, WaterFlow, Valve, Coils) + °F Pt100 quench outlet
+	negDraft := int16(-1245)
+	bus.slaves[1].inputRegs[0] = uint16(negDraft)
+	bus.slaves[1].inputRegs[2] = 1840 // 184.0 F
+	bus.slaves[1].inputRegs[3] = 150  // 1.50 GPM
+	// Slave 2: VFD holding register feedback & speed command at identical address 100 as PLC valve!
+	bus.slaves[2].holdingRegs[10] = 6500 // 65.00%
+	// Slave 3: Type-K °C thermocouple transmitter + inline pH transmitter
+	bus.slaves[3].inputRegs[0] = 10000 // 1000.0 C = 1832.0 F
+	bus.slaves[3].inputRegs[1] = 815   // 8.15 pH
+
+	useHoldTrue := true
+	cfg := DefaultModbusConfig()
+	cfg.Parity = "8E1"
+	cfg.MaxRetries = 1
+	cfg.Registers.QuenchInletTemp.SlaveID = 3
+	cfg.Registers.QuenchInletTemp.Address = 0
+	cfg.Registers.QuenchInletTemp.TempUnit = ModbusTempUnitC
+	cfg.Registers.SumpPH.SlaveID = 3
+	cfg.Registers.SumpPH.Address = 1
+	cfg.Registers.BlowerSpeedFeedback.SlaveID = 2
+	cfg.Registers.BlowerSpeedFeedback.Address = 10
+	cfg.Registers.BlowerSpeedFeedback.UseHolding = &useHoldTrue
+	cfg.Registers.BlowerVFDSlaveID = 2
+	cfg.Registers.BlowerVFDAddr = 100
+	cfg.Registers.QuenchValveSlaveID = 1
+	cfg.Registers.QuenchSprayValveAddr = 100 // Same address on distinct slave must validate!
+
+	hal, err := NewModbusHAL(cfg, bus)
+	if err != nil {
+		t.Fatalf("NewModbusHAL multi-slave: %v", err)
+	}
+	defer hal.Close()
+
+	// Inject 1 transient EMI CRC glitch -> must recover transparently via MaxRetries=1!
+	bus.transientCRCs = 1
+	r, err := hal.ReadSensors(context.Background())
+	if err != nil {
+		t.Fatalf("ReadSensors with single transient CRC glitch failed: %v", err)
+	}
+	if math.Abs(r.QuenchInletTemp.Celsius()-1000.0) > 0.05 {
+		t.Fatalf("QuenchInletTemp = %.2f C, want 1000.0 C", r.QuenchInletTemp.Celsius())
+	}
+	if math.Abs(r.QuenchOutletTemp.Fahrenheit()-184.0) > 0.05 {
+		t.Fatalf("QuenchOutletTemp = %.2f F, want 184.0 F", r.QuenchOutletTemp.Fahrenheit())
+	}
+	if math.Abs(r.SumpPH-8.15) > 1e-4 || math.Abs(r.BlowerSpeedFraction-0.65) > 1e-4 {
+		t.Fatalf("unexpected multi-slave pH=%.2f or VFD feedback=%.2f", r.SumpPH, r.BlowerSpeedFraction)
+	}
+
+	if err := hal.ApplyCommands(context.Background(), model.ActuatorCommands{
+		BlowerVFD:        0.70,
+		QuenchSprayValve: 0.45,
+	}); err != nil {
+		t.Fatalf("ApplyCommands multi-slave: %v", err)
+	}
+	if bus.slaves[2].holdingRegs[100] != 7000 {
+		t.Fatalf("VFD slave 2 reg 100 = %d, want 7000", bus.slaves[2].holdingRegs[100])
+	}
+	if bus.slaves[1].holdingRegs[100] != 4500 {
+		t.Fatalf("PLC slave 1 reg 100 = %d, want 4500", bus.slaves[1].holdingRegs[100])
+	}
+}

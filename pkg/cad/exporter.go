@@ -173,37 +173,82 @@ func validateDesign(d model.ScrubberDesign) error {
 	return nil
 }
 
-// flangeSpec captures fabrication dimensions for a bolted circular flange ring (in meters).
+// flangeSpec captures fabrication dimensions for a bolted circular plate flange ring (in meters),
+// drilled to authentic ASME B16.5 Class 150 bolt circles where <= 24" NPS (or AWWA C207 Class D > 24").
 type flangeSpec struct {
-	ID        float64 // inner bore diameter (m)
+	NPSLabel  string  // e.g. "ASME B16.5 CL150 NPS 10"
+	ID        float64 // slip-on inner bore diameter (m), clearing shell OD + 2mm weld fitup
 	OD        float64 // outer flange diameter (m)
 	BCD       float64 // bolt circle diameter (m)
-	Thickness float64 // flange plate thickness (m)
+	Thickness float64 // plate flange thickness (m)
 	BoltCount int
 	BoltHoleD float64 // bolt hole diameter (m)
 }
 
+type asmeClass150Entry struct {
+	npsLabel  string
+	pipeODIn  float64
+	flangeOD  float64
+	bcdIn     float64
+	boltCount int
+	holeDiaIn float64
+}
+
+// Authentic ASME B16.5 Class 150 flange drilling dimensions (inches).
+var asmeB165Class150Table = []asmeClass150Entry{
+	{"ASME B16.5 CL150 NPS 2", 2.375, 6.00, 4.75, 4, 0.750},
+	{"ASME B16.5 CL150 NPS 2-1/2", 2.875, 7.00, 5.50, 4, 0.750},
+	{"ASME B16.5 CL150 NPS 3", 3.500, 7.50, 6.00, 4, 0.750},
+	{"ASME B16.5 CL150 NPS 4", 4.500, 9.00, 7.50, 8, 0.750},
+	{"ASME B16.5 CL150 NPS 5", 5.563, 10.00, 8.50, 8, 0.875},
+	{"ASME B16.5 CL150 NPS 6", 6.625, 11.00, 9.50, 8, 0.875},
+	{"ASME B16.5 CL150 NPS 8", 8.625, 13.50, 11.75, 8, 0.875},
+	{"ASME B16.5 CL150 NPS 10", 10.750, 16.00, 14.25, 12, 1.000},
+	{"ASME B16.5 CL150 NPS 12", 12.750, 19.00, 17.00, 12, 1.000},
+	{"ASME B16.5 CL150 NPS 14", 14.000, 21.00, 18.75, 12, 1.125},
+	{"ASME B16.5 CL150 NPS 16", 16.000, 23.50, 21.25, 16, 1.125},
+	{"ASME B16.5 CL150 NPS 18", 18.000, 25.00, 22.75, 16, 1.250},
+	{"ASME B16.5 CL150 NPS 20", 20.000, 27.50, 25.00, 20, 1.250},
+	{"ASME B16.5 CL150 NPS 24", 24.000, 32.00, 29.50, 20, 1.375},
+}
+
 func makeFlangeSpec(boreDia, wallThickness float64) flangeSpec {
-	lip := clamp(0.14*boreDia, 0.038, 0.080)
-	od := boreDia + 2.0*lip
-	bcd := boreDia + lip
+	const inToM = 0.0254
+	shellOD := boreDia + 2.0*math.Max(0, wallThickness)
+	slipBoreID := shellOD + 0.002 // +2.0 mm slip-on weld fitup clearance
 	thick := math.Max(0.010, 3.0*wallThickness)
-	bolts := 8
-	holeD := 0.012
-	if boreDia > 0.60 {
-		bolts = 16
-		holeD = 0.016
-	} else if boreDia > 0.30 {
-		bolts = 12
-		holeD = 0.014
+
+	for _, e := range asmeB165Class150Table {
+		pipeODM := e.pipeODIn * inToM
+		bcdM := e.bcdIn * inToM
+		holeDM := e.holeDiaIn * inToM
+		// Ensure slip-on shell OD fits inside standard pipe OD (with 2mm tolerance)
+		// and leaves >= 14mm radial fillet-weld & nut clearance inside the bolt circle.
+		if shellOD <= pipeODM+0.002 && (bcdM-holeDM) >= slipBoreID+0.024 {
+			return flangeSpec{
+				NPSLabel:  e.npsLabel,
+				ID:        slipBoreID,
+				OD:        e.flangeOD * inToM,
+				BCD:       bcdM,
+				Thickness: thick,
+				BoltCount: e.boltCount,
+				BoltHoleD: holeDM,
+			}
+		}
 	}
+
+	// Oversize (> 24" NPS) ducting fallback: AWWA C207 Class D ring-flange proportions.
+	lip := clamp(0.14*slipBoreID, 0.075, 0.110)
+	od := slipBoreID + 2.0*lip
+	bcd := slipBoreID + 1.15*lip
 	return flangeSpec{
-		ID:        boreDia,
+		NPSLabel:  "AWWA C207 CLASS D RING",
+		ID:        slipBoreID,
 		OD:        od,
 		BCD:       bcd,
-		Thickness: thick,
-		BoltCount: bolts,
-		BoltHoleD: holeD,
+		Thickness: math.Max(0.0127, thick),
+		BoltCount: 24,
+		BoltHoleD: 1.375 * inToM,
 	}
 }
 

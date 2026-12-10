@@ -42,8 +42,8 @@ func TestConeToFahrenheit(t *testing.T) {
 
 func TestAllPresetsEvaluateCleanlyAndToneFree(t *testing.T) {
 	presets := Presets()
-	if len(presets) != 5 {
-		t.Fatalf("expected 5 presets, got %d", len(presets))
+	if len(presets) != 7 {
+		t.Fatalf("expected 7 presets, got %d", len(presets))
 	}
 
 	wantIDs := []string{
@@ -52,6 +52,8 @@ func TestAllPresetsEvaluateCleanlyAndToneFree(t *testing.T) {
 		"wood_salt_24",
 		"coop_wood_48",
 		"foundry_glass_16",
+		"bourry_wood_20",
+		"portable_wood_6",
 	}
 
 	bannedPhrases := []string{
@@ -2323,9 +2325,9 @@ func TestPhase10BZeroElectricitySteamJetEjectorAndCondensation(t *testing.T) {
 	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
 	bannedPhrases := []string{"Hobby " + "316L", "4-" + "lb", "gro" + "cery", "Switching from Salt " + "(NaCl) to Soda"}
 
-	// 1. Presets count stays 5, and default/empty local_draft_mode normalizes cleanly to natural_chimney.
-	if len(Presets()) != 5 {
-		t.Fatalf("expected 5 curated presets, got %d", len(Presets()))
+	// 1. Presets count stays 7, and default/empty local_draft_mode normalizes cleanly to natural_chimney.
+	if len(Presets()) != 7 {
+		t.Fatalf("expected 7 curated presets, got %d", len(Presets()))
 	}
 	passiveNB := OffGridSteamCeramicProject(LocalRegionNairobi, LocalDraftNaturalChimney)
 	if passiveNB.LocalDraftMode != LocalDraftNaturalChimney || passiveNB.IsSteamEjector() {

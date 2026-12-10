@@ -367,13 +367,23 @@ func buildElectricalSchedule(
 		blowerNotes = "Compressed-air amplifier has no electric fan motor; verify existing studio shop compressor circuit capacity."
 	}
 
-	safetyFrom := "200 F Snap-Disc + 0.25 GPM Flow Switch + NEMA 4X E-Stop"
-	safetyTo := "24VDC Latching Safety Relay -> Belimo Fail-Open Bypass Damper & VFD STO"
-	safetyNotes := "De-energize-to-trip hardwired NFPA 86 safety loop; overrides software/PLC so power loss, >200 F quench outlet, or <0.25 GPM water loss immediately springs bypass damper OPEN and stops VFD."
+	usesVFD := p.BlowerDriveOption == "" || p.BlowerDriveOption == BlowerDriveIndustrialRadialVFD || p.BlowerDriveOption == BlowerDriveCompressorAirAtomize
+	e2BreakerAmps := 0
+	e2Label := "VFD PWM Output -> Blower Motor (Direct — NO Load-Side Breaker)"
+	if !usesVFD {
+		e2BreakerAmps = mainBreaker
+		e2Label = "Switched Drive Output -> Blower Motor"
+	} else {
+		blowerNotes += " NEC 430.130 & VFD manual: NEVER place a circuit breaker or load-switching contactor between VFD output (T1/T2/T3) and motor (short-circuit protection is on E1; VFD provides electronic motor overload protection)."
+	}
+
+	safetyFrom := "200 F Manual-Reset Limit + 0.25 GPM Flow Switch + NEMA 4X E-Stop"
+	safetyTo := "24VDC Latching Safety Relay -> Fail-Open Bypass Damper + Stage 1 Isolation & VFD STO"
+	safetyNotes := "De-energize-to-trip hardwired safety loop (non-listed studio kit; formal NFPA 86 code compliance requires a UL-listed excess-temperature limit controller & listed fuel-gas shutoff valve); overrides software/PLC so power loss, >200 F quench outlet, or <0.25 GPM water loss immediately springs bypass damper OPEN and stops VFD."
 	if isDeluxe {
-		safetyFrom = "FM/UL 1/16-DIN 200 F High-Limit + 0.25 GPM Flow Transmitter + E-Stop"
-		safetyTo = "UL 508A Latching Safety Relay -> Belimo Fail-Open Damper, VFD STO & Stack Alarm Horn"
-		safetyNotes = "Independent FM/UL 1/16-DIN 200 F high-limit controller + hardwired 24VDC de-energize-to-trip safety relay drives Belimo spring-return fail-open bypass damper, VFD Safe-Torque-Off, and pilot stack light/alarm horn."
+		safetyFrom = "FM/UL-Listed NFPA 86 1/16-DIN 200 F Excess-Temp Limit + 0.25 GPM Flow Transmitter + E-Stop"
+		safetyTo = "Certified UL 508A Latching Safety Relay -> Fail-Open Bypass Damper, VFD STO & Stack Alarm Horn"
+		safetyNotes = "Independent FM/UL-listed NFPA 86 1/16-DIN 200 F excess-temperature limit controller + hardwired 24VDC de-energize-to-trip safety relay drives spring-return fail-open bypass damper (+ linked fail-closed Stage 1 isolation), VFD Safe-Torque-Off, and pilot stack light/alarm horn."
 	}
 
 	pumpAmps := 3.0
@@ -416,15 +426,15 @@ func buildElectricalSchedule(
 		},
 		{
 			ID:           "E2",
-			Label:        "VFD / Drive Output -> Blower Motor",
+			Label:        e2Label,
 			From:         panelDest,
 			To:           blowerTo,
 			Voltage:      blowerVolts,
 			Amps:         blowerAmps,
-			BreakerAmps:  mainBreaker,
+			BreakerAmps:  e2BreakerAmps,
 			WireGauge:    blowerWire,
 			Conduit:      blowerConduit,
-			NECRef:       "NEC 430.22 / 400.12",
+			NECRef:       "NEC 430.22 / 430.130 / 400.12",
 			IsSafetyLoop: false,
 			Notes:        blowerNotes,
 		},
@@ -543,9 +553,10 @@ func buildPlumbingSchedule(
 	evapGPM := round2(design.Quench.EvaporatedWaterGPM)
 	gravityReturnGPM := round2(math.Max(recircGPM, totalPumpGPM-evapGPM))
 
-	p6Valves := `2" Cleanout Tee, >=26"-30" Vertical Barometric Water-Seal Leg + Gravity Slope (>= 1/4" per ft)`
-	p6Notes := fmt.Sprintf("NEGATIVE-PRESSURE BAROMETRIC SEAL: Stage 3 operates under -%.1f inWC ID blower suction — install a >=%.0f\" vertical barometric water-seal leg (submerged into sump liquid below) so blower vacuum cannot pull brine up into the column or suck air backward through the drain.",
-		design.Blower.TotalStaticPressureInWC, math.Max(26.0, math.Ceil(design.Blower.TotalStaticPressureInWC+6.0)))
+	sealDropIn := math.Max(36.0, math.Ceil(design.Blower.TotalStaticPressureInWC+16.0))
+	p6Valves := fmt.Sprintf(`2" Cleanout Tee, >=%.0f" Vertical Barometric Water-Seal Leg + Gravity Slope (>= 1/4" per ft)`, sealDropIn)
+	p6Notes := fmt.Sprintf("NEGATIVE-PRESSURE BAROMETRIC SEAL: Stage 3 operates under -%.1f inWC ID blower suction — elevate Stage 3 sump drain >=%.0f\" above the atmospheric sump liquid surface (>=16\" dynamic surge margin) with a submerged vertical barometric water-seal leg so blower vacuum can NEVER reverse-siphon sump brine up into the packed column.",
+		design.Blower.TotalStaticPressureInWC, sealDropIn)
 	if arch.Eductor.Enabled {
 		sealIn := math.Max(8.0, math.Ceil(arch.Eductor.PositivePressureInWC+4.0))
 		p6Valves = fmt.Sprintf(`2" Deep U-Trap Liquid Seal (>= %.0f" Seal Leg) + Cleanout Plug`, sealIn)
@@ -590,16 +601,16 @@ func buildPlumbingSchedule(
 		},
 		{
 			ID:             "P3",
-			Label:          "Pump Discharge (or Dedicated Booster) -> Flow Switch -> Stage 1 Quench Manifold",
-			Fluid:          "Pressurized Quench Spray Liquor",
-			From:           "Recirculation Pump Discharge Manifold (or 60-100 PSI Fine-Mist Booster)",
+			Label:          "Constant-Pressure 60 PSI Primary Quench Header + Trim Valve -> Flow Switch -> Stage 1 Quench",
+			Fluid:          "Pressurized Quench Spray Liquor / Makeup (>=60 PSI Constant Atomization)",
+			From:           "60-80 PSI Constant-Pressure Quench Booster / Break-Tank Pump (+ >=35%-Floor PID Trim Branch)",
 			To:             fmt.Sprintf("Stage 1 Quench Spray Nozzles (%d×)", maxInt(design.Quench.NozzleCount, 2)),
 			SizeIn:         0.75,
 			Material:       quenchHoseMat,
 			FlowGPM:        quenchGPM,
-			PressurePSI:    pumpHeadPSI,
-			ValvesFittings: "Check Valve, 0.25 GPM Safety Flow Switch, Pressure Gauge, Throttle Valve",
-			Notes:          fmt.Sprintf("Standard recirc header runs %.1f PSI (add dedicated 60-100 psig booster or twin-fluid air-atomize nozzle for <=200 um droplets in short towers); 0.25 GPM flow switch wired directly into E3 hardwired NFPA 86 safety loop.", pumpHeadPSI),
+			PressurePSI:    65.0,
+			ValvesFittings: "Check Valve, 0.25 GPM Safety Flow Switch, 0-100 PSI Gauge, Unvalved Primary Nozzle + PID Trim Branch",
+			Notes:          "Keep primary Stage 1 quench nozzle at constant >=60 PSI so hydraulic atomization stays <=200 um across turndown (a 15 PSI recirc pump alone produces coarse >500 um drops; PID trim floor is locked >=35% so modulation never self-trips the 0.25 GPM E3 safety flow switch).",
 		},
 		{
 			ID:             "P4",
@@ -661,16 +672,16 @@ func buildPlumbingSchedule(
 		},
 		PlumbingLine{
 			ID:             "P7",
-			Label:          `Sump Bottom Cool-Down Drain (2" Ball Valve -> Neutralized Floor Drain)`,
+			Label:          `Sump Bottom Cool-Down Drain (2" Ball Valve -> Assayed POTW / Holding Tank)`,
 			Fluid:          "Cooled Neutralized Brine Effluent (<=140 F, pH 6.5-8.5)",
 			From:           "Sump Bottom Drain Bulkhead",
-			To:             "Ash Filter Bag -> Sanitary Floor Drain",
+			To:             "Ash Filter Bag -> POTW-Approved Pretreatment Drain or Evaporation/Haul Tank (NO Septic)",
 			SizeIn:         2.0,
 			Material:       `2" Sch 80 CPVC + Full-Port True-Union Ball Valve`,
 			FlowGPM:        12.0,
 			PressurePSI:    2.0,
-			ValvesFittings: `2" Full-Port Ball Valve, Thermometer Well (IPC 702.5 <=140 F), pH Test Port`,
-			Notes:          "MANDATORY IPC 702.5 & 40 CFR 403.5: cool liquor <=140 F, strain wood ash/sludge, and verify pH 6.5-8.5 (>=5.0 federal floor) before opening drain valve.",
+			ValvesFittings: `2" Full-Port Ball Valve, Thermometer Well (IPC 702.5 <=140 F), pH & Sample Port`,
+			Notes:          "MANDATORY IPC 702.5 & 40 CFR 403.5: cool liquor <=140 F, strain ash/tar solids, verify pH 6.5-8.5 (>=5.0 federal floor), NEVER discharge to a septic system, and obtain local POTW clearance for chloride TDS & dissolved heavy-metal chlorides (Cu, Cr, Co, Pb, Cd, Zn, Ba — 0% removed by 100 um bags).",
 		},
 	)
 
@@ -1646,15 +1657,15 @@ func BuildShopPlan(
 			parts = append(parts, PlanPart{
 				Num:          nextNum,
 				ID:           "deluxe_s1_heat_recovery",
-				Label:        "Deluxe Eco: Stage 1 Water-Jacket Pre-Cooler & Hydronic Heat Reclaimer",
+				Label:        "Deluxe Eco: Stage 1 Water-Jacket Pre-Cooler [CONCEPT TRADE STUDY — ASME Sec. I/VIII Code Stamp Required]",
 				Stage:        "Stage 1 Eco",
-				Material:     "Double-Walled Alloy C-276 / 316L SS Jacket + ASME PRV, Expansion Tank & Hydronic Flow Switch",
+				Material:     "ASME Code-Stamped Double-Walled Alloy C-276 / 316L SS Jacket + ASME PRV, Expansion Tank & Hydronic Flow Switch",
 				DimensionsIn: fmt.Sprintf(`%.1f" OD collar below inlet flue (~%.1f kW pickup)`, quenchDiaIn+2.5, eco.s1KW),
 				DimensionsMM: fmt.Sprintf("%.0f mm OD collar (~%.1f kW sensible recovery)", (quenchDiaIn+2.5)*25.4, eco.s1KW),
 				SKU:          "DLX-S1-WATER-JACKET",
 				Qty:          1,
 				CostUSD:      eco.s1CostUSD,
-				Notes:        "Mounted strictly below hot inlet flue nozzle; hydronic flow switch wired into E3 NFPA 86 bypass interlock to prevent stagnant dry-out flashing.",
+				Notes:        "[CONCEPT TRADE STUDY — REQUIRES ASME BPVC SEC. I / VIII STAMPED FABRICATOR] Any pressurized (>15 psig) kiln-flue water jacket exposed to 2400 F gas is a fired pressure vessel; hydronic flow switch MUST trip E3 bypass interlock to prevent stagnant boiling.",
 			})
 			nextNum++
 			plumbing = append(plumbing, PlumbingLine{

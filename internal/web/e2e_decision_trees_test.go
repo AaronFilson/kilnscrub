@@ -26,8 +26,12 @@ type realStudioBackendAdapter struct {
 
 func (a realStudioBackendAdapter) PresetsJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Presets []studio.StudioPreset `json:"presets"`
-	}{Presets: studio.Presets()})
+		Presets          []studio.StudioPreset        `json:"presets"`
+		InformativeCases []studio.InformativeCaseSpec `json:"informative_cases"`
+	}{
+		Presets:          studio.Presets(),
+		InformativeCases: studio.SpecialCases(),
+	})
 }
 
 func (a realStudioBackendAdapter) EvaluateJSON(reqBody []byte) ([]byte, error) {
@@ -190,13 +194,23 @@ func TestE2EDecisionTreesAndUnitConsistency(t *testing.T) {
 
 	base := studio.DefaultProject()
 
-	// --- Tree A: All 5 Curated Studio Presets ---
+	// --- Tree A: All 7 Curated Studio Presets + Special-Case Informative Benchmark ---
 	for _, pr := range studio.Presets() {
 		code, ev, body := postStudioEvaluate(t, ts.URL, pr.Project)
 		if code != http.StatusOK {
 			t.Fatalf("preset %s: status=%d body=%s", pr.ID, code, body)
 		}
 		assertUnitConsistency(t, "preset/"+pr.ID, ev)
+	}
+	for _, sc := range studio.SpecialCases() {
+		code, ev, body := postStudioEvaluate(t, ts.URL, sc.SeedProject)
+		if code != http.StatusOK {
+			t.Fatalf("special_case %s: status=%d body=%s", sc.ID, code, body)
+		}
+		assertUnitConsistency(t, "special_case/"+sc.ID, ev)
+		if ev.ChimneySprayCaseStudy == nil || !ev.ChimneySprayCaseStudy.Enabled {
+			t.Fatalf("special_case %s: expected enabled ChimneySprayCaseStudy", sc.ID)
+		}
 	}
 
 	// --- Tree B: All 10 Fuel Types x Vapor Glaze Modes ---
@@ -378,6 +392,9 @@ func TestE2EDecisionTreesAndUnitConsistency(t *testing.T) {
 		{"R10_sump_pool_banned_on_20psig", func(p *studio.StudioProject) {
 			*p = studio.OffGridSteamCeramicProject(studio.LocalRegionMumbai, studio.LocalDraftSteamEjectorLP)
 			p.LocalPumpMode = studio.LocalPumpSumpPoolNoPump
+		}},
+		{"R11_invalid_informative_case", func(p *studio.StudioProject) {
+			p.InformativeCase = "unknown_informative_case"
 		}},
 	}
 	for _, bad := range invalidCases {

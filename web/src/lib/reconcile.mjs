@@ -6,6 +6,10 @@ export function reconcileProject(proj) {
     input: { ...proj.input },
   };
 
+  if (next.firing_duration_hours > 0) {
+    next.input.firing_duration_hours = next.firing_duration_hours;
+  }
+
   if (next.build_path !== "local_ceramic_masonry") {
     next.zero_electricity = false;
     next.local_draft_mode = "natural_chimney";

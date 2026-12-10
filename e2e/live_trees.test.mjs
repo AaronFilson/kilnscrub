@@ -8,12 +8,14 @@ import { spawn } from "node:child_process";
 import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { reconcileProject } from "../web/src/lib/reconcile.mjs";
 
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BINARY =
-  process.platform === "win32" && fs.existsSync(path.resolve(process.cwd(), "bin/kilnscrub.exe"))
-    ? path.resolve(process.cwd(), "bin/kilnscrub.exe")
-    : path.resolve(process.cwd(), "bin/kilnscrub");
+  process.platform === "win32" && fs.existsSync(path.resolve(REPO_ROOT, "bin/kilnscrub.exe"))
+    ? path.resolve(REPO_ROOT, "bin/kilnscrub.exe")
+    : path.resolve(REPO_ROOT, "bin/kilnscrub");
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -54,8 +56,10 @@ describe("Live kilnscrub Binary E2E Decision-Tree Walkthrough", () => {
 
     const res = await fetch(`${baseURL}/api/studio/presets`);
     assert.equal(res.status, 200);
-    const { presets } = await res.json();
-    assert.equal(presets.length, 5);
+    const { presets, informative_cases } = await res.json();
+    assert.equal(presets.length, 7);
+    assert.equal(informative_cases.length, 1);
+    assert.equal(informative_cases[0].id, "chimney_top_spray");
     refProject = presets.find((p) => p.id === "wood_salt_24").project;
   });
 
@@ -166,6 +170,54 @@ describe("Live kilnscrub Binary E2E Decision-Tree Walkthrough", () => {
     assert.equal(cur.local_afterburner, false);
     assert.equal(cur.available_voltage, 240);
     await evalOK(cur, "Back to No-Weld COTS");
+
+    // Verify Chimney-Top Spray Special-Case Informative toggle round-trip (non-destructive).
+    const evChimney = await evalOK(
+      { ...cur, informative_case: "chimney_top_spray" },
+      "Chimney-Top Spray Informative ON"
+    );
+    assert.equal(evChimney.chimney_spray_case_study?.enabled, true);
+    assert.equal(evChimney.chimney_spray_case_study?.droplet_sweep?.length, 5);
+    const evChimneyOff = await evalOK(
+      { ...cur, informative_case: "" },
+      "Chimney-Top Spray Informative OFF"
+    );
+    assert.equal(Boolean(evChimneyOff.chimney_spray_case_study?.enabled), false);
+
+    // Verify bourry_wood_20 off-grid zero-pressure-vessel Kusakabe ceramic & portable_wood_6 fast-fire drum refill alerts.
+    const presetsRes = await fetch(`${baseURL}/api/studio/presets`);
+    const presetsBundle = await presetsRes.json();
+    const bourryProj = presetsBundle.presets.find((p) => p.id === "bourry_wood_20").project;
+    const evBourry = await evalOK(bourryProj, "bourry_wood_20 Off-Grid Ceramic");
+    assert.equal(evBourry.project.build_path, "local_ceramic_masonry");
+    assert.equal(evBourry.project.local_draft_mode, "natural_chimney");
+    assert.equal(evBourry.frugal.steam_enabled, false);
+    assert.ok(evBourry.frugal.wood_smoke_pm25_capture_pct > 55);
+
+    const fast6Proj = presetsBundle.presets.find((p) => p.id === "portable_wood_6").project;
+    const evFast6 = await evalOK(fast6Proj, "portable_wood_6 Fast-Fire 3-Hr");
+    assert.equal(evFast6.recirculation.fits_single_200l_drum, false);
+    assert.ok(evFast6.recirculation.mid_firing_drum_refills >= 1);
+    assert.match(evFast6.recirculation.drum_refill_alert, /MID-FIRING DRUM REFILL ALERT/);
+
+    // Verify POST /api/control/stoke-hold toggle ON -> OFF round-trip.
+    const holdOnRes = await fetch(`${baseURL}/api/control/stoke-hold`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    });
+    assert.equal(holdOnRes.status, 200);
+    const holdOnStatus = await holdOnRes.json();
+    assert.equal(holdOnStatus.stoke_hold_active, true);
+
+    const holdOffRes = await fetch(`${baseURL}/api/control/stoke-hold`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(holdOffRes.status, 200);
+    const holdOffStatus = await holdOffRes.json();
+    assert.equal(Boolean(holdOffStatus.stoke_hold_active), false);
 
     // 3. Verify Build Packet .zip export endpoint returns valid zip bytes.
     const pktRes = await fetch(`${baseURL}/api/studio/packet`, {

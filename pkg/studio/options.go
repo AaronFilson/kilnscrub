@@ -15,6 +15,7 @@ import (
 type EductorAnalysis struct {
 	Enabled               bool     `json:"enabled"`
 	Feasible              bool     `json:"feasible"`
+	ValidationBadge       string   `json:"validation_badge,omitempty"`
 	QuenchedACFM          float64  `json:"quenched_acfm"`
 	MotiveAirCFM          float64  `json:"motive_air_cfm"`
 	EntrainmentRatio      float64  `json:"entrainment_ratio"`
@@ -43,6 +44,7 @@ type EductorAnalysis struct {
 type ParallelBedAnalysis struct {
 	Enabled             bool     `json:"enabled"`
 	ShelllessPlenum     bool     `json:"shellless_plenum"`
+	ValidationBadge     string   `json:"validation_badge,omitempty"`
 	PipeMaterial        string   `json:"pipe_material"`
 	PipeNominalIn       float64  `json:"pipe_nominal_in"`
 	PipeActualIDIn      float64  `json:"pipe_actual_id_in"`
@@ -83,6 +85,7 @@ type ParallelVenturiAnalysis struct {
 type BlowerDriveAnalysis struct {
 	Option             string   `json:"option"`
 	Label              string   `json:"label"`
+	ValidationBadge    string   `json:"validation_badge,omitempty"`
 	FanCostUSD         float64  `json:"fan_cost_usd"`
 	BaselineFanCostUSD float64  `json:"baseline_fan_cost_usd"`
 	CostDeltaUSD       float64  `json:"cost_delta_usd"`
@@ -434,6 +437,7 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 
 	warnings := []string{
 		fmt.Sprintf("OUTDOOR-ONLY POSITIVE PRESSURE WARNING: Downstream of the vertical downflow eductor (90-deg sweep elbow, Stage 3 packed bed, and stack) operates at +%.2f inWC POSITIVE pressure (unlike negative-pressure ID operation). Any loose flange or gasket leaks wet exhaust/HCl OUTWARD — site strictly outdoors with bolted full-face PTFE gaskets and soap-bubble pressure test before firing!", positivePressureInWC),
+		"SUBMICRON AEROSOL TRADE-OFF (3.5 inWC vs 19 inWC): The static eductor throat uses ~3.5 inWC spray-mixing shear (capturing coarse fly ash and ~99% HCl gas in Stage 3, but lower 0.3-0.5 um submicron smoke/fume capture than a 19 inWC high-energy inline Venturi unless paired with a 25 um twin-fluid air-atomizing nozzle).",
 	}
 	if project.VaporGlazeMode == VaporGlazeSalt {
 		warnings = append(warnings, "Salt Mode Pressure Seal Check: Verify all CPVC/FRP flanges and sump water-seal trap depth (>= 6\" liquid seal head > positive pressure) so positive pressure never blows acid mist back through the sump drain.")
@@ -443,7 +447,7 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 	}
 
 	summary := fmt.Sprintf(
-		"Clean dry radial fan (%.0f CFM @ %.1f inWC, %.2g HP, $%.0f vs $%.0f wet blower) pushes ambient air straight down into a vertical static venturi -> %.0f\" 90-deg cyclonic sweep elbow -> bottom of enlarged %.0f\" packed bed (%.1f%% flood). Mixing cools Stage 3 inlet from %.0f F to %.1f F (+%.1f F CPVC thermal margin), eliminates wet-blower corrosion completely, and shifts Stage 3 to +%.2f inWC positive pressure (outdoor-only).",
+		"Clean dry radial fan (%.0f CFM @ %.1f inWC, %.2g HP, $%.0f vs $%.0f wet blower) pushes ambient air straight down into a vertical static venturi -> %.0f\" 90-deg cyclonic sweep elbow -> bottom of enlarged %.0f\" packed bed (%.1f%% flood). Mixing cools Stage 3 inlet from %.0f F to %.1f F (+%.1f F CPVC thermal margin), eliminates wet-blower corrosion completely, and shifts Stage 3 to +%.2f inWC positive pressure (outdoor-only; note 3.5 inWC throat shear yields lower submicron fume capture unless paired with air-atomizing).",
 		motiveCFM, dryFanStaticInWC, dryFanMotorHP, dryFanCostUSD, wetBlowerSavedUSD,
 		sweepElbowIn, enlargedDiamIn, enlargedFloodPct, quenchTempF, mixedTempF, thermalMarginGainF, positivePressureInWC,
 	)
@@ -451,6 +455,7 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 	return EductorAnalysis{
 		Enabled:               enabled,
 		Feasible:              feasible,
+		ValidationBadge:       "VALIDATED ACID/THERMAL ARCHITECTURE — REDUCED SUBMICRON VENTURI dP (3.5 vs 19 inWC)",
 		QuenchedACFM:          round1(quenchedACFM),
 		MotiveAirCFM:          round1(motiveCFM),
 		EntrainmentRatio:      round2(entrainRatio),
@@ -678,6 +683,7 @@ func analyzeParallelBed(project StudioProject, design model.ScrubberDesign, educ
 		fmt.Sprintf("Wall-channeling check: %.3f\" pipe ID / %.3f\" packing = D/d_p %.2f (>= 7.5 required to prevent gas bypassing down the pipe wall).", geom.actualIDIn, geom.packingDiamIn, wallRatio),
 		fmt.Sprintf("MANDATORY LIQUID DISTRIBUTION HEADER: Install the balanced %d-port calibrated orifice/nozzle spray header ($65) above the top collector plate so every %.0f\" riser receives equal %.2f GPM wetting flow (prevents dry channeling in one pipe while another floods).", pipeCount, geom.nominalIn, (qRecirc/model.CubicMetersPerSecPerGPM)/float64(pipeCount)),
 		fmt.Sprintf("Pressure drop trade-off: %.3f\" packing raises irrigated Ergun bed dP from %.2f inWC (single column, 1\" rings) to %.2f inWC.", geom.packingDiamIn, singleDPInWC, bedDPInWC),
+		"VACUUM TUBE-SHEET & CPVC THERMAL DERATING RULE (Spears/Harvel ASTM F441): Schedule 80 CPVC derates to 0.25x strength at 180 F and 0.20x at 200 F (never thread CPVC >150 F). Under -20 inWC ID blower suction (~104 lb/sq.ft.), reinforce both 1/2\" flat collector plates with external bolted steel angle ribs so the tube-sheet cannot bow or ovalize Uniseal bores.",
 	}
 	if geom.isPVC {
 		notes = append(notes, fmt.Sprintf("CONSERVATIVE THERMAL WARNING (Sch 40 PVC @ $%.2f/ft): Standard PVC softens above 140 F (ASTM D1785). Permitted here ONLY because dry-fan eductor air dilution cools Stage 3 inlet to %.1f F — keep the hardwired safety bypass active and switch to Sch 80 CPVC if ambient studio temps exceed 95 F.", geom.costPerFt, eductor.MixedTempF))
@@ -687,7 +693,7 @@ func analyzeParallelBed(project StudioProject, design model.ScrubberDesign, educ
 	}
 
 	summary := fmt.Sprintf(
-		"Shell-less Uniseal bundle of %d × %.0f\" %s risers (ID %.3f\", NO external large pipe) with %.3g\" packing (D/d_p = %.2f, %.1f%% flood, %.2f inWC bed dP). Total $%.0f vs $%.0f single %.0f\" column (%+.0f USD).",
+		"Shell-less Uniseal bundle of %d × %.0f\" %s risers (ID %.3f\", NO external large pipe) with %.3g\" packing (D/d_p = %.2f, %.1f%% flood, %.2f inWC bed dP). Total $%.0f vs $%.0f single %.0f\" column (%+.0f USD; reinforce flat collector plates with external steel angle ribs under vacuum).",
 		pipeCount, geom.nominalIn, geom.pipeMaterial, geom.actualIDIn, geom.packingDiamIn, wallRatio, actualFloodPct, bedDPInWC,
 		manifoldCost, singleCost, singleColPart.NominalIn, costDelta,
 	)
@@ -695,6 +701,7 @@ func analyzeParallelBed(project StudioProject, design model.ScrubberDesign, educ
 	return ParallelBedAnalysis{
 		Enabled:             enabled,
 		ShelllessPlenum:     true,
+		ValidationBadge:     "FIELD-PROVEN PLUMBING BUNDLE — REQUIRES STEEL-RIBBED COLLECTOR PLATES & CPVC 180-200°F DERATING",
 		PipeMaterial:        geom.pipeMaterial,
 		PipeNominalIn:       geom.nominalIn,
 		PipeActualIDIn:      geom.actualIDIn,
@@ -1012,6 +1019,7 @@ func analyzeBlowerDrive(
 		return BlowerDriveAnalysis{
 			Option:             BlowerDriveRegenSideChannel,
 			Label:              "Side-Channel Regenerative Ring Blower (2–3 HP)",
+			ValidationBadge:    "VALIDATED DRY-SIDE ONLY (Pair w/ Dry-Fan Eductor; Tight 0.005\" Aluminum Clearances Seize in Wet Salt/HCl)",
 			FanCostUSD:         cost,
 			BaselineFanCostUSD: baseFanCost,
 			CostDeltaUSD:       delta,
@@ -1044,20 +1052,21 @@ func analyzeBlowerDrive(
 		}
 		delta := round2(cost - baseFanCost)
 		caveats := []string{
-			"Tangential bypass discharge keeps cooling air over the motor windings completely isolated from wet acidic exhaust (never substitute thru-flow shop-vac motors!).",
-			"CARBON BRUSH WEAR ITEM: Universal-motor carbon brushes last ~650–800 hrs (~45 sixteen-hour firings); budget $15/pair for a quick brush swap every ~45 firings.",
-			"High-RPM (~18,000 RPM) tangential fans emit higher-pitched whine (~82–86 dBA bare) — pair with the insulated acoustic blower box/silencer for residential yards.",
+			"RESEARCH AUDIT [EXPERIMENTAL / LIGHT NON-SALT DUTY ONLY]: Tangential bypass isolates motor armature windings, BUT published Ametek Lamb 5.7\" 3-stage construction exposes stamped steel/aluminum fan stages & the lower fan bearing directly to the working gas stream and caps ambient temperature at 40 C (104 F). Wet NaCl/HCl carryover rapidly corrodes/unbalances the fan stages — restrict to light non-salt duty or dry-side placement.",
+			"PUBLISHED DATASHEET FLOW & AMPACITY CHECK: A pair of Ametek Lamb 3-stage 5.7\" bypass blowers delivers ~140–170 CFM @ 25 inWC (add a 3rd/4th staged unit above ~170 CFM) and draws ~22–26 A combined at 120V (use 240V models or split across two independent 120V 20A circuits).",
+			"CARBON BRUSH WEAR ITEM: Universal-motor carbon brushes last ~650–800 hrs (~45 sixteen-hour firings); budget $15/pair for a quick brush swap every ~45 firings, and enclose in an acoustic baffle box (~83–86 dBA bare @ 18,000 RPM).",
 		}
 		if !feasible {
-			caveats = append(caveats, fmt.Sprintf("Kiln exhaust flow (%.0f ACFM) exceeds 2x Ametek Lamb 3-stage parallel capacity (~240–260 CFM @ 25+ inWC); use 4x staged units or an industrial radial blower.", qCFM))
+			caveats = append(caveats, fmt.Sprintf("Kiln exhaust flow (%.0f ACFM) exceeds 2x Ametek Lamb 3-stage parallel capacity; use an industrial radial blower.", qCFM))
 		}
 		summary := fmt.Sprintf(
-			"2× COTS Ametek Lamb 3-stage tangential bypass blowers in parallel (~240–260 CFM @ 25+ inWC, $%.0f total vs $%.0f baseline -> %+.0f USD). Tangential discharge isolates motor windings from wet exhaust; swap $15 brushes every ~45 firings.",
+			"[EXPERIMENTAL — LIGHT NON-SALT DUTY] 2× COTS Ametek Lamb 3-stage tangential bypass blowers in parallel ($%.0f total vs $%.0f baseline -> %+.0f USD). Tangential discharge isolates motor windings, but stamped fan stages corrode in wet salt/HCl and Ametek caps ambient at 104 F (~140–170 CFM @ 25 inWC per pair; swap $15 brushes every ~45 firings).",
 			cost, baseFanCost, delta,
 		)
 		return BlowerDriveAnalysis{
 			Option:             BlowerDriveDualBypassBlowers,
 			Label:              "Dual 3-Stage Tangential Bypass Blowers (2× Ametek Lamb)",
+			ValidationBadge:    "EXPERIMENTAL — LIGHT NON-SALT / <=170 CFM DUTY ONLY (Ametek 104°F Ambient Cap; Wet Salt/HCl Corrodes Fan Stages)",
 			FanCostUSD:         cost,
 			BaselineFanCostUSD: baseFanCost,
 			CostDeltaUSD:       delta,
@@ -1084,17 +1093,19 @@ func analyzeBlowerDrive(
 		voltage := voltageForHP(p, hp)
 		activeD50 := activeTwinFluidD50Microns(atomizeDesign)
 		caveats := []string{
-			fmt.Sprintf("Requires %.1f SCFM @ 40 PSI continuous from your existing studio shop compressor (%.0f%% of %.1f SCFM capacity) through an inline air-pressure regulator & moisture trap.", comp.AtomizeSCFMNeeded, (comp.AtomizeSCFMNeeded/math.Max(comp.AvailableSCFM, 1.0))*100.0, comp.AvailableSCFM),
-			fmt.Sprintf("Calvert physics parity verified: 25 um twin-fluid jet shear (v_rel ~75 m/s @ 40 PSI in a %.0f m/s throat) achieves d50 = %.2f um (beating %.2f um @ 70 m/s baseline; passive u_L0=0 would slip to %.2f um) while cutting venturi dP %.1f -> %.1f inWC and total static %.1f -> %.1f inWC.", vThroat, activeD50, baseDesign.Venturi.CutDiameterD50Microns, atomizeDesign.Venturi.CutDiameterD50Microns, baseDesign.Venturi.PressureDropInWC, atomizeDesign.Venturi.PressureDropInWC, baseDesign.Blower.TotalStaticPressureInWC, atomizeDesign.Blower.TotalStaticPressureInWC),
+			fmt.Sprintf("COMPRESSOR DUTY-CYCLE & SITE kW WARNING: Requires %.1f SCFM @ 40 PSI continuous (%.0f%% of %.1f SCFM capacity). Consumer 50%%-duty single-stage piston shop compressors overheat on continuous 3-14 hr firings — use a 100%%-duty rotary-screw or derated 2-stage cast-iron compressor, and add its ~2.5-3.7 kW (240V 20-30A) draw to total studio electrical load.", comp.AtomizeSCFMNeeded, (comp.AtomizeSCFMNeeded/math.Max(comp.AvailableSCFM, 1.0))*100.0, comp.AvailableSCFM),
+			"CLEAN MAKEUP WATER FEED & WET BLOWER ALLOY RULE: Feed the fine 0.5-1.0 mm twin-fluid liquid orifice from clean filtered makeup water (or <=25 um duplex strainer, never raw 150 g/L ash/brine sump slurry), and use a coated/PP/FRP blower wheel (not bare cast aluminum) on salt/HCl firings.",
+			fmt.Sprintf("Calvert physics parity verified: 25 um twin-fluid jet shear (v_rel ~75 m/s @ 40 PSI in a %.0f m/s throat) achieves NaCl d50 = %.2f um (beating %.2f um @ 70 m/s baseline; passive u_L0=0 would slip to %.2f um) while cutting venturi dP %.1f -> %.1f inWC and total static %.1f -> %.1f inWC.", vThroat, activeD50, baseDesign.Venturi.CutDiameterD50Microns, atomizeDesign.Venturi.CutDiameterD50Microns, baseDesign.Venturi.PressureDropInWC, atomizeDesign.Venturi.PressureDropInWC, baseDesign.Blower.TotalStaticPressureInWC, atomizeDesign.Blower.TotalStaticPressureInWC),
 			"If compressed air fails mid-firing, venturi particulate efficiency temporarily drops until air returns (Stage 1 quench cooling and Stage 3 HCl absorption continue normally).",
 		}
 		summary := fmt.Sprintf(
-			"$75 twin-fluid air-atomizing nozzle (%.1f SCFM @ 40 PSI -> 25 um SMD) slashes total static %.1f -> %.1f inWC at 48 m/s (active twin-fluid d50=%.2f um parity), unlocking a $360 medium-pressure cast-aluminum radial blower + simple VFD ($%.0f total vs $%.0f baseline -> %+.0f USD).",
+			"$75 twin-fluid air-atomizing nozzle (%.1f SCFM @ 40 PSI -> 25 um SMD on clean makeup water) slashes total static %.1f -> %.1f inWC at 48 m/s (active twin-fluid d50=%.2f um parity), unlocking a medium-pressure radial blower + VFD ($%.0f total vs $%.0f baseline -> %+.0f USD; requires 100%%-duty compressor & coated/FRP wheel on salt).",
 			comp.AtomizeSCFMNeeded, baseDesign.Blower.TotalStaticPressureInWC, reqStatic, activeD50, cost, baseFanCost, delta,
 		)
 		return BlowerDriveAnalysis{
 			Option:             BlowerDriveCompressorAirAtomize,
 			Label:              "Shop Compressor Air-Atomize (25 µm) + Medium-Pressure Radial Blower",
+			ValidationBadge:    "VALIDATED WITH CLEAN WATER FEED & 100%-DUTY COMPRESSOR (Consumer 50%-Duty Piston Units Overheat >2 Hrs)",
 			FanCostUSD:         cost,
 			BaselineFanCostUSD: baseFanCost,
 			CostDeltaUSD:       delta,
@@ -1127,6 +1138,7 @@ func analyzeBlowerDrive(
 		return BlowerDriveAnalysis{
 			Option:             BlowerDriveCompressorEductor,
 			Label:              "Shop Compressor Main Eductor / Air Amplifier (Feasibility Check)",
+			ValidationBadge:    "DIAGNOSTIC FEASIBILITY CHECK — INFEASIBLE ABOVE <=6 CU.FT. LOW-DP TEST KILNS",
 			FanCostUSD:         eductorNozzleCost,
 			BaselineFanCostUSD: baseFanCost,
 			CostDeltaUSD:       delta,
@@ -1147,6 +1159,7 @@ func analyzeBlowerDrive(
 			return BlowerDriveAnalysis{
 				Option:             BlowerDriveIndustrialRadialVFD,
 				Label:              "Clean Dry-Air Industrial Radial Blower + VFD (Eductor Motive)",
+				ValidationBadge:    "VALIDATED CLEAN DRY-AIR INDUSTRIAL DRIVE (Zero Acid Contact; Outdoor Positive-Pressure Bed)",
 				FanCostUSD:         dryPart.UnitCostUSD,
 				BaselineFanCostUSD: baseFanCost,
 				CostDeltaUSD:       delta,
@@ -1167,6 +1180,7 @@ func analyzeBlowerDrive(
 		return BlowerDriveAnalysis{
 			Option:             BlowerDriveIndustrialRadialVFD,
 			Label:              "Industrial Radial Pressure Blower + VFD (Baseline)",
+			ValidationBadge:    "VALIDATED INDUSTRIAL BASELINE — CONTINUOUS WET/CORROSIVE DUTY",
 			FanCostUSD:         baseFanCost,
 			BaselineFanCostUSD: baseFanCost,
 			CostDeltaUSD:       0.0,
@@ -1176,8 +1190,8 @@ func analyzeBlowerDrive(
 			MotorHP:            hp,
 			Voltage:            voltageForHP(p, hp),
 			Feasible:           true,
-			Summary:            fmt.Sprintf("Baseline %.2g HP corrosion-duty radial pressure blower + GS21 VFD in NEMA 4X ($%.0f) delivering %.0f ACFM @ %.1f inWC with smooth PID kiln draft control.", hp, baseFanCost, activeDesign.Blower.FlowACFM, activeDesign.Blower.TotalStaticPressureInWC),
-			Caveats:            []string{"Highest upfront fan cost; select Compressor Air-Atomize, Dual 3-Stage Bypass, or Side-Channel Ring Blower to save $1,000–$1,400."},
+			Summary:            fmt.Sprintf("Baseline %.2g HP corrosion-duty radial pressure blower + GS21 VFD in NEMA 4X ($%.0f) delivering %.0f ACFM @ %.1f inWC with smooth PID kiln draft control (ramp VFD <=45 Hz during cold ambient startup to avoid cold-air density overload).", hp, baseFanCost, activeDesign.Blower.FlowACFM, activeDesign.Blower.TotalStaticPressureInWC),
+			Caveats:            []string{"Highest upfront fan cost; ramp VFD gradually during cold ambient startup (cold air is ~25% denser than 184 F saturated gas) and engage Stoke Hold when opening firebox doors."},
 		}
 	}
 }

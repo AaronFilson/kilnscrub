@@ -54,7 +54,16 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
   const [resetCounter, setResetCounter] = useState(0);
   const [scaleSummary, setScaleSummary] = useState("Scale 1:1 m");
 
-  const { project, design, cots, urban, frugal, shop_plan: plan, architecture_options: arch } = evaluation;
+  const {
+    project,
+    design,
+    cots,
+    urban,
+    frugal,
+    chimney_spray_case_study: chimneyCase,
+    shop_plan: plan,
+    architecture_options: arch,
+  } = evaluation;
   const isLocal = project.build_path === "local_ceramic_masonry";
   const isDeluxe = project.build_path === "custom_fab_deluxe";
   const activeMotorHP = arch.eductor.enabled
@@ -167,9 +176,19 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
     },
     {
       title: "Water Supply",
-      status: urban.water.status,
-      headline: `${fmt(urban.water.required_gpm, 2)} GPM (~${fmt(urban.water.total_firing_gallons, 0)} gal/firing)`,
-      detail: urban.water.summary,
+      status:
+        (evaluation.recirculation.mid_firing_drum_refills ?? 0) > 0 &&
+        urban.water.status === "ok"
+          ? "caution"
+          : urban.water.status,
+      headline: `${fmt(urban.water.required_gpm, 2)} GPM (~${fmt(urban.water.total_firing_gallons, 0)} gal/firing)${
+        (evaluation.recirculation.mid_firing_drum_refills ?? 0) > 0
+          ? ` · ${evaluation.recirculation.mid_firing_drum_refills}× 200 L refill`
+          : ""
+      }`,
+      detail: evaluation.recirculation.drum_refill_alert
+        ? `${urban.water.summary} ${evaluation.recirculation.drum_refill_alert}`
+        : urban.water.summary,
     },
     {
       title: "Neighbor Noise",
@@ -277,6 +296,119 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
         </section>
       )}
 
+      {/* Special-Case Informative: As-Built Chimney-Top Open-Spray Diagnostic Card */}
+      {chimneyCase?.enabled && (
+        <section
+          id="chimney-spray-informative-banner"
+          className="card"
+          aria-label="Special-Case Informative Chimney-Top Spray Audit"
+          style={{
+            borderColor: "rgba(245, 158, 11, 0.55)",
+            background: "linear-gradient(180deg, rgba(120, 53, 15, 0.24), rgba(15, 23, 42, 0.92))",
+          }}
+        >
+          <div className="card-header" style={{ marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
+            <div>
+              <strong style={{ fontSize: 14, color: "#fde68a" }}>{chimneyCase.title}</strong>
+              <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 2 }}>
+                {chimneyCase.as_built_hardware_detail}
+              </div>
+            </div>
+            <span className="pill warn">{chimneyCase.classification_badge}</span>
+          </div>
+
+          <div className="grid-3" style={{ marginBottom: 10 }}>
+            <div className="site-check-item">
+              <strong style={{ fontSize: 12, color: "#fde68a" }}>
+                0.3 µm Wood-Smoke Peak vs. 10 µm Char
+              </strong>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#f8fafc" }}>
+                {fmt(chimneyCase.smoke_soot_03um_capture_pct, 2)}% smoke ·{" "}
+                {fmt(chimneyCase.coarse_char_10um_capture_pct, 1)}% coarse char
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                Cut d₅₀ = {fmt(chimneyCase.cut_diameter_d50_um, 2)} µm ({fmt(chimneyCase.droplet_diameter_um, 0)} µm drops @{" "}
+                {fmt(chimneyCase.residual_nozzle_psi, 1)} PSI, u_rel {fmt(chimneyCase.relative_slip_vel_m_s, 1)} m/s).{" "}
+                Engineered target: <strong>{fmt(chimneyCase.engineered_pm_capture_pct, 1)}%</strong>.
+              </div>
+            </div>
+
+            <div className="site-check-item">
+              <strong style={{ fontSize: 12, color: "#fde68a" }}>
+                Why the 200 L Tub Turns Pitch-Black
+              </strong>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#f8fafc" }}>
+                ~{fmt(chimneyCase.captured_coarse_carbon_grams, 0)} g char → τ = {fmt(chimneyCase.tub_optical_depth_1m, 1)}
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                {fmt(chimneyCase.tub_carbon_concentration_g_l, 3)} g/L carbon makes 200 L opaque (&lt;0.1% light) while ~
+                {fmt(chimneyCase.escaped_submicron_pm25_grams, 0)} g submicron PM2.5 escapes.
+              </div>
+            </div>
+
+            <div className="site-check-item">
+              <strong style={{ fontSize: 12, color: "#fde68a" }}>
+                200 L Tank, Flash Mist, Draft &amp; pH
+              </strong>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#f8fafc" }}>
+                {fmt(chimneyCase.full_quench_firing_liters, 0)} L full evap ({fmt(chimneyCase.reservoir_volumes_required, 1)}× tub)
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                50 µm mist flashes in {fmt(chimneyCase.fine_50um_lifetime_ms, 0)} ms (re-aerosolizing black water);{" "}
+                {fmt(chimneyCase.counter_spray_drag_inwc, 3)} inWC droplet drag +{" "}
+                {fmt(chimneyCase.down_flue_buoyancy_loss_inwc ?? 0, 3)} inWC cooling buoyancy loss vs{" "}
+                {fmt(chimneyCase.natural_chimney_draft_inwc, 3)} inWC stack draft; unbuffered rainwater hits pH{" "}
+                {fmt(chimneyCase.unbuffered_rainwater_ph, 1)}.
+              </div>
+            </div>
+          </div>
+
+          <div className="table-wrap" style={{ marginBottom: 8 }}>
+            <table className="data-table" style={{ fontSize: 11.5 }}>
+              <thead>
+                <tr>
+                  <th>Droplet &amp; Pressure Regime</th>
+                  <th className="num">PSI</th>
+                  <th className="num">d_d (µm)</th>
+                  <th className="num">u_t / u_rel (m/s)</th>
+                  <th className="num">0.3 µm Smoke</th>
+                  <th className="num">1.0 µm PM2.5</th>
+                  <th className="num">10 µm Char</th>
+                  <th>Physics Verdict</th>
+                </tr>
+              </thead>
+              <tbody>
+                {chimneyCase.droplet_sweep.map((pt, idx) => (
+                  <tr key={idx}>
+                    <td style={{ fontWeight: 600 }}>{pt.label}</td>
+                    <td className="num">{fmt(pt.nozzle_pressure_psi, 1)}</td>
+                    <td className="num">{fmt(pt.droplet_diameter_um, 0)}</td>
+                    <td className="num">
+                      {fmt(pt.terminal_vel_m_s, 2)} / {fmt(pt.relative_vel_m_s, 1)}
+                    </td>
+                    <td className="num">{fmt(pt.capture_03um_smoke_pct, 2)}%</td>
+                    <td className="num">{fmt(pt.capture_10um_pm25_pct, 1)}%</td>
+                    <td className="num">{fmt(pt.capture_10um_char_pct, 1)}%</td>
+                    <td>{pt.verdict}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {chimneyCase.mid_firing_drum_refill_note && (
+            <div style={{ fontSize: 11.5, color: "#fde68a", marginBottom: 6 }}>
+              <strong>200 L Drum Mid-Firing Budget:</strong> {chimneyCase.mid_firing_drum_refill_note}
+            </div>
+          )}
+
+          <div style={{ fontSize: 12, color: "#fef3c7" }}>
+            <strong>Engineered Solution Comparison ({chimneyCase.recommended_preset_id}):</strong>{" "}
+            {chimneyCase.engineered_comparison_summary}
+          </div>
+        </section>
+      )}
+
       {/* 2. Four Clean Hero Metric Tiles */}
       <section className="kpi-grid" aria-label="Key Engineering KPIs">
         <div className="kpi-card" style={{ ["--kpi-accent" as string]: "#a855f7" }}>
@@ -296,23 +428,53 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
 
         <div className="kpi-card" style={{ ["--kpi-accent" as string]: "var(--accent-venturi)" }}>
           <div className="kpi-label">
-            <span>Smoke &amp; Salt Capture</span>
+            <span>
+              {project.vapor_glaze_mode === "salt"
+                ? "Smoke & Salt Capture"
+                : "Wood-Smoke PM2.5 Capture"}
+            </span>
             {!isLocal && (
               <span className="unit-literal">
-                d₅₀ {fmt(design.venturi.cut_diameter_d50_um, 2)} µm
+                d₅₀{" "}
+                {fmt(
+                  project.vapor_glaze_mode === "salt"
+                    ? design.venturi.cut_diameter_d50_um
+                    : design.venturi.wood_smoke_cut_diameter_d50_um ??
+                        design.venturi.cut_diameter_d50_um,
+                  2
+                )}{" "}
+                µm
               </span>
             )}
           </div>
           <div className="kpi-value">
-            {isLocal && frugal
-              ? `${fmt(frugal.submicron_nacl_capture_pct, 0)}%`
-              : `${fmt(design.venturi.overall_nacl_fume_efficiency * 100, 1)}%`}
+            {project.vapor_glaze_mode === "salt"
+              ? isLocal && frugal
+                ? `${fmt(frugal.submicron_nacl_capture_pct, 0)}%`
+                : `${fmt(design.venturi.overall_nacl_fume_efficiency * 100, 1)}%`
+              : isLocal && frugal
+                ? `${fmt(
+                    frugal.wood_smoke_pm25_capture_pct ?? frugal.submicron_nacl_capture_pct,
+                    0
+                  )}%`
+                : `${fmt(
+                    (design.venturi.overall_wood_smoke_pm25_efficiency ??
+                      design.venturi.overall_nacl_fume_efficiency) * 100,
+                    1
+                  )}%`}
           </div>
           <div className="kpi-sub">
-            Fine salt fume ·{" "}
-            {isLocal && frugal
-              ? `${fmt(frugal.coarse_ash_capture_pct, 0)}% coarse ash`
-              : `${fmt(design.venturi.overall_wood_ash_efficiency * 100, 1)}% wood ash`}
+            {project.vapor_glaze_mode === "salt"
+              ? `Fine salt fume · ${
+                  isLocal && frugal
+                    ? `${fmt(frugal.coarse_ash_capture_pct, 0)}% coarse ash`
+                    : `${fmt(design.venturi.overall_wood_ash_efficiency * 100, 1)}% wood ash`
+                }`
+              : `Hydrophobic soot (f=0.25) · ${
+                  isLocal && frugal
+                    ? `${fmt(frugal.coarse_ash_capture_pct, 0)}% coarse ash`
+                    : `${fmt(design.venturi.overall_wood_ash_efficiency * 100, 1)}% coarse ash`
+                }`}
           </div>
         </div>
 
@@ -366,6 +528,23 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
 
       {/* 3. Hero Interactive 3D / 2D Scrubber Viewport */}
       <section className="card" style={{ padding: 12 }}>
+        {chimneyCase?.enabled && (
+          <div
+            style={{
+              marginBottom: 8,
+              padding: "6px 10px",
+              borderRadius: 6,
+              background: "rgba(56, 189, 248, 0.1)",
+              border: "1px solid rgba(56, 189, 248, 0.35)",
+              fontSize: 12,
+              color: "#bae6fd",
+            }}
+          >
+            <strong>3D / 2D Viewport Below:</strong> Showing the{" "}
+            <strong>recommended engineered scrubber architecture</strong> for this kiln (not the
+            audited open chimney-top sprinkler box above).
+          </div>
+        )}
         <div className="card-header" style={{ marginBottom: 10 }}>
           {/* Left: 3D vs 2D Toggle */}
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
@@ -681,11 +860,16 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
                   {frugal.summary}
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {frugal.research_validation_badge && (
+                    <span className="pill ok">{frugal.research_validation_badge}</span>
+                  )}
                   {frugal.elevation_note && (
                     <span className="pill info">Altitude: {frugal.elevation_note}</span>
                   )}
                   {frugal.afterburner_enabled && (
-                    <span className="pill ok">Stage 0 Tar Afterburner Active (0 W)</span>
+                    <span className="pill ok">
+                      Stage 0 Kusakabe Secondary-Air Afterburner (&gt;750°C · 0 W)
+                    </span>
                   )}
                   {(frugal.so2_inlet_ppm ?? 0) > 0 && (
                     <span className="pill warn">

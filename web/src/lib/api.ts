@@ -3,6 +3,7 @@ import type {
   ControlStatus,
   ControlStatusResponse,
   DesignInput,
+  InformativeCaseSpec,
   ScrubberDesign,
   StudioEvaluation,
   StudioPreset,
@@ -67,11 +68,25 @@ async function parseErrorMessage(res: Response): Promise<string> {
   return `HTTP ${res.status} ${res.statusText}`;
 }
 
-export async function fetchPresets(): Promise<StudioPreset[]> {
+export async function fetchPresetsBundle(): Promise<{
+  presets: StudioPreset[];
+  informativeCases: InformativeCaseSpec[];
+}> {
   const res = await fetch("/api/studio/presets", { cache: "no-store" });
   if (!res.ok) throw new Error(await parseErrorMessage(res));
-  const data = (await res.json()) as { presets: StudioPreset[] };
-  return data.presets || [];
+  const data = (await res.json()) as {
+    presets?: StudioPreset[];
+    informative_cases?: InformativeCaseSpec[];
+  };
+  return {
+    presets: data.presets || [],
+    informativeCases: data.informative_cases || [],
+  };
+}
+
+export async function fetchPresets(): Promise<StudioPreset[]> {
+  const bundle = await fetchPresetsBundle();
+  return bundle.presets;
 }
 
 export async function fetchDefaults(): Promise<DesignInput> {
@@ -172,6 +187,16 @@ export async function postControlSetpoint(payload: {
   });
   if (!res.ok) throw new Error(await parseErrorMessage(res));
   return (await res.json()) as ControlConfig;
+}
+
+export async function postControlStokeHold(enabled: boolean): Promise<ControlStatus> {
+  const res = await fetch("/api/control/stoke-hold", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error(await parseErrorMessage(res));
+  return (await res.json()) as ControlStatus;
 }
 
 export async function postControlFault(
