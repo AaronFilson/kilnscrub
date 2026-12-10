@@ -351,6 +351,15 @@ All four Category A physics and control defects identified in this audit have be
 | **Packed-Bed $\Delta P_{\text{bed}}$** | 0.094 inWC (23.5 Pa) | **1.44 inWC (360 Pa)** | 1.20–2.07 inWC (Irrigated GPDC) |
 | **Stage 3 Total $\Delta P$ (Bed + Demister)** | 0.35 inWC (88 Pa) | **1.70 inWC (425 Pa)** | Realistic irrigated tower + chevron |
 | **Blower Total Static Pressure** | 14.75 inWC (3673 Pa) | **21.21 inWC (5284 Pa)** | 20.5–22.5 inWC |
-| **Blower Shaft / NEMA Motor HP** | 0.96 / 1.50 HP | **1.38 / 2.00 HP** | 2.0–3.0 HP motor |
-| **Default Control `QuenchSetpoint`** | 165.0°F (below $183.9°F$ $T_{\text{sat}}$) | **188.0°F (359.82 K)** | $> 183.9°F$ $T_{\text{sat}}$, $< 210°F$ trip |
+| **Blower Shaft / NEMA Motor HP** | 0.96 / 1.50 HP | **1.45 / 2.00 HP** *(2.17 HP cold start)* | 2.0–3.0 HP motor |
+| **Default Control `QuenchSetpoint`** | 165.0°F (below $183.9°F$ $T_{\text{sat}}$) | **188.0°F (359.82 K)** | $> 183.9°F$ $T_{\text{sat}}$, $< 200°F$ trip |
 | **Oracle Fixtures (`Ergun`, `Calvert d50`, `Shomate`, `Lucas`, `IAPWS-95`)** | Pass ($\le 10^{-6}$) | **Pass ($\le 10^{-6}$)** | Unchanged ground-truth accuracy |
+
+### Subsequent Physics, Aerosol & Safety Refinements (Phases 6–19)
+
+Following the initial A1–A4 audit closure, several Category B/C recommendations were directly implemented and verified:
+
+- **Aligned `200.0°F` (`366.48 K`) CPVC Thermal Cutoff & `>= 35%` Quench PID Floor (`B2` / `C6`):** Lowered `DefaultSafetyLimits().MaxQuenchOutletTemp` from `210.0°F` to **`200.0°F`** (matching ASTM F441 Schedule 80 CPVC continuous rating and the independent hardwired `200°F` manual-reset limit thermostat) and raised `QuenchPID.MinOutput` to `0.35` so PID turndown never self-trips the `< 0.25 GPM` low-flow safety switch.
+- **6th Flue Species (`SO₂`) & Pre-Quench Verhoff–Banchero `H₂SO₄` Dew Point (`pkg/thermo/shomate.go`, `pkg/scrubber/scrubber.go`, `packedbed.go`):** Added `SO₂` across NIST Shomate $C_p/H$, Wilke viscosity, adiabatic quench, diprotic `2:1` `NaHCO₃` stoichiometry, and pre-quench Verhoff–Banchero (1974) sulfuric-acid dew-point prediction (`ComputeSulfurAcidDewPointF(inletGas)`, `~285°F` on `2% S` bituminous coal at sea level; `~270°F` at Cusco `3,400 m`).
+- **Hydrophobic Wood-Smoke `PM2.5` Soot Separation (`pkg/scrubber/venturi.go`, [`docs/CHIMNEY_TOP_SPRAY_CASE_STUDY.md`](CHIMNEY_TOP_SPRAY_CASE_STUDY.md)):** Separated hydrophilic `NaCl` fume (`f = 0.50`, `2160 kg/m³`) and mineral fly ash (`f = 0.50`, `2400 kg/m³`) from hydrophobic organic/elemental wood-smoke soot (`f = 0.25`, `1800 kg/m³`, $d_g = 0.30\,\mu\text{m}$, $\sigma_g = 1.75$ per Kleeman et al. 1999 & Yung–Barbarika–Calvert `EPA-600/2-77-172`), exposing `d_50 = 0.660 µm` (`18.1%` capture) on passive hydraulic `70 m/s` Venturis vs. `>55%` with `25 µm` twin-fluid air-atomization or `67.4%` with pre-quench `>750°C` Kusakabe secondary-air oxidation.
+- **Fast-Fire Burn-Rate Scaling, First-Law Enthalpy Guard (`B7`), Refractory Hot-Duct & Cold-Startup BHP (`pkg/scrubber/scrubber.go`, `blower.go`):** Added `FastFireThermalMultiplier` for short fast-fire cycles (e.g., `3.33×` hourly burn rate on `portable_wood_6`), First-Law excess-air sensible-enthalpy warnings (`> 90%` LHV), reduction `CO` (`e <= 0.20`, `10,000–50,000 ppm`) and `> 1650°F` refractory hot-duct (`>= 2.5"` IFB) warnings, and `ColdStartupShaftPowerHP` (`2.17 BHP` cold ambient air vs. `1.45 BHP` hot saturated gas on `wood_salt_24`, warning to cap VFD `<= 75%` Hz until quench gas warms above `150°F`).

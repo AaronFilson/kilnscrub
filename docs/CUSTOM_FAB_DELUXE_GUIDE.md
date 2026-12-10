@@ -7,7 +7,7 @@
 - **Stage 1 Quench Exit:** `255.9 ACFM` (`0.1208 m³/s`, `0.0974 kg/s`, `ρ = 0.806 kg/m³`) at **`183.9°F`** (`357.5 K`, `55.7% H₂O`), `1.16 GPM` spray (`0.58 GPM` evaporated).
 - **Stage 2 Wet Venturi:** `46.9 mm` (`1.85"`) throat at `70 m/s`, `L/G = 0.0012` (`2.30 GPM`), `d_50 = 0.214 µm` (NaCl) / `0.199 µm` (wood ash), `ΔP = 18.88 inWC`.
 - **Stage 3 Packed Bed:** `14"` nominal (`12.50"`–`14.0"` ID) filament-wound Derakane vinyl-ester FRP or heavy-wall Sch 80 CPVC/PP column, `1.05 m` (`41.3"`) bed depth, `5.36 GPM` alkaline recirculation, `<= 55%` of Eckert flood, `99.0%` HCl absorption (`1,048 → 10.0 ppm`).
-- **Stage 4 Induced-Draft Prime Mover:** `256 ACFM @ 21.21 inWC`, `1.38 shaft HP` → **`2.0 HP` 3-phase TEFC motor** driven by a `240V` single-phase-in VFD (`30A` circuit, `#10 AWG` per NEC 430.122(A)). *(For `48 cu.ft.` co-op kilns: step to `3.0 HP` motor, `GS21-23P0` VFD, `240V 40A` circuit, `#8 AWG`.)*
+- **Stage 4 Induced-Draft Prime Mover:** `270 ACFM @ 21.21 inWC`, `1.45 shaft HP` (`2.17 HP` cold-air light-off — limit VFD `<= 75%` Hz until quench gas warms above `150°F`) → **`2.0 HP` 3-phase TEFC motor** driven by a `240V` single-phase-in VFD (`30A` circuit, `#10 AWG` per NEC 430.122(A)). *(For `48 cu.ft.` co-op kilns: step to `3.0–5.0 HP` motor, `GS21-23P0` / `GS21-25P0` VFD, `240V 40–60A` circuit.)*
 - **Design & CAD Sources:** Flat-pattern sheet-metal developments and flange bolt circles come directly from `scrubber.dxf` and `shop_plan.json` ([pkg/studio/plan.go](../pkg/studio/plan.go), [pkg/studio/cots.go](../pkg/studio/cots.go), [pkg/studio/guide.go](../pkg/studio/guide.go)).
 
 > **Code & Safety Notice:** Model codes (NEC, IMC, IPC, NFPA) are enforced with state and local amendments. Submit this manual, your `shop_plan.json` / `scrubber.dxf` packet, and the panel electrical schematic to your local Authority Having Jurisdiction (AHJ) and Publicly Owned Treatment Works (POTW) prior to slab pouring or utility tie-in.
@@ -158,9 +158,9 @@ Under **2020/2023 NEC 210.8(F)**, outdoor dwelling-unit outlets (including hardw
 3. **Short Shielded VFD Motor Cable (`<= 25 ft`):** Use low-capacitance XLPE-insulated shielded VFD cable (`12/4` copper + foil/85% braid + dual drain wires, e.g., Belden `29501` or AutomationDirect `CF12-4-VFD`). Lower VFD carrier frequency (`P00.17` on GS21) to **`4–6 kHz`** (balance between low capacitive leakage and acceptable motor audible whine inside the acoustic doghouse).
 4. **360° Shield Grounding:** Terminate the VFD motor cable shield via metallic EMC grounding clamps at **both** the VFD PE ground plate and the motor terminal box frame.
 
-### 2.3 UL 508A-Style NEMA 4X Panel Layout & Through-Door Disconnect
+### 2.3 UL 508A Shop-Labeled NEMA 4X Panel, FM/UL Excess-Temp Limit & Through-Door Disconnect
 
-House all controls inside a corrosion-proof **NEMA 4X 316L SS or fiberglass enclosure** (minimum **`24" H × 20" W × 10" D`** for `GS21` inside panel, or `20" × 16" × 8"` if mounting a washdown `GS21X-22P0` VFD externally beside the box) per **NEC 110.28**. Mount a **lockable rotary through-door disconnect handle** (rated `30A` or `60A`, padlockable in OFF with 3 lock holes for OSHA 1910.147 LOTO) directly on the panel door, sited **in sight and `<= 50 ft`** of both the VFD and Stage 4 blower (**NEC 430.102(A)/(B)**). *(Never open a load-side disconnect between a running VFD and motor without early-break auxiliary contacts wired into VFD STO/Stop, or IGBT failure can result.)*
+Unlike DIY studio RPi/snap-disc prototype kits (which are non-listed assemblies requiring an auxiliary NFPA 211 Class A bypass chimney), the **Custom Fabrication Deluxe** panel is specified as a **certified UL 508A shop-labeled NEMA 4X industrial control panel** incorporating a dedicated **FM/UL-listed 1/16-DIN NFPA 86 excess-temperature limit controller** (`200°F` manual front-panel reset + open-sensor fail-safe) alongside the force-guided 24VDC safety relay. House all controls inside a corrosion-proof **NEMA 4X 316L SS or fiberglass enclosure** (minimum **`24" H × 20" W × 10" D`** for `GS21` inside panel, or `20" × 16" × 8"` if mounting a washdown `GS21X-22P0` VFD externally beside the box) per **NEC 110.28**. Mount a **lockable rotary through-door disconnect handle** (rated `30A` or `60A`, padlockable in OFF with 3 lock holes for OSHA 1910.147 LOTO) directly on the panel door, sited **in sight and `<= 50 ft`** of both the VFD and Stage 4 blower (**NEC 430.102(A)/(B)**). *(Never open a load-side disconnect between a running VFD and motor without early-break auxiliary contacts wired into VFD STO/Stop, or IGBT failure can result.)*
 
 ```text
 ================================================================================
@@ -281,11 +281,12 @@ Assemble the pump station in this exact hydraulic order using **Schedule 80 CPVC
      │
      ├─► [1" Discharge Isolation Ball Valve (V2)] -> [1" Sch 80 CPVC 3-BRANCH HEADER]
              │
-             ├── Branch 1 (Stage 1 Quench):   1/2" CPVC -> 50-Mesh Fine Strainer -> Throttle Valve + Rotameter (1.16 GPM)
+             ├── Branch 1 (Stage 1 Quench):   3/4" CPVC / 60-80 PSI Quench Booster -> 50-Mesh Fine Strainer -> Unvalved Primary Nozzle + >=35%-Floor PID Trim Branch (1.16 GPM)
              │                                -> Hardwired 0.25 GPM Mechanical Paddle Flow Switch (NFPA 86!)
-             │                                -> Convoluted PTFE/SS Hose -> Stage 1 Spray Header (60 psig* / fine cone)
-             │                                (*Note: Use dedicated high-pressure booster or twin-fluid air-assist if
-             │                                 hydraulic quench nozzles require >=60 psig while recirc header runs 20 psig!)
+             │                                -> Convoluted PTFE/SS Hose -> Stage 1 Spray Header (>=60 psig constant atomization)
+             │                                (*Note: Keep primary Stage 1 quench nozzle at constant >=60 PSI so droplets stay
+             │                                 <=200 um across turndown — a 15-20 PSI recirc pump alone produces coarse >500 um
+             │                                 drops! Locking PID trim >=35% prevents modulation from self-tripping the 0.25 GPM switch.)
              │
              ├── Branch 2 (Stage 2 Venturi):  3/4" CPVC -> Throttle Valve + Rotameter (2.30 GPM)
              │                                -> Braided EPDM Hose -> Opposed Venturi Throat Ports
@@ -339,11 +340,11 @@ Scrubber sump liquor runs at **`183.9°F`** during firing — **`44°F` above th
        │
        ├─► [1/2" pH & SG Sampling Valve]  --> VERIFY pH 6.5-8.5 (IPC 803.1; 40 CFR 403.5(b)(2) strictly forbids pH < 5.0!)
        │
-       └─► [Sanitary Floor Drain / Approved POTW Connection]
+       └─► [POTW-Approved Pretreatment Drain or Evaporation/Haul Tank — NEVER Septic!]
 ```
 
-- **Dump Cadence & Salt Conservation:** Using closed-loop alkaline recirculation over a `3.0-hr` salting window (`+21.6 g/L` TDS per firing in a `40-gal` working sump), reuse the neutralized sump for **`5–6` firings** and dump strictly when cooled liquor reaches **`SG >= 1.105`** (`150 g/L` TDS on a `$12` brine hydrometer) or Zone 1 ash sludge exceeds `4"`.
-- **Glaze Heavy-Metal Caution:** Standard wood/salt/soda ash sludge with iron/alumina/silica clay bodies is typically non-hazardous once dewatered and neutralized, **but** if firing ceramic glazes/slips containing regulated heavy metals (`Pb`, `Ba`, `Cd`, `Cr`, `Co`, `Se`), test dried ash cake per local hazardous-waste rules rather than disposing in municipal trash or sanitary drains.
+- **Dump Cadence & Salt Conservation:** Using closed-loop alkaline recirculation over a `3.0-hr` salting window (`+21.6 g/L` TDS per firing in a `40-gal` working sump), reuse the neutralized sump for **`4–6` firings** and dump strictly when cooled liquor reaches **`SG >= 1.105`** (`150 g/L` TDS on a `$12` brine hydrometer) or Zone 1 ash sludge exceeds `3–4"`. *(For `Na₂CO₃` soda-glaze firings with `0` salt, `SG 1.105` does not apply and sump pH rises to `10–11.5` — neutralize downward to `pH 6.5–8.5` with food-grade citric acid or vinegar, never baking soda.)*
+- **Strict No-Septic & Dissolved Heavy-Metal Chloride POTW Rule:** **NEVER discharge salt, coal, or glaze scrubber brine to a residential septic system** (high sodium chloride destroys anaerobic biology and disperses drainfield clay!). Notice also that a `100 µm` felt sock traps suspended ash/silica (`40 CFR 403.5(b)(3)`) but removes **`0%` of dissolved heavy-metal chlorides** (`Cu, Cr, Co, Pb, Cd, Zn, Ba`) volatilized during salt/glaze firing — obtain local municipal POTW pretreatment clearance and assay sump liquor/sludge whenever heavy-metal colorants or frits are fired.
 
 ---
 

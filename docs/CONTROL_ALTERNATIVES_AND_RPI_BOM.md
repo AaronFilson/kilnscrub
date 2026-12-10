@@ -15,15 +15,15 @@
 ## 1. Five Control Architectures Compared
 
 ### Option (a): Raspberry Pi + `kilnscrub daemon` (Linux + Modbus RTU + Hardwired Safety Relay)
-- **How it works:** A Raspberry Pi 4B/5 (or Pi Zero 2 W) runs the compiled Go `kilnscrub daemon --config configs/kilnscrub.example.json` in `"hal_mode": "modbus"`, polling an industrial RS-485 Modbus RTU field I/O module + VFD at 10 Hz (`100 ms` loop), running dual anti-windup PID loops (kiln draft `-0.05 inWC` and quench spray `188°F`), and serving the live browser telemetry dashboard + CSV/JSON firing logs over LAN/Wi-Fi. An **independent 24VDC hardwired safety relay** sits in series with the spring-return bypass damper and VFD Run-Enable/STO.
+- **How it works:** A Raspberry Pi 4B/5 (or Pi Zero 2 W) runs the compiled Go `kilnscrub daemon --config configs/kilnscrub.example.json` in `"hal_mode": "modbus"`, polling multi-drop industrial RS-485 Modbus RTU field I/O modules + VFDs at 10 Hz (`100 ms` loop), running dual anti-windup PID loops (kiln draft `-0.05 inWC` with wood-kiln **Stoke / Door-Open VFD Hold**, and quench spray `188°F` with a `>= 35%` output floor), and serving the live browser telemetry dashboard + CSV/JSON firing logs over LAN/Wi-Fi. An **independent 24VDC hardwired safety relay** sits in series with the spring-return bypass damper (with linked fail-closed Stage 1 isolation) and VFD Run-Enable/STO.
 - **Pros:**
-  - Full integration with `kilnscrub`'s web UI, live firing charts, PID tuning, and telemetry logging.
-  - Flexible Modbus RTU register mapping (`internal/control/modbus_hal.go`) works with off-the-shelf industrial RS-485 I/O modules and VFDs.
+  - Full integration with `kilnscrub`'s web UI, live firing charts, **Stoke / Door-Open VFD Hold** (`POST /api/control/stoke-hold`), PID tuning, and telemetry logging.
+  - Flexible multi-slave Modbus RTU register mapping (`internal/control/modbus_hal.go`: configurable `8N1`/`8E1`/`8O1`/`8N2` parity, transient EMI CRC retry `max_retries`, and per-register `slave_id`, `use_holding`, and `temp_unit` `"F"`/`"C"`/`"K"`) works with mixed RS-485 I/O modules, temperature controllers, and VFDs on a single bus.
   - Low incremental computer cost (`~$80–$120` for Pi + industrial SD + DIN mount).
 - **Cons:**
   - Linux is **not real-time** and microSD cards wear out / corrupt on sudden power loss unless configured with a **read-only root filesystem (`overlayfs` via `raspi-config`)** + industrial high-endurance SLC/pSLC microSD (or NVMe SSD on Pi 5) and Linux hardware watchdog (`bcm2835_wdt`).
   - Requires basic Linux/systemd familiarity to set up and maintain.
-  - **Not UL 508A listed as a safety controller** — strictly requires the hardwired safety relay loop below.
+  - **Non-listed studio prototype — not UL 508A / FM listed as a safety controller:** Strictly requires the hardwired safety relay loop below plus a separate NFPA 211 Class A auxiliary bypass chimney (for formal commercial/institutional NFPA 86 & UL 508A AHJ sign-off, use a shop-labeled UL 508A panel with an FM/UL-listed excess-temperature limit controller as in Option (c)/(d) or `custom_fab_deluxe`).
 
 ### Option (b): ESP32 / RP2040 / Arduino Opta Industrial Microcontroller
 - **How it works:** Runs a deterministic bare-metal/FreeRTOS C++ loop (`50–100 ms` tick) with hardware watchdog timer (`WDT`), reading 4–20 mA / thermocouple inputs and commanding the VFD via RS-485 Modbus RTU or `0–10 V` analog output, while streaming telemetry over Wi-Fi/Ethernet/MQTT.
@@ -108,7 +108,7 @@ All prices below reflect realistic 2025–2026 US single-unit distributor estima
 | **6** | Enclosure & Power | **24VDC DIN Circuit Breakers / Fuse Blocks & Terminal Strip** | AutomationDirect `DN-F6L24` + `WMZT1C04` (4A/2A) | Separates safety-loop 24V branch from Pi/sensor 24V branch | 1 | $48 | $48 |
 | **7** | Modbus RTU Field I/O | **Galvanically Isolated USB-to-RS485 Adapter (FTDI)** | Waveshare `USB TO RS485` (Industrial Isolated, `FT232RL`, TVS/ESD) | `2500 Vrms` isolation protects Pi USB from VFD ground loops; `/dev/ttyUSB0` | 1 | $24 | $24 |
 | **8** | Modbus RTU Field I/O | **Modbus RTU 8-Ch Analog Input (`4–20 mA` / `0–10V`) Module** | Waveshare `Modbus RTU Analog Input 8CH` *(or ICP DAS `M-7017`)* | DIN-rail 24VDC, 12/16-bit ADC, reads draft, flow, pH, VFD feedback | 1 | $58 | $58 |
-| **9** | Modbus RTU Field I/O | **Modbus RTU Thermocouple / RTD Input Module** | Waveshare `Modbus RTU Thermocouple` / ICP DAS `M-7018Z` *(8-ch TC/RTD)* | Reads Type-K flue TC (`2400°F`) + Pt100 quench exit RTD (`184–210°F`) w/ cold-junction comp | 1 | $65 | $65 |
+| **9** | Modbus RTU Field I/O | **Modbus RTU Thermocouple / RTD Input Module** | Waveshare `Modbus RTU Thermocouple` / ICP DAS `M-7018Z` *(8-ch TC/RTD)* | Reads Type-K flue TC (`2400°F`) + Pt100 quench exit RTD (`184–200°F`) w/ cold-junction comp | 1 | $65 | $65 |
 | **10** | Modbus RTU Field I/O | **Modbus RTU 8-Ch Relay + Analog Output (`0–10V` / `4–20 mA`) Module** | Waveshare `Modbus RTU Relay (D)` + `Modbus RTU Analog Output 8CH` | Drives quench proportional valve (`4–20 mA`), alarm strobe, & Pi-OK series relay | 1 | $75 | $75 |
 | **11** | Process Sensors | **Type-K Mineral-Insulated Flue Thermocouple + Ceramic/Inconel Sheath** | AutomationDirect `THMK-H06L06-01` (Inconel 600 / Alumina protection tube) | Rated `>= 2300–2500°F` for Stage 1 quench inlet flue gas | 1 | $72 | $72 |
 | **12** | Process Sensors | **Pt100 3-Wire RTD + 316L/PTFE-Coated Thermowell** | AutomationDirect `RTD1-S04-01` + `316L` / PTFE thermowell | Fast-response quench exit temp measurement (`184°F` nom., `188°F` PID SP) | 1 | $68 | $68 |
@@ -154,7 +154,7 @@ Every element in the safety chain is wired **Normally-Closed (NC) / Active-High-
   - `K_SAFE` Contact 2 opens **VFD Run-Enable / STO** → **blower halts immediately** regardless of what the Raspberry Pi or Modbus bus commands!
   - `K_SAFE` Contact 3 (`NC` auxiliary) powers the **24 VDC Alarm Horn/Strobe** (or battery-backed buzzer) and signals the Raspberry Pi digital input that a hardware trip occurred.
 - **Software Supervision Layer (Secondary Defense-in-Depth):**
-  - A **Pi-Supervised Relay (`K_PI_OK`, wired de-energize-to-trip)** can optionally sit in series with `K_SAFE`'s damper/VFD contacts (or trigger the safety relay drop-out): if `kilnscrub daemon` detects `QuenchOutletTemp >= 200–210°F`, `WaterFlow < 0.25 GPM`, `|Draft| > 1.0 inWC`, or `Modbus sensor fault > 5 s`, it drops `K_PI_OK` AND commands VFD = `0%` over RS-485.
+  - A **Pi-Supervised Relay (`K_PI_OK`, wired de-energize-to-trip)** can optionally sit in series with `K_SAFE`'s damper/VFD contacts (or trigger the safety relay drop-out): if `kilnscrub daemon` detects `QuenchOutletTemp >= 200°F`, `WaterFlow < 0.25 GPM`, `|Draft| > 1.0 inWC` (`> 2.5 inWC` during active **Stoke Hold**), or `Modbus sensor fault > 5 s`, it drops `K_PI_OK` AND commands VFD = `0%` over RS-485.
   - **Crucially:** Even if the Raspberry Pi crashes completely, freezes, loses its SD card, or has a bug commanding `VFD = 100%` and `Damper = CLOSED`, the **independent hardwired `K_SAFE` loop still opens the bypass damper and kills the VFD** on `>= 200°F`, water loss, E-stop, or power loss!
 
 ### 3.2 Mermaid Architecture & Safety Override Diagram
@@ -255,7 +255,7 @@ flowchart LR
      +24V (F1) ──[K_SAFE NO #4]──> Modbus DI Channel 0 (Pi sees hardware trip in dashboard)
 
 ====================================================================================================
-  RS-485 MODBUS RTU BUS (19200-8N1 default; 9600-8N1 optional, Belden 3105A Shielded Twisted Pair, 120Ω End Terminators)
+  RS-485 MODBUS RTU BUS (19200-8N1 default; 8E1/8O1/8N2 selectable; Belden 3105A STP, 120Ω Terminators)
 ====================================================================================================
   [Raspberry Pi 4B] ──USB──> [Isolated USB-RS485 (FT232RL)]
                                   │  A(+) / B(-) / GND (Shield grounded at panel end ONLY)
@@ -280,3 +280,6 @@ flowchart LR
 2. **Single-Point Shield Grounding & EMI Hygiene:** Keep `240 VAC` VFD power cables and `U/V/W` motor leads at least **6 inches** away from `4–20 mA`, thermocouple, and RS-485 cables (cross at `90°` only). Terminate shielded VFD motor cable at both VFD PE ground and motor frame; terminate RS-485 and `4–20 mA` cable shields at the **control panel ground bus ONLY** to prevent ground loops.
 3. **Draft Transmitter Condensation Trap:** Mount the Dwyer `±2 inWC` transmitter *above* the kiln flue tap with a sloped `1/4"` stainless impulse tube + small vertical condensate/ash drip leg so `2400°F` radiant heat and moisture never reach the silicon pressure diaphragm.
 4. **Gravity Emergency Quench Tank (3–5 Min Holdup):** Pair the hardwired safety loop with an elevated `5-gal` gravity water tank + **Normally-Open (NO) 24VDC brass/SS solenoid valve** powered by `K_SAFE`. During a sudden power failure or pump trip, the NO solenoid opens instantly by gravity while the Belimo spring-return bypass damper finishes its `10–20 s` travel to 100% open — preventing any momentary `2400°F` thermal slug from reaching Stage 3 CPVC/PP.
+5. **Multi-Slave RS-485 Framing, EMI Retries & Wood-Kiln Stoke Hold (`modbus_hal.go`, `controller.go`):**
+   - **Per-Node Slave IDs & Parity:** Set `"parity": "N"` (`8N1`), `"E"` (`8E1`, Modbus V1.02 standard), `"O"` (`8O1`), or `"N2"` (`8N2`), `"max_retries": 1` (retries single-frame EMI CRC spikes without masking persistent bus loss), and per-register `"slave_id"`, `"use_holding"`, `"temp_unit"` (`"F"`/`"C"`/`"K"`), `"blower_vfd_slave_id": 2`, `"quench_valve_slave_id"`, and `"coil_slave_id"` when polling Slave 1 (field I/O) and Slave 2 (`GS21` VFD) on the same twisted pair.
+   - **Wood-Stoking / Door-Open VFD Hold (`POST /api/control/stoke-hold`):** Engaging Stoke Hold before opening a wood firebox door or salt port freezes `BlowerVFD` speed and resets the draft PID integrator (preventing `100%` VFD windup or nuisance `EXCESSIVE_DRAFT` trips on `+1.0 to +2.5 inWC` stoke puffs) while keeping Stage 1 quench spray modulation (`min_output: 0.35`) and `>= 200°F` / `< 0.25 GPM` / sensor-fault hard trips 100% active.
