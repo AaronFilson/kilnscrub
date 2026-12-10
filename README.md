@@ -12,7 +12,7 @@
   - **Welded Sheet Metal (`welded_dxf`):** Unfolded R12 `.dxf` fabrication cut patterns + binary `.stl` 3D meshes.
   - **Pro Deluxe (`custom_fab_deluxe`):** Back-purged TIG 316L / Alloy C-276, ASME B16.5 Class 150 flanges, filament-wound FRP column, UL 508A shop-labeled control panel with FM/UL-listed NFPA 86 excess-temp limit, `-22 dBA` acoustic enclosure, plus energy/water savers (**Ceramic/SiC Condensing Plume Reclaimer `150°F`**, **Variable-Throat Venturi + VFD Turndown**, and **Stage 1 Water-Jacket Pre-Cooler** *(concept trade study — ASME Sec. I/VIII code stamp required)*).
   - **Local Ceramic / Off-Grid Masonry (`local_ceramic_masonry`, `0 W`):** All-ceramic `>1,800°F` meltdown-immune firebrick/SWG towers across **10 global urban pottery hubs** (including `3,400 m` / `66.8 kPa` Andean altitude buoyancy compensation), **Stage 0 Passive Secondary-Air Masonry Tar Afterburner (`>750°C`, `0 W`)**, **4 zero-electricity draft modes** (`natural_chimney`, quiet `6 psig` catering steamer + `4.2 m` standpipe, `20 psig` LP coil, `60 psig` certified non-IBR baby boiler), **4 waste-heat boiler & steam-pump options** (Forbes Marshall PPCP, cold-water syphon, or **High-Capture Zero-Pump Ground Sump Pools + `1.4 m` Co-Current Trough + 2-Stage Ceramic Sieve at `~96.8%` HCl / `~78%` NaCl / `0 W`**), and **5 regional alkalis** (`soda_ash`, `slaked_lime`, zero-scaling `trona_kanwa`, `$0` `wood_ash_lye`, `baking_soda`).
-- **Accessible Guided Web Studio (`kilnscrub ui`, default `127.0.0.1:8888`):** Single-binary embedded Next.js 15 + React 19 + offline Three.js (`0.170.0`) app with **Guided Setup vs. All Controls** sidebar modes, a first-time **"How It Works"** 4-stage visual tour, realistic 3D cutaway & animated particle flow, detailed **2D Cutaway & P&ID Blueprint** view with SVG download, **4-chapter Build & Firing Guide** workbook (Site Readiness, COTS BOM, Step-by-Step Build Guide, interactive Firing-Day Checklist), and **Shop Plans & Cut Sheets** with 5 toggleable systems layers.
+- **Accessible Guided Web Studio (`kilnscrub ui`, default `127.0.0.1:8888`):** Single-binary embedded Next.js 16 + React 19 + offline Three.js (`0.170.0`) app with **Guided Setup vs. All Controls** sidebar modes, a first-time **"How It Works"** 4-stage visual tour, non-destructive **Special-Case Informative Study (`Chimney-Top Spray Box`)** toggle, realistic 3D cutaway & animated particle flow, detailed **2D Cutaway & P&ID Blueprint** view with SVG download, **4-chapter Build & Firing Guide** workbook (Site Readiness, COTS BOM, Step-by-Step Build Guide, interactive Firing-Day Checklist), and **Shop Plans & Cut Sheets** with 5 toggleable systems layers.
 - **One-Click CAD, BOM & Tailored Build Packets (`.zip`):** Export `.stl`, `.dxf`, CSV/Markdown BOMs, or an 8–12 file Build Packet `.zip` tailored to your exact build path and control tier.
 - **Active Closed-Loop PID & Fail-Safe Safety Controller (`kilnscrub daemon`):** Pure-Go PID draft and quench controller with `200°F` / `<0.25 GPM` / sensor-fault fail-open bypass interlocks, wood-kiln **Stoke / Door-Open VFD Hold** (`POST /api/control/stoke-hold`), real-time SSE telemetry dashboard, built-in simulation HAL with fault injection, and multi-slave **Modbus RTU** RS-485 hardware support (`8N1`/`8E1`/`8O1`/`8N2`, per-register `SlaveID`/`TempUnit`, transient EMI CRC retry).
 
@@ -207,10 +207,10 @@ Remove-Item Env:GOOS, Env:GOARCH
     - **`steam_ejector_hp` (`60 psig` / `4.14 barg` Certified Baby Boiler Hydro-Sonic Ejector):** Expands `~54 kg/hr` steam from a factory-certified **Non-IBR (`<= 25 L`) / KEBS / ASME commercial baby steam boiler** through a `5.0–5.1 mm` *de Laval* nozzle at **`~709–739 m/s` (`Mach 1.49–1.56`)**, shearing gravity-fed scrub water into `14–30 µm` micro-droplets + condensation nucleation to achieve **`98.5%` `HCl`**, **`96.5%` coarse ash**, and **`80%` submicron `NaCl`** capture at **`0 W`** electric (approaching an industrial electric venturi).
   - **Mandatory Certified-Steamer/Boiler & Standpipe/PRV Safety Boundary (`ASME BPVC Section I`):** **Uncertified DIY welded steel drum boilers or converted LPG cylinders remain 100% REJECTED** due to stored flashing-water pressure-vessel rupture hazard (and any fired vessel `> 15 psig` falls under ASME BPVC Section I power-boiler stamping rules). Subsonic `6 psig` mode requires a factory-certified `12–15 psig` commercial catering stainless steamer fitted with **both** an unvalved `4.2 m` open hydrostatic water-column relief standpipe (`S2`, physically capping pressure at `6.0 psig` with zero moving parts) and a backup `10–15 psig` brass PRV; LP/HP steam modes strictly require code-stamped (`< 2 L` U-1A) seamless monotube flash coils or factory-certified commercial baby boilers (`<= 25 L` Non-IBR / KEBS / ASME) equipped with a stamped ASME/IBR/KEBS spring-loaded PRV (`<= MAWP`), `1.5× MAWP` cold hydrostatic proof test, pressure gauge on brass siphon, feedwater check valve, insulated steam header `S1`, and an open atmospheric `0 psig` feedwater tank.
   - **Overhead Kentank / Sintex Gravity Tank & Manual/Hybrid Pumping:** Elevated `210–500 L` overhead tank on a diagonally braced `3.5 m` (`11.5 ft`, `~5 PSI`) stand feeds a clog-proof gravity trickle pan (`4–6 L/min`), refilled via **`~6–12 min/hr`** on a MoneyMaker treadle or cast-iron semi-rotary hand wing pump (`0 W`) — or switched to a local `0.5 HP` `230V 50Hz` domestic monoblock pump with automatic `45–60 min` blackout gravity ride-through.
-  - **Local Alkalis (`--local-alkali`):** Models exact stoichiometry and local pricing for **Lake Magadi / Mumbai Washing Soda (`soda_ash`, `Na₂CO₃`)**, **Slaked Lime / Chuna (`slaked_lime`, `Ca(OH)₂` with honest `CO₂`→`CaCO₃` scaling mitigation)**, **`$0` Potter's Own Wood-Ash Potash Lye (`wood_ash_lye`, `K₂CO₃`)**, and **Bulk Baking Soda (`baking_soda`, `NaHCO₃`)**.
+  - **Local Alkalis (`--local-alkali`):** Models exact combined `HCl + SO₂` stoichiometry and local pricing across **5 regional alkalis**: **Lake Magadi / Mumbai Washing Soda (`soda_ash`, `Na₂CO₃`)**, **Slaked Lime / Chuna (`slaked_lime`, `Ca(OH)₂` with honest `CO₂`→`CaCO₃` & `CaSO₃` scaling mitigation)**, **Natural Trona / *Kanwa* / *Tequesquite* (`trona_kanwa`, `Na₂CO₃·NaHCO₃·2H₂O`, zero-scaling `3 eq/mol`)**, **`$0` Potter's Own Wood-Ash Potash Lye (`wood_ash_lye`, `K₂CO₃`)**, and **Bulk Baking Soda (`baking_soda`, `NaHCO₃`)**.
 - **Custom Fabrication Deluxe Mode (`--build-path custom_fab_deluxe`, Phase 9, see [`docs/CUSTOM_FAB_DELUXE_GUIDE.md`](docs/CUSTOM_FAB_DELUXE_GUIDE.md)):** Institutional/production-grade turnkey shop-fabricated specification (available via CLI `--build-path custom_fab_deluxe` or 1-click **Apply Custom Fab Deluxe** in the web UI):
-  - **TIG / FRP / ANSI Flanged Hardware:** Back-purged TIG-welded heavy-gauge 316L SS or Alloy C-276 hot stages with machined **ANSI/ASME B16.5 Class 150** lap-joint flanges + PTFE envelope gaskets, `2×` flanged borosilicate sight glasses, `2×` bolted NFPA 91 quick-release cleanout doors, `1"` ceramic-fiber + SS hot-flue insulation jacket, filament-wound Derakane vinyl-ester FRP absorber column with bolted packing access manway & removable 3-pass chevron cassette, welded `2"×2"×3/16"` structural steel forklift skid, UL 508A NEMA 4X pre-wired control panel, and flooded-suction magnetic-drive chemical recirculation pump (`+$6,447` delta on `wood_salt_24` vs. baseline No-Weld COTS).
-  - **Acoustic Baffling (`-22 dBA` Total Attenuation):** Adds a `2"` Rockwool TEFC Z-labyrinth blower baffle box on neoprene isolation mounts (`-9 dBA` extra attenuation on top of the tuned stack silencer, dropping `wood_salt_24` from `78.7 → 56.7 dBA @ 3 ft` and **`34.2 dBA @ 40 ft`** property line).
+  - **TIG / FRP / ANSI Flanged Hardware:** Back-purged TIG-welded heavy-gauge 316L SS or Alloy C-276 hot stages with machined **ANSI/ASME B16.5 Class 150** lap-joint flanges + PTFE envelope gaskets, `2×` flanged borosilicate sight glasses, `2×` bolted NFPA 91 quick-release cleanout doors, `1"` ceramic-fiber + SS hot-flue insulation jacket, filament-wound Derakane vinyl-ester FRP absorber column with bolted packing access manway & removable 3-pass chevron cassette, welded `2"×2"×3/16"` structural steel forklift skid, UL 508A shop-labeled NEMA 4X control panel with FM/UL-listed NFPA 86 excess-temperature limit controller, and flooded-suction magnetic-drive chemical recirculation pump (`+$6,108` delta on `wood_salt_24` vs. baseline No-Weld COTS).
+  - **Acoustic Baffling (`-22 dBA` Total Attenuation):** Adds a `2"` Rockwool TEFC Z-labyrinth blower baffle box on neoprene isolation mounts (`-9 dBA` extra attenuation on top of the tuned stack silencer, dropping `wood_salt_24` from `78.9 → 56.9 dBA @ 3 ft` and **`34.4 dBA @ 40 ft`** property line).
   - **Full Systems Installation Plan Viewer & 3D WebGL Skid/Pump/Baffling Overlay:** Populates `shop_plan.json` and the browser **Shop Plans & Cut Sheets** tab with **5 toggleable visual SVG layers** (**Electrical & Wiring**, **Pumps & Hosing**, **Bracing & Mounting**, **Clearances & Codes**, **Sound Baffling**) across both Elevation and Plan views, **4 engineering schedule tables** (Electrical Circuits, Pumps & Plumbing/Hosing, Structural Bracing & Anchors, Sound Baffling & dBA Budget), and a toggleable **3D WebGL Skid, Pump & Baffling** overlay in the 3D Studio viewport.
 - **Selectable Stage Design & Cost-Saving Options (Phase 7):** Mix and match trade-study architectures with live BOM cost deltas, footprint savings, and physics recalculation (see [`docs/STAGE_DESIGN_OPTIONS.md`](docs/STAGE_DESIGN_OPTIONS.md)):
   - **Stage Alignment:** `inline_id_blower` (negative-pressure wet ID blower) vs. `eductor_dry_fan` (dry ambient radial fan driving a vertical downflow static venturi eductor + `90°` cyclonic sweep elbow into an enlarged Stage 3 packed bed — eliminates wet-blower corrosion and adds `~40°F` CPVC thermal margin; outdoor-only due to positive bed pressure).
@@ -266,7 +266,7 @@ kilnscrub presets --json
 
 Evaluates a preset (`--preset`, default `wood_salt_24`) or saved `project.json` (`--project`), prints the COTS + Stage Options + Closed-Loop Recirculation + Shop Plan + Urban Readiness summary (including bulk `15 lb` / `50 lb` baking soda over `salting_hours` and bare vs. squirrel-cage diluted plume reach), and either prints the tailored Markdown Build Guide to stdout or writes `BUILD_GUIDE.md` and `OPERATIONS_CHECKLIST.md` to `--out <dir>`.
 
-**Optional Phase 7–10 Build Path, Stage, Budget & Local/Off-Grid Flags (shared by `guide` and `packet`):**
+**Optional Build Path, Stage, Budget & Local/Off-Grid Flags (shared by `guide` and `packet`, alongside all core sizing flags from `kilnscrub design`):**
 
 | Flag | Values / Default | Description |
 |---|---|---|
@@ -280,7 +280,7 @@ Evaluates a preset (`--preset`, default `wood_salt_24`) or saved `project.json` 
 | `--local-afterburner` | `false` \| `true` | Phase 16 Stage 0 passive secondary-air firebrick checkerwork smoke-burner / tar afterburner (`>750°C`, `0 W`, `+0.015 inWC`) + Pool #1 tar-skimming weir (cracks `70–85%` of coal/peat/PKS tars before Stage 1; see [`docs/PHASE16_GLOBAL_URBAN_POTTERY_FUELS.md`](docs/PHASE16_GLOBAL_URBAN_POTTERY_FUELS.md)) |
 | `--deluxe-condensing-reclaimer` | `false` \| `true` | Phase 13/14 Deluxe upgrade (`+$2,850`): ceramic-coated / sintered-SiC condensing plume abater (`150°F` + outdoor dry-cooler + CPVC acidic condensate return; `~55–68%` evap water reclaimed, `>70%` winter plume reduction) |
 | `--deluxe-variable-throat-vfd` | `false` \| `true` | Phase 13 Deluxe upgrade (`+$1,450`): auto variable-throat venturi + VFD turndown (`~55–68%` blower kWh saved, `-10 dBA` off-peak) |
-| `--deluxe-stage1-heat-recovery` | `false` \| `true` | Phase 13 Deluxe upgrade (`+$1,650`): Stage 1 water-jacketed quench pre-cooler & studio heat reclaimer (`~40%` less evap water + `~18–35 kW` heat) |
+| `--deluxe-stage1-heat-recovery` | `false` \| `true` | Phase 13 Deluxe upgrade (`+$1,765` on `24 cu.ft.`): Stage 1 water-jacketed quench pre-cooler & studio heat reclaimer (`~30–40%` less evap water + `~18–28 kW` heat; *concept trade study — ASME BPVC Sec. I/VIII code stamp required*) |
 | `--salting-hours` | *(preset default, e.g. `3.0`)* | Active peak salting window in hours (`2–4 hrs` typical in salt mode) |
 | `--alignment` | `inline_id_blower` \| `eductor_dry_fan` | Inline wet ID blower vs. dry-fan vertical downflow static eductor |
 | `--bed-layout` | `single_column` \| `parallel_manifold` | Single large packed column vs. shell-less Uniseal parallel pipe manifold |
@@ -337,7 +337,9 @@ Sizes all four scrubber stages from kiln firing parameters (optionally seeded by
 | `--kiln-volume` | `24` | Kiln interior volume (`cu.ft.`) |
 | `--peak-temp` | `2400` | Peak kiln exit gas temperature (`°F`) |
 | `--salt-rate` | `2.0` | `NaCl` salt introduction rate (`lbs/hr`) |
-| `--fuel` | `wood_salt` | Fuel stoichiometry: `wood_salt`, `wood`, `gas_salt`, `gas` |
+| `--fuel` | `wood_salt` | Fuel stoichiometry: `wood_salt`, `wood`, `gas_salt`, `gas`, `coal_salt`, `coal`, `peat_salt`, `peat`, `biomass_ag_salt`, `biomass_ag` |
+| `--fuel-sulfur-pct` | `0` | Override fuel mass sulfur content `%` (e.g., `2.0` for coal; `0` uses fuel default) |
+| `--ambient-pressure` | `101325` | Ambient barometric pressure in `Pa` (e.g., `101325` sea level, `66800` Cusco `3,400 m`) |
 | `--throat-vel` | `70` | Venturi throat gas velocity (`m/s`, typical `50–90 m/s`) |
 | `--lg` | `0.0012` | Venturi liquid-to-gas volumetric ratio (`m³/m³`) |
 | `--hcl-removal` | `0.99` | Target fractional `HCl` removal efficiency in `(0, 1)` |
@@ -365,8 +367,8 @@ Stage 1 - Adiabatic Quench Tower (316L Stainless Steel)
 
 Stage 2 - Wet Venturi Scrubber (316L Stainless Steel)
   Throat & Spray            : D_th=0.047 m (1.85 in) | v_th=70.0 m/s | L/G=0.0012 (2.30 GPM)
-  Calvert d50               : NaCl fume 0.214 um | Wood ash 0.199 um
-  Overall Capture & dP      : NaCl 84.2% | Wood ash 96.5% | dP=18.88 inWC (4703 Pa)
+  Calvert d50               : NaCl fume 0.214 um | Wood ash 0.199 um | Wood smoke (f=0.25) 0.660 um
+  Overall Capture & dP      : NaCl 84.2% | Wood ash 96.5% | Wood smoke PM2.5 18.1% | dP=18.88 inWC (4703 Pa)
 
 Stage 3 - Packed-Bed HCl Absorber & Demister (CPVC / Polypropylene)
   Column & Packing          : D=0.300 m (11.8 in) x H=2.950 m (9.68 ft) | Z_pack=1.050 m (1" PP Pall Rings)
@@ -376,10 +378,12 @@ Stage 3 - Packed-Bed HCl Absorber & Demister (CPVC / Polypropylene)
 Stage 4 - Induced-Draft Blower (FRP / Polypropylene Housing, 316L SS Wheel)
   Duty Point                : 269.7 ACFM @ 21.21 inWC (5284 Pa) | Kiln draft setpoint -0.050 inWC
   dP Breakdown (inWC)       : Duct 0.17 | Quench 0.41 | Venturi 18.88 | Bed 1.44 | Demister 0.26 | Draft 0.05
-  Power & Wheel             : 1.45 shaft HP -> 2.00 HP motor (eta 62%) | Wheel 0.640 m (25.2 in) @ 3510 RPM
+  Power & Wheel             : 1.45 shaft HP (2.17 HP cold start) -> 2.00 HP motor (eta 62%) | Wheel 0.640 m (25.2 in) @ 3510 RPM
 
 Skid Envelope               : L=3.62 m x W=1.36 m x H=3.25 m (11.9 x 4.5 x 10.7 ft) | Duct D=0.178 m (7.0 in) | Area=4.92 m2
-Warnings                    : none
+Warnings (2):
+  - REFRACTORY HOT-DUCT REQUIREMENT (2400 F INLET): Bare 14-ga 316L stainless loses structural strength and oxidizes rapidly above 1,600-1,700 F (melting ~2,500 F) — line the kiln-to-Stage-1 transition flue and bypass tee with >=2.5" insulating firebrick (IFB) or castable refractory up to the wetted quench zone.
+  - COLD-AIR STARTUP DENSITY OVERLOAD GUARD: Cold dry ambient air at light-off requires 2.17 BHP at full RPM (vs 1.45 BHP on hot 184 F humid gas, 2.00 HP motor) — limit VFD frequency <=75% Hz (or throttle blast gate) until quench gas warms above 150 F.
 ```
 
 Emit machine-readable JSON for downstream tooling:
@@ -395,13 +399,15 @@ kilnscrub design --kiln-volume 24 --peak-temp 2400 --salt-rate 2.0 --json > desi
 Generates fabrication deliverables from the sized scrubber design:
 
 - `scrubber.stl` — Binary STL 3D assembly mesh in millimeters with outward unit normals.
-- `scrubber.dxf` — AutoCAD R12 DXF with unfolded sheet-metal cylinder wraps and exact frustum/cone developments for the venturi converging/diverging transitions.
-- `bom.csv` — Spreadsheet-ready Bill of Materials with quantities, materials, total line-item weights (`kg`), and budgetary USD estimates.
+- `scrubber.dxf` — AutoCAD R12 DXF with neutral-axis (`K = 0.5`) unfolded sheet-metal cylinder wraps, laser/plasma port cutouts, circular vessel end-cap blanks, ANSI Class 150 bolt-hole flange rings, and exact frustum/cone developments for the venturi converging/diverging transitions.
+- `bom.csv` — Spreadsheet-ready Bill of Materials with quantities, materials (including 316L SS vs. Alloy C-276 superalloy density & cost scaling), total line-item weights (`kg`), and budgetary USD estimates.
 - `bom.md` — Formatted Markdown Bill of Materials with fabrication and safety notes.
+
+*(Note: When `--preset` or `--project` selects a `local_ceramic_masonry` design, `kilnscrub export` writes the tailored local ceramic `bom.csv` and `bom.md` and skips inapplicable welded sheet-metal `.stl`/`.dxf`; use `kilnscrub packet` for masonry `shop_plan.svg` and build guides.)*
 
 **Flags:**
 
-Accepts all sizing flags from `kilnscrub design` (`--preset`, `--project`, `--kiln-volume`, `--peak-temp`, `--salt-rate`, `--fuel`, `--throat-vel`, `--lg`, `--hcl-removal`, `--draft`) plus:
+Accepts all sizing flags from `kilnscrub design` (`--preset`, `--project`, `--kiln-volume`, `--peak-temp`, `--salt-rate`, `--fuel`, `--fuel-sulfur-pct`, `--ambient-pressure`, `--throat-vel`, `--lg`, `--hcl-removal`, `--draft`) plus:
 
 | Flag | Default | Description |
 |---|---|---|
@@ -417,10 +423,10 @@ kilnscrub export --kiln-volume 24 --peak-temp 2400 --salt-rate 2.0 --out ./out
 
 ```text
 wrote out/scrubber.stl (332484 bytes)
-wrote out/scrubber.dxf (14847 bytes)
-wrote out/bom.csv (3553 bytes)
-wrote out/bom.md (5066 bytes)
-BOM summary: 18 items | 306.2 kg total | $9142.60 est. USD
+wrote out/scrubber.dxf (17297 bytes)
+wrote out/bom.csv (3868 bytes)
+wrote out/bom.md (5513 bytes)
+BOM summary: 18 items | 346.7 kg total | $10140.60 est. USD
 ```
 
 ---
@@ -428,9 +434,9 @@ BOM summary: 18 items | 306.2 kg total | $9142.60 est. USD
 ### `kilnscrub daemon`
 
 Runs the active closed-loop PID controller managing:
-- **Kiln draft loop:** Low-pass filtered (`0.5 Hz` / `318.3 ms`) differential pressure feedback driving the blower VFD (`0–100%`) via anti-windup PID.
-- **Quench cooling loop:** Quench outlet RTD feedback driving the modulating spray water valve (`0–100%`) via anti-windup PID.
-- **Fail-safe bypass interlock:** Continuously evaluates sensor validity, quench outlet temperature, spray water flow, and draft magnitude before applying actuator commands.
+- **Kiln draft loop:** Low-pass filtered (`0.5 Hz` / `318.3 ms`) differential pressure feedback driving the blower VFD (`0–100%`) via anti-windup PID, with optional wood-kiln **Stoke / Door-Open VFD Hold** (`SetStokeHold` / `POST /api/control/stoke-hold`) that freezes VFD speed, resets the draft integrator, and widens transient stoke-puff draft tolerance (`1.0 → 2.5 inWC`) while keeping Stage 1 quench cooling and `200°F` / `<0.25 GPM` / sensor-fault safety trips active.
+- **Quench cooling loop:** Quench outlet RTD feedback driving the modulating spray water valve (`35–100%`, `min_output: 0.35` so PID turndown never self-trips the `<0.25 GPM` low-flow switch) via anti-windup PID.
+- **Fail-safe bypass interlock & Multi-Slave Modbus RTU:** Continuously evaluates sensor validity, quench outlet temperature, spray water flow, and draft magnitude before applying actuator commands; supports multi-drop RS-485 topologies with configurable serial framing (`parity`: `"N"` `8N1`, `"E"` `8E1`, `"O"` `8O1`, `"N2"` `8N2`), `max_retries` transient EMI CRC/short-frame retry, and per-register `slave_id`, `use_holding`, and `temp_unit` (`"F"`/`"C"`/`"K"`) overrides.
 
 **Flags:**
 
@@ -529,10 +535,10 @@ Prints the build version embedded via `-ldflags "-X main.version=..."` (`kilnscr
 
 ## Web Dashboard & HTTP API
 
-The encapsulated Next.js 15 TypeScript web application (`web/` → statically exported to `internal/web/static/` and embedded directly into the single Go binary via `//go:embed all:static`, with **Three.js 0.170.0 + OrbitControls bundled offline**) provides four workspace tabs out of the box when running `kilnscrub ui`:
+The encapsulated Next.js 16 TypeScript web application (`web/` → statically exported to `internal/web/static/` and embedded directly into the single Go binary via `//go:embed all:static`, with **Three.js 0.170.0 + OrbitControls bundled offline**) provides four workspace tabs out of the box when running `kilnscrub ui`:
 
 1. **Design & 3D Studio (Guided Beginner-Friendly + Full Engineering Modes)**
-   - **Guided Setup vs. All Controls Sidebar (Phase 17):** Newcomers follow a calm 3-step flow (**1. Start From a Kiln Preset** → **2. Your Kiln & Fuel** → **3. Build Style & Power**), while collapsible accordions (**Hardware & Layout**, **Backyard & Utilities**, **Boiler & Pump**, **Global Coal/Peat Examples**, and **Advanced Engineering Parameters**) keep every parameter one click away — or toggle **All Controls** to open every setting at once.
+   - **Guided Setup vs. All Controls Sidebar (Phase 17):** Newcomers follow a calm 3-step flow (**1. Start From a Kiln Preset** [including the non-destructive **Chimney-Top Spray Box (As-Built Audit)** toggle & seed chips] → **2. Your Kiln & Fuel** → **3. Build Style & Power**), while collapsible accordions (**Hardware & Layout**, **Backyard & Utilities**, **Boiler & Pump**, **Global Coal/Peat Examples**, and **Advanced Engineering Parameters**) keep every parameter one click away — or toggle **All Controls** to open every setting at once.
    - **Hero-First 3D & 2D Interactive Studio:** Opens with a dismissible **"? How It Works"** 4-stage visual explainer, **4 clean summary KPI tiles** (Cost & Power, Smoke & Salt Capture, Acid Neutralization `HCl`/`SO₂`, Cooling & Safety), and the interactive **3D Model / 2D Blueprint** viewport directly above the fold. Includes realistic Three.js (`0.170.0`) cutaway geometry, animated gas/mist/steam flow particles, **Detailed 2D Cutaway & P&ID SVG** (with plumbing/controls layers & SVG export), stage-focus camera chips with a live plain-English explainer caption, and a tidy **Display ▾** popover.
    - **Organized Deep-Dive Tabs Below Viewport:** Switch cleanly between **Site Checks & Mode Summary** (6 traffic-light backyard readiness cards + active Deluxe/Off-Grid highlights), **Performance Charts** (pressure drop breakdown, Calvert capture curve, fan vs. system curve), and **Safety & Engineering Notices**.
    - **Clean Topbar & `Export ▾` Menu:** Houses `Save/Load project.json`, `STL`, `DXF`, and `BOM CSV` exports neatly beside the `in/ft ↔ mm/m` unit switch and primary **Build Packet (`.zip`)** button.
@@ -541,7 +547,7 @@ The encapsulated Next.js 15 TypeScript web application (`web/` → statically ex
 3. **Shop Plans & Cut Sheets (Full Systems Installation Plan Viewer)**
    - Complete in-browser engineering blueprint viewer with zero external CAD software required: switch between the **Detailed 2D P&ID Cutaway** and clickable **Numbered Blocks** schematic, toggle **5 Visual System Layers** (**Electrical & Wiring**, **Pumps & Hosing**, **Bracing & Mounting**, **Clearances & Codes**, **Sound Baffling**), inspect **4 Installation Schedule Tables** + **Parts Legend** + unfolded **Flat-Pattern Cut Sheets**, toggle `in`/`mm`, **Download SVG**, and **Print Shop Plan**.
 4. **Live Control & Telemetry**
-   - Real-time **Server-Sent Events (SSE)** stream (`SSE LIVE` / `CONNECTING` / `OFFLINE`) with active HAL mode badge (`SIM` / `MODBUS`), high-visibility safety interlock banner (`NORMAL`, `WARNING`, or `INTERLOCK TRIPPED — BYPASS DAMPER OPEN`) with **Reset Interlock**, live KPI cards, rolling SVG strip charts, live setpoint controls, and simulation fault-injection buttons when running against `sim` HAL.
+   - Real-time **Server-Sent Events (SSE)** stream (`SSE LIVE` / `CONNECTING` / `OFFLINE`) with active HAL mode badge (`SIM` / `MODBUS`), high-visibility safety interlock banner (`NORMAL`, `WARNING`, or `INTERLOCK TRIPPED — BYPASS DAMPER OPEN`) with **Stoke / Door-Open VFD Hold** and **Reset Interlock**, `0 W` Off-Grid Local Ceramic advisory banner when previewing the simulator from a zero-electricity project, live KPI cards, rolling SVG strip charts, live setpoint controls, and simulation fault-injection buttons when running against `sim` HAL.
 
 ### HTTP API Summary
 
@@ -571,17 +577,20 @@ The encapsulated Next.js 15 TypeScript web application (`web/` → statically ex
 
 ### Material Selection & Service Cautions
 
+- **Refractory Hot-Flue Lining & Reduction `CO` Safety (`> 1650°F` / `10,000–50,000 ppm CO`):**
+  - Bare 14-ga 316L stainless oxidizes rapidly and loses structural strength above `1,600–1,700°F` (`melting ~2,500°F`); line the kiln-to-Stage-1 transition duct and bypass tee with `>= 2.5"` insulating firebrick (IFB) or castable refractory up to the wetted quench zone and provide a separate NFPA 211 Class A auxiliary bypass chimney.
+  - Sub-stoichiometric reduction firings generate `1–5%` (`10,000–50,000 ppm`) unburned carbon monoxide (`CO`), which is insoluble in scrub water and loses chimney-top flame burnout/buoyancy once quenched to `~184°F` — terminate stacks strictly outdoors above rooflines and run calibrated `CO` alarms.
 - **316L Stainless Steel (Stages 1 & 2 — Inlet Duct, Quench Tower, Wet Venturi):**
   - Selected for high-temperature thermal shock resistance and wet particulate impingement durability in studio-scale intermittent firings.
-  - **Chloride corrosion warning:** Hot, wet `HCl`/`NaCl` environments can cause **chloride pitting and chloride stress-corrosion cracking (CSCC)** in 316L SS, especially at welds and wet/dry transition zones. Maintain continuous spray wetting during salt firing, flush thoroughly with fresh water after each firing, inspect welds regularly, and consider upgrading hot wet-acid zones to **Alloy C-276 (Hastelloy)** or refractory-lined quench vessels for frequent commercial salt production.
+  - **Chloride corrosion warning:** Hot, wet `HCl`/`NaCl` environments can cause **chloride pitting and chloride stress-corrosion cracking (CSCC)** in 316L SS, especially at welds and wet/dry transition zones. Maintain continuous alkaline-buffered spray wetting (`>= 60 PSI` primary quench header for `<= 200 µm` droplets) during salt firing, flush thoroughly with fresh water after each firing, inspect welds regularly, and consider upgrading hot wet-acid zones to **Alloy C-276 (Hastelloy)** or refractory-lined quench vessels for frequent commercial salt production.
 - **CPVC & Polypropylene (Stage 3 — Packed-Bed Column, Pall Rings, Chevron Demister, Sump):**
   - Provides excellent corrosion resistance against dilute `HCl` and neutralized `NaCl`/`NaHCO3` brine at reasonable studio cost.
-  - **Strict thermal ceiling (`<= 200°F`):** Schedule 80 CPVC (ASTM F441) is rated to `200°F` (`93.3°C`) max continuous and polypropylene softens lower. Stage 3 **must always** be protected by an independent, hardware-wired **24 VDC spring-return fail-open hot-gas bypass damper** driven by a physical high-temperature switch (`<= 200°F`), water-flow switch (`>= 0.25 GPM`), and power-loss fail-safe relay (aligned with the `200°F` software cutoff) — never rely exclusively on software PID or Modbus polling for thermal protection.
-- **Seals, Fasteners & Chemical Sump:**
-  - Use acid- and temperature-rated **expanded PTFE or Viton** full-face flange gaskets and **316 stainless steel** fasteners.
-  - Maintain sump neutralization (`NaHCO3` dosing to `pH 7.5–8.5`), provide a blowdown/drain strategy for dissolved `NaCl` buildup, and dispose of neutralized scrubber effluent in compliance with local municipal wastewater regulations.
-- **Blower & Electrical Safety:**
-  - Use a NEMA 4X VFD and corrosion-resistant FRP/PP blower housing with a 316L SS wheel downstream of the chevron demister. Ensure proper grounding, emergency stop (E-Stop), and interlock wiring per NEC/local electrical codes.
+  - **Strict thermal ceiling (`<= 200°F`):** Schedule 80 CPVC (ASTM F441) is rated to `200°F` (`93.3°C`) max continuous and polypropylene softens lower. Stage 3 **must always** be protected by an independent, hardware-wired **24 VDC spring-return fail-open hot-gas bypass damper** (with linked fail-closed Stage 1 isolation) driven by a physical high-temperature switch (`<= 200°F`), water-flow switch (`>= 0.25 GPM`), and power-loss fail-safe relay (aligned with the `200°F` software cutoff) — never rely exclusively on software PID or Modbus polling for thermal protection. *(Note: DIY studio RPi/thermostat kits are non-listed prototypes; formal NFPA 86 / UL 508A commercial sign-off requires the Deluxe UL 508A panel + FM/UL-listed excess-temperature limit controller.)*
+- **Seals, Fasteners & Chemical Sump Effluent:**
+  - Use `2300–2600°F` ceramic-fiber rope/refractory mortar on dry hot flues upstream of Stage 1, and acid-rated **expanded PTFE or Viton** full-face flange gaskets with **316 stainless steel** fasteners downstream (`<= 200°F`).
+  - Maintain sump neutralization (`pH 7.5–8.5`; use citric acid/vinegar rather than baking soda when neutralizing caustic `pH > 9.5` soda-kiln sumps), cool effluent `<= 140°F` (IPC 702.5), **never discharge salt/glaze/coal brine to a septic system**, and verify local municipal POTW limits for chloride TDS and dissolved heavy-metal chlorides (`Cu, Cr, Co, Pb, Cd, Zn, Ba`).
+- **Blower, Cold-Start Density Guard & Electrical Safety:**
+  - Use a NEMA 4X VFD and corrosion-resistant FRP/PP blower housing with a 316L SS wheel downstream of the chevron demister. Limit VFD frequency `<= 75%` Hz during cold-air light-off (`~1.22 kg/m³` ambient air vs. `~0.81 kg/m³` hot humid gas) until quench gas warms above `150°F` to prevent motor overload, and ensure proper grounding, lockable sight disconnect (NEC 430.102), E-Stop, and interlock wiring per NEC/local electrical codes.
 
 ### Disclaimer
 
@@ -599,9 +608,10 @@ Run the full formatting, static analysis, test suite, and CLI/packet smoke check
 # Full local verification gate (gofmt check, go vet, race tests across all 8 packages)
 make check
 
-# CLI end-to-end smoke checks (design, export, daemon) and Build Packet zip check
+# CLI end-to-end smoke checks (design, export, daemon), Build Packet zip check, and live E2E decision-tree walkthrough
 make smoke
 make packet-smoke
+make e2e-live
 ```
 
 ### Windows (PowerShell)
@@ -633,14 +643,14 @@ go run .\scripts\branch_coverage.go -profile coverage.out
 
 ### GitHub Actions CI & Release Pipeline
 
-- **CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Runs `gofmt -l .`, `go vet ./...`, `go mod tidy` cleanliness check, zero-Python-in-Go guard, JSON validation, `go test -race -covermode=atomic -coverprofile=coverage.out ./...`, Line (`>= 85%`) & AST Branch (`>= 72%`) coverage enforcement via `scripts/branch_coverage.go`, CLI smoke checks (`design`, `export`, `daemon`, `presets`, `packet`), and 5-target static cross-compilation (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`) with `SHA256SUMS.txt`.
-- **Automated Releases ([`.github/workflows/release.yml`](.github/workflows/release.yml) & [`packaging/release.sh`](packaging/release.sh)):** Triggered on semantic version tags (`v*.*.*`) or manual `workflow_dispatch`; runs the race test gate, builds reproducible `.tar.gz`/`.zip` release archives with embedded `main.version`, verifies `SHA256SUMS.txt`, and publishes a GitHub Release automatically.
+- **CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Verifies Next.js TypeScript typecheck & static-export sync into `internal/web/static/`, `gofmt -l .`, `go vet ./...`, `go mod tidy` cleanliness, zero-Python-in-Go guard, JSON validation, `go test -race -covermode=atomic -coverprofile=coverage.out ./...`, Line (`>= 85%`) & AST Branch (`>= 72%`) coverage enforcement via `scripts/branch_coverage.go`, CLI smoke checks (`design`, `export`, `daemon`, `presets`, `packet`), **Cypress headless browser UI E2E decision-tree suite** (`e2e/cypress.config.mjs`), and 5-target static cross-compilation (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`) with `SHA256SUMS.txt`.
+- **Automated Releases ([`.github/workflows/release.yml`](.github/workflows/release.yml) & [`packaging/release.sh`](packaging/release.sh)):** Triggered on semantic version tags (`v*.*.*`) or manual `workflow_dispatch`; verifies Next.js UI export sync and the race test gate, builds reproducible `.tar.gz`/`.zip` release archives with embedded `main.version`, verifies `SHA256SUMS.txt`, and publishes a GitHub Release automatically.
 
 ### Makefile Targets
 
 | Target | Description |
 |---|---|
-| `make web-install` | Install Phase 11 Next.js / React / Three.js dependencies in `web/` |
+| `make web-install` | Install Next.js 16 / React 19 / Three.js dependencies in `web/` |
 | `make web-build` | Run TypeScript typecheck + Next.js static export (`output: 'export'`) and sync into `internal/web/static/` |
 | `make build` | Compile single static pure-Go binary (`CGO_ENABLED=0`) to `bin/kilnscrub` using embedded `internal/web/static/` |
 | `make build-full` | Rebuild Next.js static export (`make web-build`) and compile the single Go binary (`make build`) |
@@ -652,6 +662,8 @@ go run .\scripts\branch_coverage.go -profile coverage.out
 | `make coverage-branch` | Run atomic race tests and enforce Statement, Executable Line (`>= 85%`), and AST Branch (`>= 72%`) coverage |
 | `make smoke` | Build binary and run `design`, `export` (`.stl`, `.dxf`, `bom.csv`, `bom.md`), and `daemon` smoke checks |
 | `make packet-smoke` | Build binary and verify `presets` + `packet --preset wood_salt_24` `.zip` integrity |
+| `make e2e-live` | Build binary and run zero-dependency Node live-server E2E decision-tree walkthrough (`e2e/live_trees.test.mjs`) |
+| `make e2e-cypress` | Build binary and run Cypress headless browser E2E decision-tree suite against live `kilnscrub ui` |
 | `make release-all` | Cross-compile all 5 static binaries and `SHA256SUMS.txt` to `dist/` |
 | `make release-archives` | Build reproducible `.tar.gz`/`.zip` release archives + `SHA256SUMS.txt` via `packaging/release.sh` |
 | `make clean` | Remove `bin/`, `dist/`, and `coverage.out` build outputs |
@@ -690,11 +702,12 @@ kilnscrub/
 │   ├── cad/                    # Binary .stl mesh, unfolded R12 .dxf patterns, CSV/Markdown BOM
 │   └── studio/                 # Studio presets, COTS catalog & snapping, urban & plume readiness, guides, Build Packet .zip
 ├── internal/
-│   ├── control/                # PID draft/quench loops, LPF filter, fail-safe interlock, Sim & Modbus RTU HALs
+│   ├── control/                # PID draft/quench loops, Stoke Hold, LPF filter, fail-safe interlock, Sim & multi-slave Modbus RTU HALs
 │   └── web/                    # Embedded HTTP server, JSON/SSE/Studio APIs, //go:embed all:static Next.js export bundle
-├── web/                        # Phase 11 Next.js 15 + React 19 + TypeScript + Offline Three.js UI source (static export)
-├── configs/                    # Example JSON daemon & Modbus RTU configuration
-├── docs/                       # Engineering validation, trade study, RPi BOM, US code audit, coverage report & assets/*.gif
+├── web/                        # Next.js 16 + React 19 + TypeScript + Offline Three.js UI source & shared reconcile.mjs
+├── e2e/                        # Cypress browser E2E suite (e2e/cypress/) & zero-dep Node live-server walkthrough (live_trees.test.mjs)
+├── configs/                    # Example JSON daemon & multi-slave Modbus RTU configuration
+├── docs/                       # Engineering validation, trade studies, chimney-spray case study, RPi BOM, code audit, coverage & assets/*.gif
 ├── packaging/
 │   ├── release.sh              # Reproducible cross-platform .tar.gz/.zip release archive builder
 │   └── systemd/                # Hardened systemd service unit for studio controllers
@@ -727,10 +740,12 @@ kilnscrub/
 12. **Ergun, S. (1952).** "Fluid Flow Through Packed Columns," *Chemical Engineering Progress*, 48(2), 89–94.
 13. **Wagner, W., & Pruss, A. (1993, 2002).** *The IAPWS Formulation 1995 for the Thermodynamic Properties of Ordinary Water Substance*, *J. Phys. Chem. Ref. Data*, 31(2), 387–535.
 14. **Poling, B. E., Prausnitz, J. M., & O'Connell, J. P. (2001).** *The Properties of Gases and Liquids*, 5th Ed., McGraw-Hill (Lucas gas viscosity; Wilke 1950 mixture viscosity rule).
-15. **NIST Chemistry WebBook** (NIST Standard Reference Database 69), Gas-Phase Shomate Thermochemistry Tables (`N2`, `CO2`, `H2O`, `O2`, `HCl`).
+15. **NIST Chemistry WebBook** (NIST Standard Reference Database 69), Gas-Phase Shomate Thermochemistry Tables (`N2`, `CO2`, `H2O`, `O2`, `HCl`, `SO2`).
 16. **Haaland, S. E. (1983).** "Simple and Explicit Formulas for the Friction Factor in Turbulent Pipe Flow," *J. Fluids Engineering*, 105(1), 89–90.
 17. **Green, D. W., & Southard, M. Z. (2019).** *Perry's Chemical Engineers' Handbook*, 9th Ed., McGraw-Hill (Sections 14, 17, 25: Gas Absorption, Gas-Solid Separation, Alloy C-276 vs. 316L SS Corrosion).
 18. **Jorgensen, R. (1999).** *Fan Engineering*, 9th Ed., Howden Buffalo; **Bleier, F. P. (1998).** *Fan Handbook*, McGraw-Hill.
+19. **Verhoff, F. H., & Banchero, J. T. (1974).** "Predicting Dew Points of Flue Gases," *Chemical Engineering Progress*, 70(8), 71–72.
+20. **Kleeman, M. J., Schauer, J. J., & Cass, G. R. (1999).** "Size and Composition Distribution of Fine Particulate Matter Emitted from Wood Burning, Meat Charbroiling, and Cigarettes," *Environmental Science & Technology*, 33(20), 3516–3523; **Kusakabe, M., & Lancet, M. (2005).** *Japanese Wood-Fired Ceramics*, Krause Publications (`>750°C` preheated secondary-air wood-smoke oxidation).
 
 ### Expired Public-Domain U.S. Patents (Open Hardware Prior Art)
 
