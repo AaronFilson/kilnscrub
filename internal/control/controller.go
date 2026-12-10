@@ -97,6 +97,56 @@ func newAntiWindupPID(g model.PIDGains) pid.AntiWindupController {
 	}
 }
 
+// quenchSubThresholdTrimFrac scales sub-setpoint proportional trim so baseline adiabatic
+// saturation (T_sat ~ 177-184 F < 188 F setpoint) stays stably above evaporation without
+// decaying to MinOutput, while maintaining smooth continuity at e = 0.
+const quenchSubThresholdTrimFrac = 0.15
+
+func (c *Controller) stepQuenchOverrideLocked(outletTemp model.Kelvin, dt time.Duration) float64 {
+	pv := float64(outletTemp)
+	sp := float64(c.cfg.QuenchSetpoint)
+	if !isFinite(pv) || !isFinite(sp) {
+		return clampOutput(c.quenchPID.State.ControlSignal, c.cfg.QuenchPID.MinOutput, c.cfg.QuenchPID.MaxOutput, c.quenchBias)
+	}
+
+	dtSec := dt.Seconds()
+	g := c.cfg.QuenchPID
+	e := pv - sp
+
+	tauSec := g.DerivativeFilterTimeConst.Seconds()
+	if tauSec <= 0 {
+		tauSec = 0.5
+	}
+	dFiltered := ((1.0/tauSec)*(e-c.quenchPID.State.ControlError) + c.quenchPID.State.ControlErrorDerivative) / (dtSec/tauSec + 1.0)
+
+	integral := c.quenchPID.State.ControlErrorIntegral + c.quenchPID.State.ControlErrorIntegrand*dtSec
+	if integral < 0 {
+		integral = 0
+	}
+
+	effKp := g.Kp
+	if e < 0 {
+		effKp = g.Kp * quenchSubThresholdTrimFrac
+	}
+
+	uUnsat := effKp*e + g.Ki*integral + g.Kd*dFiltered + c.quenchBias
+	uSat := clampOutput(uUnsat, g.MinOutput, g.MaxOutput, c.quenchBias)
+
+	integrand := e + g.AntiWindUpGain*(uSat-uUnsat)
+	if integral <= 0 && integrand < 0 {
+		integral = 0
+		integrand = 0
+	}
+
+	c.quenchPID.State.ControlError = e
+	c.quenchPID.State.ControlErrorDerivative = dFiltered
+	c.quenchPID.State.ControlErrorIntegral = integral
+	c.quenchPID.State.ControlErrorIntegrand = integrand
+	c.quenchPID.State.UnsaturatedControlSignal = uUnsat
+	c.quenchPID.State.ControlSignal = uSat
+	return uSat
+}
+
 // Step executes a single deterministic control calculation from a sensor snapshot and optional
 // read error, updating internal filter, interlock, PID, and status state.
 func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.Duration, now time.Time) model.ActuatorCommands {
@@ -151,11 +201,16 @@ func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.
 		return cmd
 	}
 
-	// 4. Direct-acting PID updates: e = PV - SP => ReferenceSignal: actual, ActualSignal: setpoint.
-	// When Stoke / Door-Open VFD Hold is active, freeze BlowerVFD at its pre-hold speed and reset
-	// the draft PID integrator so opening a firebox or salt port neither winds the blower up to 100%
-	// (pulling cold tramp air across the ware) nor slams the kiln into over-suction on door close.
-	// Stage 1 quench spray PID remains actively modulating to absorb stoking thermal spikes!
+	// 4. Direct-acting draft PID + Stage 1 quench feedforward overspray with zero-negative-windup
+	// high-temperature override (Santoleri et al. 2000, Ch. 9; Astrom & Murray 2008, Ch. 11):
+	//   - Below QuenchSetpoint (e.g. normal adiabatic saturation T_sat = 183.9 F < 188.0 F), an
+	//     adiabatic spray quench cannot cool gas below T_sat; integrating negative error would
+	//     starve the tower to MinOutput and store deep negative windup. Therefore the quench
+	//     integrator is clamped >= 0 (never winds negatively below setpoint) while gentle
+	//     sub-threshold proportional trim holds baseline overspray safely above evaporation.
+	//   - Above QuenchSetpoint (partial water deficit or thermal surge toward the 200 F CPVC
+	//     limit), full proportional + positive-integral + derivative override acts immediately on
+	//     the first control tick.
 	var blowerOut float64
 	if c.stokeHold {
 		c.draftPID.Reset()
@@ -172,13 +227,7 @@ func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.
 		c.hasLastHealthy = true
 	}
 
-	c.quenchPID.Update(pid.AntiWindupControllerInput{
-		ReferenceSignal:   float64(readings.QuenchOutletTemp),
-		ActualSignal:      float64(c.cfg.QuenchSetpoint),
-		FeedForwardSignal: c.quenchBias,
-		SamplingInterval:  dt,
-	})
-	valveOut := clampOutput(c.quenchPID.State.ControlSignal, c.cfg.QuenchPID.MinOutput, c.cfg.QuenchPID.MaxOutput, c.quenchBias)
+	valveOut := c.stepQuenchOverrideLocked(readings.QuenchOutletTemp, dt)
 
 	cmd = model.ActuatorCommands{
 		BlowerVFD:        blowerOut,

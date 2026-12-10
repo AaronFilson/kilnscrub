@@ -1,6 +1,6 @@
 # Chimney-Top Water-Spray Kiln Scrubber Case Study: End-to-End Physics Audit & Engineered Off-Grid Solutions
 
-> **Audience & Purpose:** Written for **studio wood-firing potters** who want clear, practical workshop answers — and derived rigorously from **first-principles thermodynamics, two-phase fluid mechanics, aerosol physics, and radiative transfer** so every claim holds up to independent chemical-engineering, boiler-code, and atmospheric-science peer review.
+> **Audience & Purpose:** Written for **studio wood-firing potters** who want clear, practical workshop answers — modeling open-box spray mechanics from **first-principles thermodynamics, two-phase fluid mechanics, and aerosol impaction physics** alongside transparently documented literature design assumptions.
 >
 > **How to Explore Live in `kilnscrub`:**
 > - **As-Built Informative Audit:** `kilnscrub guide --preset chimney_top_spray` (or toggle **Chimney-Top Spray Box (As-Built Audit)** non-destructively on any project in `kilnscrub ui`)
@@ -26,11 +26,11 @@ Modeling every preset **symmetrically** on the same Kleeman/EPA wood-smoke soot 
 
 | Engineering Question | As-Built Chimney-Top 2-Tier Sprinkler Box (`chimney_top_spray`) | Engineered 14-Hr Bourry-Box Off-Grid Ceramic Scrubber (`bourry_wood_20`) | Engineered 3-Hr Fast-Fire `6 cu.ft.` Wood Scrubber (`portable_wood_6`) |
 | :--- | :--- | :--- | :--- |
-| **50% Cut Diameter ($d_{50}$)** | **`6.88 µm`** *(partially quenched `~1,100 °F` open box)* | Thermal oxidation (`>750 °C`) + wet stoneware bed (`0 psig` vessels) | **`0.71 µm`** on hydrophobic soot (`f=0.25`) · **`0.22 µm`** on mineral fly-ash |
-| **Symmetric Wood-Smoke $\text{PM}_{2.5}$ Capture (`0.30 µm`, `f=0.25`)** | **`0.03%`** @ `0.30 µm` (**`0.07%`** overall wood-smoke $\text{PM}_{2.5}$) | **`67.4%` net wood-smoke $\text{PM}_{2.5}$** *(Kusakabe `>750 °C` secondary air burns `~60%` soot + `75%` CO pre-quench, plus wet bed)* | **`15.8%`** pure hydraulic `65 m/s` Venturi (`~115 µm` drops) · **`>55%`** w/ `25 µm` twin-fluid air-atomize (**`95.7%`** mineral fly-ash) |
-| **`10 µm` Coarse Char & Spark Capture** | **`60.8%`** *(`>95%` at `≥25 µm` embers)* | **`90.5%`** *(+ Stage 0 `>750 °C` gated smoke afterburner)* | **`99.0%+`** |
-| **Why `200 L` Water Turns Pitch-Black** | **`~70 g` coarse char** gives optical depth **$\tau \approx 48.9 \gg 5$** (`<0.1%` light) **+ dissolved pyroligneous wood tars** that pass inline filters, while **`~294 g` (`99.9%`) of sub-micron smoke escapes** | Settled behind brick weir; 3-pass terracotta chevron demister blocks mist carryover | Settled in baffled sump; 3-pass PP chevron demister blocks mist carryover |
-| **Water Budget & Mid-Firing `200 L` Drum Refills** | Full quench needs **`488 L`** (`2.4×` tub → **`3×` mid-fire refills**); survives only via `~29%` partial thermal contact | Closed-loop `300 L` gravity/sump saves **`83.7%`** water (`1,350 L` total; **`8×` refills** if fed from a `200 L` drum) | `3.33×` fast-fire burn rate (`~108 kW`, `0.41 GPM` evap) uses **`~297 L` total → `1×` mid-firing `200 L` drum refill @ `~1.5 hr`!** |
+| **50% Cut Diameter ($d_{50}$)** | **`7.26 µm`** *(partially quenched `~1,290 °F` open box)* | Thermal oxidation (`>750 °C`) + wet stoneware bed (`0 psig` vessels) | **`0.71 µm`** on hydrophobic soot (`f=0.25`) · **`0.22 µm`** on mineral fly-ash |
+| **Symmetric Wood-Smoke $\text{PM}_{2.5}$ Capture (`0.30 µm`, `f=0.25`)** | **`0.03%`** @ `0.30 µm` (**`0.07%`** overall wood-smoke $\text{PM}_{2.5}$) | **`67.4%` assumed net target** *(combines two fixed literature constants: `60%` Kusakabe `>750 °C` oxidation + `18.5%` low-dP wet bed; not size-resolved)* | **`~25%`** hydraulic `65 m/s` Venturi (`50 µm` ref.) · **`95.7%`** mineral fly-ash |
+| **`10 µm` Coarse Char & Spark Capture** | **`59.2%`** *(`>95%` at `≥25 µm` embers)* | **`90.5%`** *(+ Stage 0 `>750 °C` gated smoke afterburner)* | **`99.0%+`** |
+| **Why `200 L` Water Turns Pitch-Black** | **`~77 g` coarse char** gives optical depth **$\tau \approx 53.6 \gg 5$** (`<0.1%` light) **+ dissolved pyroligneous wood tars** that pass inline filters, while **`~331 g` (`99.9%`) of sub-micron smoke escapes** | Settled behind brick weir; 3-pass terracotta chevron demister blocks mist carryover | Settled in baffled sump; 3-pass PP chevron demister blocks mist carryover |
+| **Water Budget & Mid-Firing `200 L` Drum Refills** | Full quench needs **`488 L`** (`2.4×` tub → **`3×` mid-fire refills**); survives only via `~18.9%` partial thermal contact | Closed-loop `300 L` gravity/sump saves **`83.7%`** water (`1,350 L` total; **`8×` refills** if fed from a `200 L` drum) | `3.33×` fast-fire burn rate (`~108 kW`, `0.41 GPM` evap) uses **`~297 L` total → `1×` mid-firing `200 L` drum refill @ `~1.5 hr`!** |
 | **Kiln Draft & Masonry Impact** | `0.004 inWC` drop drag, **but overspray running down the `1550 °F` flue strips `~0.031 inWC` of `0.070 inWC` buoyancy** & spalls hot brick | **`1.853 inWC` avail vs `0.203 inWC` req** (`520 W` solar/DC hybrid, or **`0 W`** passive `8–10 m` chimney) — cold-start reliable from minute 0 | **`17.9 inWC` ID blower** holds steady `-0.050 inWC` draft (+ **Stoke Hold** button freezes VFD during log stoking) |
 | **pH, Pressure-Vessel & Pipe Safety** | Drops to **`pH ~3.8`**; poly pipes beside `1550 °F` throat risk softening; cold CO plume loses chimney burnout | **`0 psig` (zero pressure vessels)** · **`$0` wood-ash potash (`pH 8.0–8.5`)** · all-ceramic **`>1,800 °F` dry-run immune** | Refractory-lined hot inlet (`>1650 °F`), hardwired **`200 °F` fail-open bypass damper** + `<0.25 GPM` flow switch |
 | **Power & Estimated Build Cost** | `~150 W` pond pump (`~$300 USD` / `$450 AUD`) | **`520 W` solar/DC hybrid** *(or **`0 W`** manual treadle)* · **`~$967 USD`** | **`1.5 HP` (`240V 30A` VFD, `0.94 HP` hot / `1.45 HP` cold start, `~4.5 kWh` / 3 hr)** · **`~$6,834 USD`** *(or `~$967` ceramic)* |
@@ -45,8 +45,8 @@ Modeling every preset **symmetrically** on the same Kleeman/EPA wood-smoke soot 
 flowchart BT
     K["Bourry-Box Downdraft Wood Kiln<br/>20 cu.ft. · Cone 10 (2381°F / 1305°C)<br/>14-Hr Reduction (10% Excess Air)"]
     CH["Brick Chimney Stack (~4.8 m Lift)<br/>Cools Flue Gas to ~1550°F (843°C)<br/>Natural Buoyancy Draft: ~0.070 inWC"]
-    BOX["Open Chimney-Top Sheet-Metal Box (500×500×650 mm)<br/>2 Coaxial Brass Hex-Head Hollow-Cone Sprinklers<br/>~29% Partial Quench (~1100°F Bulk Gas) · 600 µm Drops"]
-    ATM["Open Top Discharge (No Chevron Demister)<br/>Coarse Char (~61% @ 10 µm) & Sparks Washed Out<br/>99.9% of Sub-Micron PM2.5 + Unburned CO Escapes"]
+    BOX["Open Chimney-Top Sheet-Metal Box (500×500×650 mm)<br/>2 Coaxial Brass Hex-Head Hollow-Cone Sprinklers<br/>~18.9% Partial Quench (~1290°F Bulk Gas) · 600 µm Drops"]
+    ATM["Open Top Discharge (No Chevron Demister)<br/>Coarse Char (~59% @ 10 µm) & Sparks Washed Out<br/>99.9% of Sub-Micron PM2.5 + Unburned CO Escapes"]
     TUB["200-Liter Ground-Level Rainwater Tub<br/>Submersible Pond Pump + Inline Cartridge Filter<br/>Unbuffered pH ~3.8 · Stained Opaque Black (Char + Wood Vinegar)"]
 
     K --> CH --> BOX --> ATM
@@ -74,9 +74,9 @@ $$\Delta P_{\text{nozzle}} = \rho_L g \left(H_{\text{pump}}(Q_L) - H_{\text{lift
 
 Subtracting $4.8\text{ m}$ (`6.82 PSI` / `47.1 kPa`) of vertical hydrostatic lift plus `~0.5 m` of pipe and inline-filter friction leaves only **`~2.25 m` (`3.2 PSI` / `22.1 kPa`)** across the two brass garden sprinklers (`~1.45 GPM` / `5.49 L/min` total flow). At **`3.2 PSI`**, hydraulic sheet-ligament breakup (Lefebvre, 1989) produces coarse raindrops with a Sauter Mean Diameter (SMD) of **$d_d \approx 600\ \mu\text{m}$** (`0.60 mm`).
 
-#### Step 2 — Self-Consistent Partially Quenched Bulk Box State (`~1,100 °F`)
-Because `600 µm` raindrops fall through the `0.65 m` open box in `~0.24 s` compared with their `~0.85 s` Ranz–Marshall $d^2$-law evaporation lifetime, **only `~29%` of the sensible flue heat is quenched** (`SolveAdiabaticQuench` + partial-contact enthalpy interpolation in `EvaluateChimneyTopSpray`). Evaluating gas density, viscosity, and superficial velocity at this **self-consistent `~1,100 °F` (`865 K`) partially quenched bulk state** (rather than erroneously assuming fully saturated `172 °F` gas!) shows:
-- Higher gas viscosity ($\mu_g \approx 3.65 \times 10^{-5}\text{ Pa}\cdot\text{s}$, more than **double** `172 °F` viscosity) and higher upward gas velocity ($u_g = Q_g / A_{\text{box}} \approx 0.62\text{ m/s}$), which **Directly halves the Stokes impaction number ($\text{Stk} \propto 1/\mu_g$)** inside the open box!
+#### Step 2 — Self-Consistent Partially Quenched Bulk Box State (`~1,290 °F`)
+Because `600 µm` raindrops fall through the `0.65 m` open box in `~0.26 s` compared with their `~1.50 s` Ranz–Marshall $d^2$-law evaporation lifetime, **only `~18.9%` of the sensible flue heat is quenched** (`SolveAdiabaticQuench` + fixed-point partial-contact enthalpy interpolation in `EvaluateChimneyTopSpray`). Evaluating gas density, viscosity, and superficial velocity at this **self-consistent `~1,290 °F` (`972 K`) partially quenched bulk state** (rather than erroneously assuming fully saturated `172 °F` gas!) shows:
+- Higher gas viscosity ($\mu_g \approx 4.0 \times 10^{-5}\text{ Pa}\cdot\text{s}$, more than **double** `172 °F` viscosity) and higher upward gas velocity ($u_g = Q_g / A_{\text{box}} \approx 0.58\text{ m/s}$), which **directly halves the Stokes impaction number ($\text{Stk} \propto 1/\mu_g$)** inside the open box!
 
 #### Step 3 — Galilean-Invariant 1D Lagrangian Droplet Trajectory (`pkg/studio/chimney_spray.go`)
 In the laboratory frame ($+z$ downward from top nozzle to bottom pan over $Z = 0.65\text{ m}$), a droplet moving downward at lab speed $v_d(z)$ against upward gas $-u_g$ experiences relative gas-droplet slip velocity $u_{\text{rel}}(z) = v_d(z) + u_g$:
@@ -84,7 +84,7 @@ In the laboratory frame ($+z$ downward from top nozzle to bottom pan over $Z = 0
 $$\frac{dv_d}{dt} = g\left(\frac{\rho_L - \rho_g}{\rho_L}\right) - \frac{3}{4}\frac{C_D(\text{Re}_d)\,\rho_g}{\rho_L\,d_d}\,\big(v_d + u_g\big)^2, \qquad C_D(\text{Re}_d) = \frac{24}{\text{Re}_d}\!\left(1 + 0.15\,\text{Re}_d^{0.687}\right)$$
 
 where $\text{Re}_d = \rho_g u_{\text{rel}} d_d / \mu_g$ (Schiller & Naumann, 1933). Integrating across 32 spatial slabs enforces two physical limits:
-1. **Terminal Settling Limit:** For $d_d = 600\ \mu\text{m}$, trajectory-averaged slip velocity is **$u_{\text{rel}} \approx 3.05\text{ m/s}$** and fall time is **$t_{\text{fall}} \approx 0.24\text{ s}$**.
+1. **Terminal Settling Limit:** For $d_d = 600\ \mu\text{m}$, trajectory-averaged slip velocity is **$u_{\text{rel}} \approx 3.04\text{ m/s}$** and fall time is **$t_{\text{fall}} \approx 0.26\text{ s}$**.
 2. **Upward Blow-Out Criterion ($u_t \le u_g$):** Whenever a fine mist nozzle produces droplets whose terminal settling speed is smaller than the upward chimney gas velocity ($u_t \le u_g$, occurring for **$d_d \lesssim 120\ \mu\text{m}$** in the hot partially quenched box), $v_d(z)$ decelerates through zero within centimeters, reverses direction, and **blows straight UP and OUT the open chimney top**!
 
 ---
@@ -96,10 +96,10 @@ Combustion aerosol measurements (Kleeman, Schauer & Cass, 1999; U.S. EPA AP-42; 
 1. **Mode 1 — Hydrophobic Respirable Wood-Smoke Accumulation Mode (~`72%` of total PM mass):** Condensed organic tars, PAHs, and elemental carbon soot centered at **$d_g \approx 0.30\ \mu\text{m}$** ($\sigma_g \approx 1.75$, $\rho_p \approx 1{,}800\text{ kg/m}^3$). Unlike hygroscopic `NaCl` salt fume (Calvert wettability factor $f = 0.50$), non-polar organic/carbonaceous wood soot is **hydrophobic ($f = 0.25$)**, suffering stronger phoretic/surface repulsion from water droplets.
 2. **Mode 2 — Coarse Carbon Char Flakes, Mineral Fly Ash & Sparks (~`28%` of total PM mass):** Mechanically entrained charcoal fragments and mineral ash lifted off the Bourry-box hob during stoking, spanning **$5\text{–}100+\ \mu\text{m}$** ($\rho_p \approx 2{,}400\text{ kg/m}^3$).
 
-Integrating inertial impaction ($\eta_{\text{imp}}$), direct interception ($\eta_{\text{int}}$), and Brownian diffusion ($\eta_{\text{diff}}$) across all 32 trajectory slabs at the as-built state ($d_d = 600\ \mu\text{m}$, $u_{\text{rel}} = 3.05\text{ m/s}$, $Z = 0.65\text{ m}$, $T_{\text{box}} \approx 1100^\circ\text{F}$):
-- **Cut Diameter ($d_{50}$):** **`6.88 µm`** — well above the `2.5 µm` $\text{PM}_{2.5}$ boundary.
+Integrating inertial impaction ($\eta_{\text{imp}}$), direct interception ($\eta_{\text{int}}$), and Brownian diffusion ($\eta_{\text{diff}}$) across all 32 trajectory slabs at the as-built state ($d_d = 600\ \mu\text{m}$, $u_{\text{rel}} = 3.04\text{ m/s}$, $Z = 0.65\text{ m}$, $T_{\text{box}} \approx 1290^\circ\text{F}$):
+- **Cut Diameter ($d_{50}$):** **`7.26 µm`** — well above the `2.5 µm` $\text{PM}_{2.5}$ boundary.
 - **At $d_p = 0.30\ \mu\text{m}$ (Wood-Smoke $\text{PM}_{2.5}$ Peak):** **`0.03%` captured** (`99.97%` penetrates; **`0.07%`** integrated across the full Kleeman wood-smoke $\text{PM}_{2.5}$ log-normal mode).
-- **At $d_p = 10.0\ \mu\text{m}$ (Coarse Black Carbon Char):** **`60.8%` captured** (`>95%` on `≥25 µm` sparks and charcoal flakes)!
+- **At $d_p = 10.0\ \mu\text{m}$ (Coarse Black Carbon Char):** **`59.2%` captured** (`>95%` on `≥25 µm` sparks and charcoal flakes)!
 
 ---
 
@@ -110,7 +110,7 @@ Every builder tinkering with a chimney-top spray box naturally wonders: *"What i
 | Regime | Nozzle PSI | Droplet $d_d$ (`µm`) | Mean $u_{\text{rel}}$ (`m/s`) | Cut $d_{50}$ (`µm`) | `0.3 µm` Soot (`f=0.25`) | `1.0 µm` $\text{PM}_{2.5}$ | `10 µm` Char | Physics Verdict |
 | :--- | ---: | ---: | :---: | ---: | ---: | ---: | ---: | :--- |
 | **1. Coarse Low-Head Sprinkler** | `2.0` | `1000` | `~3.1` | `~10.1` | **`0.01%`** | `0.1%` | `38.6%` | Huge `1 mm` drops settle cleanly, but large $d_d$ in the Stokes denominator kills fine impaction. |
-| **2. As-Built 2-Tier Brass Hex** | `3.2` | `600` | `3.05` | **`6.88`** | **`0.03%`** | `0.5%` | **`60.8%`** | Quenches sparks & washes out coarse char (`~70 g` turns tub black); misses `99.9%` of wood-smoke $\text{PM}_{2.5}$. |
+| **2. As-Built 2-Tier Brass Hex** | `3.2` | `600` | `3.04` | **`7.26`** | **`0.03%`** | `0.5%` | **`59.2%`** | Quenches sparks & washes out coarse char (`~77 g` turns tub black); misses `99.9%` of wood-smoke $\text{PM}_{2.5}$. |
 | **3. Open Box + `80 PSI` Booster** | `80.0` | `150` | `~0.68` | `0.62` | **`~7.1%`** | `~76%` | `100.0%` | **Open-Box Ceiling:** `150 µm` drops brake to `u_t ≈ 0.54 m/s` within `~12 cm`; still misses `>92%` of `0.3 µm` smoke! |
 | **4. Open Box + `600 PSI` Fog Mist** | `600.0` | `40` | *Entrained* | **None (`0%`)** | **`0.00%`** | **`0.0%`** | **`0.0%`** | **Double Failure:** $u_t < u_g$ (blows straight out open top) AND flashes in **`~13–21 ms`**, re-releasing recycled soot! |
 | **5. Quench + `25 µm` Twin-Fluid / High-Energy Venturi + Demister** | `45.0` | `25` | **`105.0`** | **`~0.28`** | **`~58–65%`** | **`>95%`** | **`99.5%+`** | **Symmetric `f=0.25` Benchmark:** High-energy shear + `25 µm` twin-fluid atomization + 3-pass demister breaks the hydrophobic Greenfield Gap *(note: a passive `65–70 m/s` hydraulic Venturi generates `~110 µm` Nukiyama–Tanasawa drops → `~16–22%` on `f=0.25` soot, which is why pairing with `>750 °C` secondary-air oxidation is far more energy-efficient!)*. |
@@ -121,9 +121,9 @@ Every builder tinkering with a chimney-top spray box naturally wonders: *"What i
 
 Why does the `200 L` rainwater tub turn opaque ink-black — **even when pumped through an inline cartridge filter**? Two complementary mechanisms act together:
 
-1. **Beer–Lambert Extinction of Coarse Carbon Char ($\tau \approx 48.9 \gg 5$):**
-   Over a 14-hour Cone 10 Bourry-box firing (`~186 kg` hardwood burned, `~408 g` raw PM: `~294 g` sub-micron smoke + `~114 g` coarse char), washing out `60.8%` of coarse char deposits **`~70 grams`** of black carbon (`0.348 g/L` = `348 g/m³`) into the `200 L` tub while **`~294 g` (`99.9%`) of sub-micron $\text{PM}_{2.5}$ escapes**. Across a `0.50 m` deep tub (`L = 1.0 m` round-trip light path) at $\sigma_{\text{ext}} \approx 0.14\text{ m}^2/\text{g}$:
-   $$\frac{I}{I_0} = e^{-\tau}, \qquad \tau = 0.14\text{ m}^2/\text{g} \times 348\text{ g/m}^3 \times 1.0\text{ m} = \mathbf{48.9}$$
+1. **Beer–Lambert Extinction of Coarse Carbon Char ($\tau \approx 53.6 \gg 5$):**
+   Over a 14-hour Cone 10 Bourry-box firing (`0.62` average firing load factor: `~209 kg` hardwood burned, `~460 g` raw PM: `~331 g` sub-micron smoke + `~129 g` coarse char), washing out `59.2%` of coarse char deposits **`~76.5 grams`** of black carbon (`0.383 g/L` = `383 g/m³`) into the `200 L` tub while **`~331 g` (`99.9%`) of sub-micron $\text{PM}_{2.5}$ escapes**. Across a `0.50 m` deep tub (`L = 1.0 m` round-trip light path) at $\sigma_{\text{ext}} \approx 0.14\text{ m}^2/\text{g}$:
+   $$\frac{I}{I_0} = e^{-\tau}, \qquad \tau = 0.14\text{ m}^2/\text{g} \times 383\text{ g/m}^3 \times 1.0\text{ m} = \mathbf{53.6}$$
    Any suspension with $\tau \ge 5$ transmits `< 0.7%` of light. Even `15 g` of charcoal dust turns `200 L` visually pitch-black.
 2. **Water-Soluble Condensed Pyroligneous Tars ("Wood Vinegar"):**
    Condensing wood-pyrolysis vapors dissolve dark phenolic oligomers, guaiacols, levoglucosan, and humic/pyroligneous acids directly into the scrub water as a **true molecular solution and `<0.2 µm` colloidal stain**. Standard `5–50 µm` inline spun-polypropylene cartridge filters trap coarse charcoal grit while passing dissolved brown-black wood vinegar completely unchanged!
@@ -133,9 +133,9 @@ Why does the `200 L` rainwater tub turn opaque ink-black — **even when pumped 
 ### 1.6 Five Operational & Life-Safety Hazards Uncovered by `kilnscrub`
 
 1. **The `200 L` Reservoir vs. Adiabatic Saturation (`488 L` Evaporation = `3×` Mid-Firing Refills):**
-   Full adiabatic saturation of `1550 °F` chimney-top gas (`SolveAdiabaticQuench`) evaporates **`56.2 L/hr`** (`~488 L` over 14 hours = **`2.4×` the `200 L` tub**, or **`3×` mid-firing refills** above a `50 L` pump-suction heel). The tub avoids running dry only because `600 µm` drops achieve `~29%` thermal contact during their `0.24 s` fall, letting hot core gas slip through unquenched.
-2. **Secondary Soot Re-Aerosolization (`20.6 ms` Mist Flash-Off):**
-   Fine tail droplets (`50 µm`) flash to steam in **`20.6 ms`** inside the `1550 °F` throat. With no chevron mist eliminator, every evaporated or blown-out droplet of recycled black water re-releases its suspended carbon load as dry airborne sub-micron particulate.
+   Full adiabatic saturation of `1550 °F` chimney-top gas (`SolveAdiabaticQuench`) evaporates **`56.2 L/hr`** (`~488 L` over 14 hours = **`2.4×` the `200 L` tub**, or **`3×` mid-firing refills** above a `50 L` pump-suction heel). The tub avoids running dry only because `600 µm` drops achieve `~18.9%` thermal contact during their `0.26 s` fall (vs. `1.50 s` $d^2$-law evaporation lifetime), letting hot core gas slip through unquenched.
+2. **Secondary Soot Re-Aerosolization (`20.7 ms` Mist Flash-Off):**
+   Fine tail droplets (`50 µm`) flash to steam in **`20.7 ms`** inside the `1550 °F` throat. With no chevron mist eliminator, every evaporated or blown-out droplet of recycled black water re-releases its suspended carbon load as dry airborne sub-micron particulate.
 3. **Down-Flue Overspray Buoyancy Collapse & Firebrick Thermal-Shock Spalling:**
    Direct aerodynamic momentum drag of `1.45 GPM` falling drops across a wide `0.25 m²` box is tiny (**`0.004 inWC`** / `~1 Pa`). The real draft and masonry killer observed on brick chimneys is **down-flue overspray spillover**: water running down inside the `1550 °F` `9" × 9"` brick chimney liner chills the `4.8 m` buoyant gas column (stripping **`~0.031 inWC`** from **`0.070 inWC`** natural chimney draft → sluggish firebox recovery and stoke puff-backs) while thermally shocking and spalling hot firebrick and mortar joints!
 4. **Reduction Carbon Monoxide ($\text{CO}$) Cold-Plume Hazard (`10,000–50,000 ppm`):**
@@ -166,7 +166,7 @@ flowchart LR
     K --> S0 --> S1 --> S3 --> CH
 ```
 
-- **Symmetric `67.4%` Net Wood-Smoke $\text{PM}_{2.5}$ Abatement at `0.20 inWC` (No High-Pressure Venturi Needed):** Controlled biomass two-stage combustion tests (SINTEF / IEA Bioenergy; EPA wood-heater secondary-air studies; Kusakabe & Lancet, *Japanese Wood-Fired Ceramics*, 2005) confirm that admitting preheated secondary air into a **`> 750 °C` (`1382 °F`)** refractory mixing throat destroys **50–70% of carbonaceous $\text{PM}_{2.5}$ soot/tars and 70–85% of $\text{CO}$** before quenching! A simple sliding firebrick air gate closes during intentional Cone 06–10 body/glaze reduction waves so kiln atmosphere remains 100% under the potter's control.
+- **Assumed `67.4%` Net Wood-Smoke $\text{PM}_{2.5}$ Design Target at `0.20 inWC` (Two-Constant Estimate, Not Size-Resolved):** Note that `67.4%` is computed from two fixed literature constants — $1 - (1 - 0.60)(1 - 0.185) = 67.4\%$ — combining `60%` thermal oxidation of carbonaceous $\text{PM}_{2.5}$ precursors in a **`> 750 °C` (`1382 °F`)** refractory mixing throat (SINTEF / IEA Bioenergy; EPA wood-heater secondary-air studies; Kusakabe & Lancet, *Japanese Wood-Fired Ceramics*, 2005) with `18.5%` assumed low-$\Delta P$ wet stoneware bed polishing, rather than a size-resolved aerosol trajectory integral. A simple sliding firebrick air gate closes during intentional Cone 06–10 body/glaze reduction waves so kiln atmosphere remains under the potter's control.
 - **Zero Meltdown, Zero Pressure Vessels & `$0` Wood-Ash Buffer:** The `22"` stoneware-packed tower (`v_s = 0.38 m/s`, `0.088 inWC` Ergun $\Delta P$) tolerates `> 1,800 °F` dry-run accidents indefinitely, strips coarse char (`90.5%`) and pyroligneous acid vapors (`95.5%`) using `1.0 kg` of the kiln's own leached hardwood ash (`$0.00`, `pH 8.0–8.5`), and prevents droplet carryover with a 3-pass terracotta chevron demister.
 - **Water & Solar Budget:** Closed-loop `300 L` overhead gravity/sump saves `83.7%` water (`1,350 L` total 14-hr firing consumption — note: if supplied from a `200 L` drum with `150 L` safe drawdown, plan **`8×` mid-firing refills, ~every `1.6 hrs`**). Runs on a `520 W` solar/DC pump+fan hybrid (cold-start reliable from minute 0!) or **`0 W`** pure `8–10 m` natural-draft chimney + manual treadle pump (`--zero-electricity`).
 

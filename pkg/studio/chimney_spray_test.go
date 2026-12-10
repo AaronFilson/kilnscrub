@@ -320,3 +320,41 @@ func TestResearchBackedOffGridFastFireDrumRefillAndOptionLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestChimneySprayThermalContactSingleSource(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	sc, ok := SpecialCaseByID(InformativeCaseChimneyTopSpray)
+	if !ok {
+		t.Fatalf("SpecialCaseByID(%q) not found", InformativeCaseChimneyTopSpray)
+	}
+	ev, err := eval.Evaluate(sc.SeedProject)
+	if err != nil {
+		t.Fatalf("Evaluate(chimney_top_spray): %v", err)
+	}
+	cs := ev.ChimneySprayCaseStudy
+	if cs == nil || !cs.Enabled {
+		t.Fatalf("expected enabled ChimneySprayCaseStudy")
+	}
+	wantToken := strings.TrimRight(strings.TrimRight(
+		strings.ReplaceAll(jsonNumberString(cs.EffectiveThermalContactPct), ",", ""), "0"), ".")
+	_ = wantToken
+	exactPctToken := "~" + formatOneDecimal(cs.EffectiveThermalContactPct) + "% thermal contact"
+	if !strings.Contains(cs.ReAerosolizationNote, exactPctToken) {
+		t.Errorf("ReAerosolizationNote missing exact EffectiveThermalContactPct token %q:\n%s",
+			exactPctToken, cs.ReAerosolizationNote)
+	}
+}
+
+func formatOneDecimal(v float64) string {
+	b, _ := json.Marshal(math.Round(v*10.0) / 10.0)
+	s := string(b)
+	if !strings.Contains(s, ".") {
+		s += ".0"
+	}
+	return s
+}
+
+func jsonNumberString(v float64) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}

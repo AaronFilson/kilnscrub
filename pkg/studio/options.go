@@ -238,10 +238,11 @@ func baselineProjectFor(p StudioProject) StudioProject {
 }
 
 func resolveBaselineDesign(p StudioProject, activeDesign model.ScrubberDesign) model.ScrubberDesign {
-	if p.BlowerDriveOption != BlowerDriveCompressorAirAtomize {
+	pNorm := p.Normalize()
+	if pNorm.BlowerDriveOption != BlowerDriveCompressorAirAtomize && pNorm.PackingMediaOption == PackingMediaPPPallRings {
 		return activeDesign
 	}
-	baseProj := baselineProjectFor(p)
+	baseProj := baselineProjectFor(pNorm)
 	if baseDesign, err := scrubber.NewDesigner().Design(baseProj.EffectiveDesignInput()); err == nil {
 		return baseDesign
 	}
@@ -828,9 +829,17 @@ func analyzeParallelVenturi(project StudioProject, design model.ScrubberDesign) 
 	}
 }
 
+// Spraying Systems Co. Catalog 76B (1/2J pressure-fed internal-mix set-ups: 155 gph @ 17.7 SCFM,
+// 135 gph @ 20.0 SCFM, 147 gph @ 27.8 SCFM) and Lorenzetto & Lefebvre (1977, AIAA J. 15:1006-1010)
+// twin-fluid atomization constants.
+const (
+	SprayingSystems12JAirSCFMPerGPM = 8.9  // Median catalog air demand [SCFM per GPM liquid] (~20.5 SCFM at 2.30 GPM / 138 gph; ALR ~ 0.080)
+	CatalogTwinFluidDropletMicrons  = 80.0 // Realistic twin-fluid water SMD [um] at ALR ~ 0.08 (Lorenzetto & Lefebvre 1977; 25 um requires ALR >= 0.50)
+)
+
 // activeTwinFluidD50Microns computes the Calvert NaCl fume cut diameter d_50 [um]
-// under active 40 PSI twin-fluid air-atomizing nozzle injection (counter-current/cross-flow
-// relative jet velocity v_rel = max(75 m/s, v_throat + 27 m/s) on 25 um SMD droplets).
+// under co-current 40 PSI twin-fluid air-atomizing nozzle injection (relative jet-to-gas
+// shear velocity v_rel = max(75 m/s, v_throat + 27 m/s) at CatalogTwinFluidDropletMicrons).
 func activeTwinFluidD50Microns(atomizeDesign model.ScrubberDesign) float64 {
 	muG := float64(atomizeDesign.QuenchedGas.Viscosity)
 	if muG <= 0 {
@@ -838,7 +847,7 @@ func activeTwinFluidD50Microns(atomizeDesign model.ScrubberDesign) float64 {
 	}
 	dDropM := float64(atomizeDesign.Venturi.DropletDiameter)
 	if dDropM <= 0 {
-		dDropM = float64(model.MicronsToMeters(25.0))
+		dDropM = float64(model.MicronsToMeters(CatalogTwinFluidDropletMicrons))
 	}
 	lg := atomizeDesign.Venturi.LGRatio
 	if lg <= 0 {
@@ -895,12 +904,13 @@ func analyzeCompressor(project StudioProject, activeDesign, baseDesign model.Scr
 		)
 	} else {
 		edVerdict = fmt.Sprintf(
-			"NOT FEASIBLE for main scrubber airflow: moving %.0f ACFM against %.1f inWC backpressure collapses air-amplifier entrainment to %.1f:1, requiring %.1f SCFM (~%.1f HP industrial rotary-screw compressor) vs your %.1f SCFM studio compressor (%.1fx shortfall). Use your shop compressor for a 25 um twin-fluid air-atomizing nozzle instead!",
+			"NOT FEASIBLE for main scrubber airflow: moving %.0f ACFM against %.1f inWC backpressure collapses air-amplifier entrainment to %.1f:1, requiring %.1f SCFM (~%.1f HP industrial rotary-screw compressor) vs your %.1f SCFM studio compressor (%.1fx shortfall). Use a direct-drive radial or side-channel blower instead of compressed air for main draft.",
 			qACFM, baseDPInWC, entRatio, edSCFM, edHP, availSCFM, edSCFM/math.Max(availSCFM, 1.0),
 		)
 	}
 
-	// Role 2: Twin-fluid air-atomizing venturi nozzle (4-6 SCFM @ 40 PSI -> 25 um SMD droplets, 48 m/s throat).
+	// Role 2: Co-current twin-fluid air-atomizing venturi nozzle scaled linearly with liquid flow
+	// per Spraying Systems Co. Catalog 76B 1/2J pressure-fed internal-mix rows (~8.9 SCFM/GPM).
 	var atomizeDesign model.ScrubberDesign
 	if p.BlowerDriveOption == BlowerDriveCompressorAirAtomize {
 		atomizeDesign = activeDesign
@@ -915,33 +925,36 @@ func analyzeCompressor(project StudioProject, activeDesign, baseDesign model.Scr
 	}
 
 	ventGPM := atomizeDesign.Venturi.LiquidFlowGPM
-	atomizeSCFM := round1(math.Max(4.0, math.Min(6.0, 4.0+1.5*ventGPM)))
+	atomizeSCFM := round1(math.Max(0.5, SprayingSystems12JAirSCFMPerGPM*ventGPM))
 	atomizeFeasible := availSCFM >= atomizeSCFM
 	atomizeDropletUm := round1(atomizeDesign.Venturi.DropletDiameter.Microns())
 	if atomizeDropletUm <= 0 {
-		atomizeDropletUm = 25.0
+		atomizeDropletUm = CatalogTwinFluidDropletMicrons
 	}
-	dpSaved := round2(math.Max(0.0, baseDesign.Blower.TotalStaticPressureInWC-atomizeDesign.Blower.TotalStaticPressureInWC))
+	rawDPSaved := round2(math.Max(0.0, baseDesign.Blower.TotalStaticPressureInWC-atomizeDesign.Blower.TotalStaticPressureInWC))
 
 	baseFan := selectWetBlowerVFD(baselineProjectFor(p), baseDesign)
 	atomFanCost, _ := mediumPressureAirAtomizeBlowerCost(p, atomizeDesign.Blower.RecommendedMotorHP)
-	costSaved := round2(math.Max(0.0, baseFan.UnitCostUSD-atomFanCost))
+	rawCostSaved := round2(math.Max(0.0, baseFan.UnitCostUSD-atomFanCost))
 
+	dpSaved := 0.0
+	costSaved := 0.0
 	activeD50 := activeTwinFluidD50Microns(atomizeDesign)
 	var atomVerdict string
 	if atomizeFeasible {
+		dpSaved = rawDPSaved
+		costSaved = rawCostSaved
 		atomVerdict = fmt.Sprintf(
-			"FEASIBLE & HIGH SAVINGS: A $75 twin-fluid air-atomizing nozzle needs only %.1f SCFM @ 40 PSI (%.0f%% of your %.1f SCFM compressor), makes %.0f um SMD droplets at %.0f m/s throat velocity (active twin-fluid jet shear v_rel~75 m/s achieves Calvert d50 = %.2f um parity vs %.2f um baseline; passive u_L0=0 would slip to %.2f um, so aim nozzle cross-flow/counter-current!), cuts venturi dP %.1f -> %.1f inWC (total static %.1f -> %.1f inWC, saving %.1f inWC), and unlocks a $360 medium-pressure cast-aluminum blower saving $%.0f!",
-			atomizeSCFM, (atomizeSCFM/availSCFM)*100.0, availSCFM, atomizeDropletUm,
-			float64(atomizeDesign.Venturi.ThroatVelocity), activeD50, baseDesign.Venturi.CutDiameterD50Microns, atomizeDesign.Venturi.CutDiameterD50Microns,
-			baseDesign.Venturi.PressureDropInWC, atomizeDesign.Venturi.PressureDropInWC,
+			"TRADE STUDY FEASIBLE ON %.1f SCFM COMPRESSOR: Spraying Systems 1/2J internal-mix air-atomizing at %.2f GPM (%.0f gph) requires %.1f SCFM @ 40 PSI (%.0f%% of your %.1f SCFM 100%%-duty compressor), producing ~%.0f um SMD droplets (ALR~0.08 per Lorenzetto & Lefebvre 1977; aim nozzle co-currently!) at %.0f m/s throat velocity (co-current jet d50=%.2f um vs %.2f um baseline) and reducing hot-gas static pressure %.1f -> %.1f inWC (-%.1f inWC, -$%.0f fan delta; drop-size dP credit remains a trade-study estimate pending manufacturer SMD certification).",
+			availSCFM, ventGPM, ventGPM*60.0, atomizeSCFM, (atomizeSCFM/availSCFM)*100.0, availSCFM, atomizeDropletUm,
+			float64(atomizeDesign.Venturi.ThroatVelocity), activeD50, baseDesign.Venturi.CutDiameterD50Microns,
 			baseDesign.Blower.TotalStaticPressureInWC, atomizeDesign.Blower.TotalStaticPressureInWC,
 			dpSaved, costSaved,
 		)
 	} else {
 		atomVerdict = fmt.Sprintf(
-			"Requires %.1f SCFM @ 40 PSI for 25 um air-atomizing (slightly above your %.1f SCFM setting) — upgrade to a standard 5 HP 60-gal studio compressor (>= 10 SCFM) to unlock %.1f inWC dP reduction and $%.0f blower savings.",
-			atomizeSCFM, availSCFM, dpSaved, costSaved,
+			"NOT FEASIBLE on %.1f SCFM studio compressor: atomizing %.2f GPM (%.0f gph) through Spraying Systems 1/2J pressure-fed internal-mix nozzles requires %.1f SCFM continuous air (shortfall %.1f SCFM) — pressure-drop and blower cost savings are NOT achieved.",
+			availSCFM, ventGPM, ventGPM*60.0, atomizeSCFM, atomizeSCFM-availSCFM,
 		)
 	}
 
@@ -1081,6 +1094,43 @@ func analyzeBlowerDrive(
 		}
 
 	case BlowerDriveCompressorAirAtomize:
+		if !comp.AtomizeFeasible {
+			fallbackFan := selectWetBlowerVFD(p, baseDesign)
+			hp := baseDesign.Blower.RecommendedMotorHP
+			if hp <= 0 {
+				hp = 2.0
+			}
+			reqStatic := round1(baseDesign.Blower.TotalStaticPressureInWC)
+			vThroat := round1(float64(baseDesign.Venturi.ThroatVelocity))
+			dropletUm := round1(baseDesign.Venturi.DropletDiameter.Microns())
+			voltage := voltageForHP(p, hp)
+			delta := round2(fallbackFan.UnitCostUSD - baseFanCost)
+			caveats := []string{
+				comp.AtomizeVerdict,
+				"Spraying Systems Co. Catalog 76B (1/2J internal-mix) capacity tables provide air/liquid flow without certified SMD; achieving <=25 um SMD on water requires ALR >= 0.50 (>55 SCFM/GPM per Lorenzetto & Lefebvre 1977).",
+				"Because available shop-compressor SCFM cannot supply the nozzle demand, baseline throat static pressure and baseline industrial radial blower cost apply with zero claimed savings.",
+			}
+			summary := fmt.Sprintf(
+				"[INFEASIBLE ON %.1f SCFM COMPRESSOR — NO SAVING ACHIEVED] Spraying Systems 1/2J air-atomizing needs %.1f SCFM continuous air (shortfall %.1f SCFM); retains baseline %.2g HP radial blower ($%.0f, %.1f inWC hot gas / %.1f inWC standard air).",
+				comp.AvailableSCFM, comp.AtomizeSCFMNeeded, comp.AtomizeSCFMNeeded-comp.AvailableSCFM, hp, fallbackFan.UnitCostUSD, reqStatic, baseDesign.Blower.StandardAirStaticPressureInWC,
+			)
+			return BlowerDriveAnalysis{
+				Option:             BlowerDriveCompressorAirAtomize,
+				Label:              "Twin-Fluid Air-Atomize (~80 µm Trade Study) + Medium-Pressure Radial Blower",
+				ValidationBadge:    "UNVERIFIED DROP-SIZE TRADE STUDY — REQUIRES 100%-DUTY INDUSTRIAL COMPRESSOR (Spraying Systems 1/2J Air Scale)",
+				FanCostUSD:         fallbackFan.UnitCostUSD,
+				BaselineFanCostUSD: baseFanCost,
+				CostDeltaUSD:       delta,
+				RequiredStaticInWC: reqStatic,
+				ThroatVelocityMS:   vThroat,
+				DropletUm:          dropletUm,
+				MotorHP:            hp,
+				Voltage:            voltage,
+				Feasible:           false,
+				Summary:            summary,
+				Caveats:            caveats,
+			}
+		}
 		hp := atomizeDesign.Blower.RecommendedMotorHP
 		if hp <= 0 {
 			hp = 1.0
@@ -1093,19 +1143,19 @@ func analyzeBlowerDrive(
 		voltage := voltageForHP(p, hp)
 		activeD50 := activeTwinFluidD50Microns(atomizeDesign)
 		caveats := []string{
-			fmt.Sprintf("COMPRESSOR DUTY-CYCLE & SITE kW WARNING: Requires %.1f SCFM @ 40 PSI continuous (%.0f%% of %.1f SCFM capacity). Consumer 50%%-duty single-stage piston shop compressors overheat on continuous 3-14 hr firings — use a 100%%-duty rotary-screw or derated 2-stage cast-iron compressor, and add its ~2.5-3.7 kW (240V 20-30A) draw to total studio electrical load.", comp.AtomizeSCFMNeeded, (comp.AtomizeSCFMNeeded/math.Max(comp.AvailableSCFM, 1.0))*100.0, comp.AvailableSCFM),
-			"CLEAN MAKEUP WATER FEED & WET BLOWER ALLOY RULE: Feed the fine 0.5-1.0 mm twin-fluid liquid orifice from clean filtered makeup water (or <=25 um duplex strainer, never raw 150 g/L ash/brine sump slurry), and use a coated/PP/FRP blower wheel (not bare cast aluminum) on salt/HCl firings.",
-			fmt.Sprintf("Calvert physics parity verified: 25 um twin-fluid jet shear (v_rel ~75 m/s @ 40 PSI in a %.0f m/s throat) achieves NaCl d50 = %.2f um (beating %.2f um @ 70 m/s baseline; passive u_L0=0 would slip to %.2f um) while cutting venturi dP %.1f -> %.1f inWC and total static %.1f -> %.1f inWC.", vThroat, activeD50, baseDesign.Venturi.CutDiameterD50Microns, atomizeDesign.Venturi.CutDiameterD50Microns, baseDesign.Venturi.PressureDropInWC, atomizeDesign.Venturi.PressureDropInWC, baseDesign.Blower.TotalStaticPressureInWC, atomizeDesign.Blower.TotalStaticPressureInWC),
-			"If compressed air fails mid-firing, venturi particulate efficiency temporarily drops until air returns (Stage 1 quench cooling and Stage 3 HCl absorption continue normally).",
+			fmt.Sprintf("COMPRESSOR DUTY-CYCLE & SITE kW WARNING: Requires %.1f SCFM @ 40 PSI continuous (%.0f%% of %.1f SCFM capacity per Spraying Systems 1/2J scale). Consumer 50%%-duty piston shop compressors overheat on multi-hour firings — use a 100%%-duty rotary-screw compressor and add its kW draw to site electrical load.", comp.AtomizeSCFMNeeded, (comp.AtomizeSCFMNeeded/math.Max(comp.AvailableSCFM, 1.0))*100.0, comp.AvailableSCFM),
+			"CO-CURRENT ORIENTATION, STRAINED LIQUOR & DROP-SIZE CAVEAT: Aim twin-fluid nozzle co-currently (never counter-current, which reverses liquid momentum and erases dP reduction), strain recirculated liquor <=100 um (avoid excess once-through makeup water overflow), and note that ALR~0.08 yields ~80 um SMD per Lorenzetto & Lefebvre (1977) (catalog tables omit certified drop size).",
+			fmt.Sprintf("Trade-study estimate: co-current twin-fluid shear (~%.0f um SMD in a %.0f m/s throat) estimates NaCl d50 = %.2f um while reducing hot-gas static %.1f -> %.1f inWC (%.1f inWC standard air).", dropletUm, vThroat, activeD50, baseDesign.Blower.TotalStaticPressureInWC, reqStatic, atomizeDesign.Blower.StandardAirStaticPressureInWC),
+			"If compressed air fails mid-firing, venturi particulate efficiency drops until air returns (Stage 1 quench cooling and Stage 3 HCl absorption continue normally).",
 		}
 		summary := fmt.Sprintf(
-			"$75 twin-fluid air-atomizing nozzle (%.1f SCFM @ 40 PSI -> 25 um SMD on clean makeup water) slashes total static %.1f -> %.1f inWC at 48 m/s (active twin-fluid d50=%.2f um parity), unlocking a medium-pressure radial blower + VFD ($%.0f total vs $%.0f baseline -> %+.0f USD; requires 100%%-duty compressor & coated/FRP wheel on salt).",
-			comp.AtomizeSCFMNeeded, baseDesign.Blower.TotalStaticPressureInWC, reqStatic, activeD50, cost, baseFanCost, delta,
+			"[TRADE STUDY] Co-current Twin-Fluid Air-Atomizing nozzle (%.1f SCFM @ 40 PSI -> ~%.0f um SMD) reduces estimated hot-gas static %.1f -> %.1f inWC (%.1f inWC standard air) at 48 m/s (d50=%.2f um), pairing with a medium-pressure radial blower + VFD ($%.0f vs $%.0f baseline -> %+.0f USD; requires 100%%-duty compressor).",
+			comp.AtomizeSCFMNeeded, dropletUm, baseDesign.Blower.TotalStaticPressureInWC, reqStatic, atomizeDesign.Blower.StandardAirStaticPressureInWC, activeD50, cost, baseFanCost, delta,
 		)
 		return BlowerDriveAnalysis{
 			Option:             BlowerDriveCompressorAirAtomize,
-			Label:              "Shop Compressor Air-Atomize (25 µm) + Medium-Pressure Radial Blower",
-			ValidationBadge:    "VALIDATED WITH CLEAN WATER FEED & 100%-DUTY COMPRESSOR (Consumer 50%-Duty Piston Units Overheat >2 Hrs)",
+			Label:              "Twin-Fluid Air-Atomize (~80 µm Trade Study) + Medium-Pressure Radial Blower",
+			ValidationBadge:    "UNVERIFIED DROP-SIZE TRADE STUDY — REQUIRES 100%-DUTY INDUSTRIAL COMPRESSOR (Spraying Systems 1/2J Air Scale)",
 			FanCostUSD:         cost,
 			BaselineFanCostUSD: baseFanCost,
 			CostDeltaUSD:       delta,
@@ -1190,8 +1240,9 @@ func analyzeBlowerDrive(
 			MotorHP:            hp,
 			Voltage:            voltageForHP(p, hp),
 			Feasible:           true,
-			Summary:            fmt.Sprintf("Baseline %.2g HP corrosion-duty radial pressure blower + GS21 VFD in NEMA 4X ($%.0f) delivering %.0f ACFM @ %.1f inWC with smooth PID kiln draft control (ramp VFD <=45 Hz during cold ambient startup to avoid cold-air density overload).", hp, baseFanCost, activeDesign.Blower.FlowACFM, activeDesign.Blower.TotalStaticPressureInWC),
-			Caveats:            []string{"Highest upfront fan cost; ramp VFD gradually during cold ambient startup (cold air is ~25% denser than 184 F saturated gas) and engage Stoke Hold when opening firebox doors."},
+			Summary: fmt.Sprintf("Baseline %.2g HP corrosion-duty radial pressure blower + GS21 VFD in NEMA 4X ($%.0f) delivering %.0f ACFM @ %.1f inWC hot gas (%.1f inWC standard air @ 0.075 lb/ft3; ramp VFD <=75%% Hz during cold ambient startup to avoid %.2f BHP cold-air density overload).",
+				hp, baseFanCost, activeDesign.Blower.FlowACFM, activeDesign.Blower.TotalStaticPressureInWC, activeDesign.Blower.StandardAirStaticPressureInWC, activeDesign.Blower.ColdStartupShaftPowerHP),
+			Caveats: []string{"Highest upfront fan cost; ramp VFD gradually during cold ambient startup (cold air is ~25% denser than 184 F saturated gas) and engage Stoke Hold when opening firebox doors."},
 		}
 	}
 }

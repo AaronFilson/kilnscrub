@@ -299,17 +299,17 @@ func printDesignSummary(w io.Writer, d model.ScrubberDesign) {
 		d.PackedBed.ColumnDiameter, d.PackedBed.ColumnDiameter.Inches(),
 		d.PackedBed.ColumnHeight, d.PackedBed.ColumnHeight.Feet(),
 		d.PackedBed.PackingHeight, d.PackedBed.PackingSpec)
-	fmt.Fprintf(w, "  Hydraulics & HCl Removal  : %.1f%% of flood | HCl %.2f%% (%.0f -> %.1f ppm) | NaHCO3 %.2f kg/hr | Recirc %.2f GPM\n",
+	fmt.Fprintf(w, "  Hydraulics & HCl Removal  : %.1f%% of flood | HCl %.2f%% (%.0f -> %.1f ppm; caveat: empirical HTU=%.2f m is optimistic vs Onda 1968 w/ maldistribution, partially offset by Stage 1-2 wet scrubbing) | NaHCO3 %.2f kg/hr | Recirc %.2f GPM\n",
 		d.PackedBed.PercentOfFlood, d.PackedBed.HClRemovalEfficiency*100.0,
-		d.PackedBed.HClInletPPM, d.PackedBed.HClOutletPPM,
+		d.PackedBed.HClInletPPM, d.PackedBed.HClOutletPPM, float64(d.PackedBed.HTU),
 		d.PackedBed.NaHCO3ConsumptionKgPerHr, d.PackedBed.RecirculationFlowGPM)
 	fmt.Fprintf(w, "  Pressure Drop             : Bed %.2f inWC + Demister %.2f inWC = %.2f inWC (%.0f Pa)\n\n",
 		d.PackedBed.BedPressureDrop.InWC(), d.PackedBed.DemisterPressureDrop.InWC(),
 		d.PackedBed.TotalPressureDropInWC, d.PackedBed.TotalPressureDrop)
 
 	fmt.Fprintf(w, "Stage 4 - Induced-Draft Blower (%s)\n", d.Blower.Material)
-	fmt.Fprintf(w, "  Duty Point                : %.1f ACFM @ %.2f inWC (%.0f Pa) | Kiln draft setpoint %.3f inWC\n",
-		d.Blower.FlowACFM, d.Blower.TotalStaticPressureInWC, d.Blower.TotalStaticPressure, d.Blower.TargetKilnDraftInWC)
+	fmt.Fprintf(w, "  Duty Point                : %.1f ACFM @ %.2f inWC hot gas (%.0f Pa; %.1f inWC standard air @ 0.075 lb/ft3) | Kiln draft setpoint %.3f inWC\n",
+		d.Blower.FlowACFM, d.Blower.TotalStaticPressureInWC, d.Blower.TotalStaticPressure, d.Blower.StandardAirStaticPressureInWC, d.Blower.TargetKilnDraftInWC)
 	fmt.Fprintf(w, "  dP Breakdown (inWC)       : Duct %.2f | Quench %.2f | Venturi %.2f | Bed %.2f | Demister %.2f | Draft %.2f\n",
 		d.Blower.Breakdown.DuctInWC, d.Blower.Breakdown.QuenchInWC, d.Blower.Breakdown.VenturiInWC,
 		d.Blower.Breakdown.PackedBedInWC, d.Blower.Breakdown.DemisterInWC, d.Blower.Breakdown.KilnDraftInWC)

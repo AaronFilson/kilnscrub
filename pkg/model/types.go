@@ -93,6 +93,11 @@ type DesignInput struct {
 	FiringDurationHours float64 `json:"firing_duration_hours,omitempty"`
 }
 
+// DefaultVenturiDropletMicrons is the reference Stage 2 fine-atomized venturi droplet Sauter
+// mean diameter [um] (U.S. EPA Air Pollution Control Cost Manual, EPA/452/B-02-001, Sec. 6 Ch. 2);
+// setting VenturiDropletDiameter = 0 selects passive Nukiyama-Tanasawa (1939) gas-shear sizing.
+const DefaultVenturiDropletMicrons = 50.0
+
 // DefaultSaltKilnInput returns the reference 24 cu.ft. wood/salt kiln
 // operating at 2400 F peak exit temperature and 2 lbs NaCl/hr salt introduction.
 func DefaultSaltKilnInput() DesignInput {
@@ -104,7 +109,7 @@ func DefaultSaltKilnInput() DesignInput {
 		FuelType:               FuelWoodSalt,
 		VenturiThroatVelocity:  70.0,
 		VenturiLGRatio:         0.0012,
-		VenturiDropletDiameter: MicronsToMeters(50.0),
+		VenturiDropletDiameter: MicronsToMeters(DefaultVenturiDropletMicrons),
 		TargetHClRemoval:       0.99,
 		PackingDiameter:        InchesToMeters(1.0),
 		PackingVoidage:         0.90,
@@ -371,11 +376,15 @@ func (b PressureDropBreakdown) TotalPa() Pascal {
 type BlowerResult struct {
 	Breakdown PressureDropBreakdown `json:"breakdown"`
 	// TargetKilnDraftInWC echoes the signed negative draft setpoint (e.g. -0.05 inWC).
-	TargetKilnDraftInWC     float64           `json:"target_kiln_draft_in_wc"`
-	TotalStaticPressure     Pascal            `json:"total_static_pressure_pa"`
-	TotalStaticPressureInWC float64           `json:"total_static_pressure_in_wc"`
-	Flow                    CubicMetersPerSec `json:"flow_m3_s"`
-	FlowACFM                float64           `json:"flow_acfm"`
+	TargetKilnDraftInWC           float64           `json:"target_kiln_draft_in_wc"`
+	TotalStaticPressure           Pascal            `json:"total_static_pressure_pa"`
+	TotalStaticPressureInWC       float64           `json:"total_static_pressure_in_wc"`
+	InletGasDensityKgM3           float64           `json:"inlet_gas_density_kg_m3,omitempty"`
+	InletDensityRatio             float64           `json:"inlet_density_ratio,omitempty"`
+	StandardAirStaticPressure     Pascal            `json:"standard_air_static_pressure_pa,omitempty"`
+	StandardAirStaticPressureInWC float64           `json:"standard_air_static_pressure_in_wc,omitempty"`
+	Flow                          CubicMetersPerSec `json:"flow_m3_s"`
+	FlowACFM                      float64           `json:"flow_acfm"`
 	// Efficiency is fractional blower static efficiency on (0, 1] (typically 0.60-0.65).
 	Efficiency              float64      `json:"efficiency"`
 	ShaftPower              Watts        `json:"shaft_power_w"`
@@ -623,34 +632,45 @@ type ControlConfig struct {
 	Safety               SafetyLimits  `json:"safety"`
 }
 
+// Control-loop engineering constants for draft back-calculation anti-windup (Astrom & Murray 2008,
+// Feedback Systems, Ch. 6 & Ch. 11) and Stage 1 quench feedforward overspray + high-temperature
+// override (Santoleri, Reynolds & Theodore 2000, Introduction to Hazardous Waste Incineration, Ch. 9).
+const (
+	DraftAntiWindUpTrackingTimeSec  = 1.0  // 1.0 s back-calculation tracking time constant T_t = 1/(K_i * K_aw)
+	QuenchAntiWindUpTrackingTimeSec = 0.5  // 0.5 s upper-clamp tracking time constant for high-temp surge override
+	QuenchBaselineOversprayRatio    = 1.80 // Target baseline spray floor as a multiple of steady design evaporation
+)
+
 // DefaultControlConfig returns baseline tuning for closed-loop kiln draft and quench control.
 func DefaultControlConfig() ControlConfig {
 	targetDraftInWC := -0.05
 	cutoffHz := 0.5
+	draftKi := 0.015
+	quenchKi := 0.05
 	return ControlConfig{
 		TargetDraftInWC: targetDraftInWC,
 		TargetDraftPa:   InWCToPascal(targetDraftInWC),
 		DraftPID: PIDGains{
 			Kp:                        0.04,
-			Ki:                        0.015,
+			Ki:                        draftKi,
 			Kd:                        0.005,
 			MinOutput:                 0.15,
 			MaxOutput:                 1.0,
-			AntiWindUpGain:            0.5,
+			AntiWindUpGain:            math.Round((1.0/(draftKi*DraftAntiWindUpTrackingTimeSec))*100.0) / 100.0, // 66.67 Pa/unit -> T_t = 1.0 s
 			DerivativeFilterTimeConst: 200 * time.Millisecond,
 		},
 		QuenchPID: PIDGains{
-			Kp:                        0.03,
-			Ki:                        0.008,
-			Kd:                        0.002,
-			MinOutput:                 0.35, // >= 0.875 GPM on 2.5 GPM header (3.5x above 0.25 GPM MinWaterFlow trip floor)
+			Kp:                        0.15,
+			Ki:                        quenchKi,
+			Kd:                        0.005,
+			MinOutput:                 0.35, // >= 0.875 GPM on 2.5 GPM header; baseline feedforward holds ~0.52 (~2.2x ref evap)
 			MaxOutput:                 1.0,
-			AntiWindUpGain:            0.5,
+			AntiWindUpGain:            1.0 / (quenchKi * QuenchAntiWindUpTrackingTimeSec), // 40.0 K/unit -> T_t = 0.5 s at upper clamp
 			DerivativeFilterTimeConst: 500 * time.Millisecond,
 		},
 		DraftFilterCutoffHz:  cutoffHz,
 		DraftFilterTimeConst: CutoffHzToTimeConst(cutoffHz), // ~318.31 ms for 0.5 Hz
-		QuenchSetpoint:       FahrenheitToKelvin(188.0),     // ~359.82 K (above 183.9 F T_sat at 2400 F, safely below 200 F CPVC trip)
+		QuenchSetpoint:       FahrenheitToKelvin(188.0),     // ~359.82 K high-temp override threshold (above 183.9 F T_sat, below 200 F CPVC trip)
 		LoopInterval:         100 * time.Millisecond,
 		Safety:               DefaultSafetyLimits(),
 	}

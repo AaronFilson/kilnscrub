@@ -622,7 +622,8 @@ func selectWetBlowerVFD(project StudioProject, design model.ScrubberDesign) COTS
 		Source:      source,
 		UnitCostUSD: round2(blowerCost + vfdCost),
 		WeightKg:    weightKg,
-		Notes:       fmt.Sprintf("High-head radial pressure blower sized for %.0f ACFM @ %.1f inWC static pressure; %s VFD (IP20 housed in NEC 110.28 NEMA 4X enclosure, or upgrade to standalone GS21X washdown VFD) accepts 0-10V / Modbus PID draft control.", design.Blower.FlowACFM, design.Blower.TotalStaticPressureInWC, vfdSKU),
+		Notes: fmt.Sprintf("High-head radial pressure blower sized for %.0f ACFM @ %.1f inWC hot-gas static pressure (%.1f inWC standard air @ 0.075 lb/ft3 per AMCA 210 / FE-1600; %.2f BHP hot / %.2f BHP cold start); %s VFD (IP20 housed in NEC 110.28 NEMA 4X enclosure, or upgrade to standalone GS21X washdown VFD) accepts 0-10V / Modbus PID draft control.",
+			design.Blower.FlowACFM, design.Blower.TotalStaticPressureInWC, design.Blower.StandardAirStaticPressureInWC, design.Blower.ShaftPowerHP, design.Blower.ColdStartupShaftPowerHP, vfdSKU),
 	}
 }
 
@@ -829,6 +830,12 @@ func selectBlowerForDrive(
 			Notes:       fmt.Sprintf("[EXPERIMENTAL / NON-SALT LIGHT DUTY ONLY] ~140–170 CFM @ 25 inWC per pair ($%.0f total, %+.0f USD vs industrial radial+VFD; 104 F max ambient). Tangential bypass isolates motor windings, but wet salt/HCl corrodes stamped fan stages; swap $15 carbon brushes every ~45 firings.", drive.FanCostUSD, drive.CostDeltaUSD),
 		}
 	case BlowerDriveCompressorAirAtomize:
+		if !comp.AtomizeFeasible {
+			basePart := selectWetBlowerVFD(p, resolveBaselineDesign(p, design))
+			basePart.Notes = fmt.Sprintf("[AIR-ATOMIZE INFEASIBLE: needs %.1f SCFM vs %.1f SCFM compressor — baseline radial blower retained] %s",
+				comp.AtomizeSCFMNeeded, comp.AvailableSCFM, basePart.Notes)
+			return basePart
+		}
 		_, weightKg := mediumPressureAirAtomizeBlowerCost(p, drive.MotorHP)
 		voltageStr, vfdSKU := vfdSpecForHP(p, drive.MotorHP)
 		wheelMat := "Coated / Polypropylene Wet-Duty Radial Scroll"
@@ -836,14 +843,14 @@ func selectBlowerForDrive(
 			wheelMat = "Epoxy-Coated Aluminum / Steel Radial Scroll"
 		}
 		return COTSPart{
-			SKU:         fmt.Sprintf("MP-CAST-%.2gHP-%s-TF25", drive.MotorHP, vfdSKU),
-			Name:        fmt.Sprintf("%.2g HP Medium-Pressure Corrosion-Coated Radial Blower + %s + $75 Twin-Fluid Air-Atomizing Nozzle", drive.MotorHP, voltageStr),
+			SKU:         fmt.Sprintf("MP-CAST-%.2gHP-%s-TF80", drive.MotorHP, vfdSKU),
+			Name:        fmt.Sprintf("%.2g HP Medium-Pressure Corrosion-Coated Radial Blower + %s + Co-Current Twin-Fluid Nozzle", drive.MotorHP, voltageStr),
 			NominalIn:   round1(math.Max(8.0, design.Blower.WheelDiameter.Inches())),
-			Material:    wheelMat + " + IP20 GS21 VFD in NEMA 4X + 316L Twin-Fluid 25 um Air-Atomizing Nozzle (Clean Water Feed) & 40 PSI Regulator",
-			Source:      "Grainger (Dayton/Cincinnati Fan) + Spraying Systems Co. + AutomationDirect",
+			Material:    wheelMat + " + IP20 GS21 VFD in NEMA 4X + 316L Co-Current Twin-Fluid Air-Atomizing Nozzle (~80 um SMD @ ALR~0.08) & 40 PSI Regulator",
+			Source:      "Grainger (Dayton/Cincinnati Fan) + Spraying Systems Co. (1/2J) + AutomationDirect",
 			UnitCostUSD: drive.FanCostUSD,
 			WeightKg:    weightKg,
-			Notes:       fmt.Sprintf("Uses %.1f SCFM @ 40 PSI from a 100%%-duty studio compressor + clean makeup water feed to produce 25 um SMD droplets at 48 m/s throat velocity (active twin-fluid Calvert d50=%.2f um parity), slashing static pressure to %.1f inWC and saving $%.0f vs baseline!", comp.AtomizeSCFMNeeded, activeTwinFluidD50Microns(design), drive.RequiredStaticInWC, math.Abs(drive.CostDeltaUSD)),
+			Notes:       fmt.Sprintf("[TRADE STUDY] Uses %.1f SCFM @ 40 PSI (Spraying Systems 1/2J scale) from a 100%%-duty industrial compressor to atomize co-currently (~%.0f um SMD) at %.0f m/s throat velocity (%.1f inWC hot gas / %.1f inWC standard air).", comp.AtomizeSCFMNeeded, comp.AtomizeDropletUm, float64(design.Venturi.ThroatVelocity), drive.RequiredStaticInWC, design.Blower.StandardAirStaticPressureInWC),
 		}
 	case BlowerDriveCompressorEductor:
 		return COTSPart{

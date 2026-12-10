@@ -76,8 +76,8 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 		fmt.Fprintf(&b, "| Stage 4: Dry Motive Fan & Stack | %.2g HP dry fan, %.0f CFM @ %.1f inWC | Clean ambient air (zero acid contact) | +%.2f inWC bed pressure; min stack %.0f ft |\n",
 			a.Eductor.DryFanMotorHP, a.Eductor.MotiveAirCFM, a.Eductor.DryFanStaticInWC, a.Eductor.PositivePressureInWC, u.Plume.MinStackHeightFt)
 	} else {
-		fmt.Fprintf(&b, "| Stage 4: %s | %.2g HP (%dV), %.0f ACFM @ %.1f inWC | $%.0f (%+.0f USD vs baseline) | Feasible=%v; min stack %.0f ft |\n",
-			a.BlowerDrive.Label, a.BlowerDrive.MotorHP, a.BlowerDrive.Voltage, d.Blower.FlowACFM, a.BlowerDrive.RequiredStaticInWC,
+		fmt.Fprintf(&b, "| Stage 4: %s | %.2g HP (%dV), %.0f ACFM @ %.1f inWC hot gas (%.1f inWC standard air) | $%.0f (%+.0f USD vs baseline) | Feasible=%v; min stack %.0f ft |\n",
+			a.BlowerDrive.Label, a.BlowerDrive.MotorHP, a.BlowerDrive.Voltage, d.Blower.FlowACFM, a.BlowerDrive.RequiredStaticInWC, d.Blower.StandardAirStaticPressureInWC,
 			a.BlowerDrive.FanCostUSD, a.BlowerDrive.CostDeltaUSD, a.BlowerDrive.Feasible, u.Plume.MinStackHeightFt)
 	}
 	fpNote := fmt.Sprintf("Estimated COTS total: **$%.2f**", c.EstimatedTotalUSD)
@@ -260,12 +260,13 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 		fmt.Fprintf(&b, "3. Connect a vertical discharge stack rising at least **%.0f ft** above grade (predicted sound: **%.1f dBA at %.0f ft**; wear hearing protection per OSHA 29 CFR 1910.95 near an unsilenced blower or add an acoustic silencer).\n",
 			u.Plume.MinStackHeightFt, u.Noise.PropertyLineDBA, u.Noise.PropertyLineFt)
 	}
+	const guideHClCaveat = " *(caveat: empirical Stage 3 HTU is optimistic vs Onda 1968 with maldistribution, partially offset by uncredited Stage 1-2 wet HCl absorption)*"
 	if (p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0) && d.PackedBed.SO2OutletPPM > 5.0 {
-		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl + SO2 Setbacks:** Stack exhaust contains **~%.1f ppm HCl** and **~%.0f ppm SO2** (both exceed **OSHA 29 CFR 1910.1000** `5 ppm` limits — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
-			d.PackedBed.HClOutletPPM, d.PackedBed.SO2OutletPPM, u.Plume.MinStackHeightFt)
+		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl + SO2 Setbacks:** Stack exhaust contains **~%.1f ppm HCl**%s and **~%.0f ppm SO2** (both exceed **OSHA 29 CFR 1910.1000** `5 ppm` limits — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
+			d.PackedBed.HClOutletPPM, guideHClCaveat, d.PackedBed.SO2OutletPPM, u.Plume.MinStackHeightFt)
 	} else if p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0 {
-		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl Setbacks:** Salt-firing stack exhaust contains **~%.1f ppm HCl** (above the `5 ppm` **OSHA 29 CFR 1910.1000** ceiling PEL — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
-			d.PackedBed.HClOutletPPM, u.Plume.MinStackHeightFt)
+		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl Setbacks:** Salt-firing stack exhaust contains **~%.1f ppm HCl**%s (above the `5 ppm` **OSHA 29 CFR 1910.1000** ceiling PEL — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
+			d.PackedBed.HClOutletPPM, guideHClCaveat, u.Plume.MinStackHeightFt)
 	} else if d.PackedBed.SO2OutletPPM > 5.0 {
 		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous SO2 Setbacks:** Solid-fuel stack exhaust contains **~%.0f ppm SO2** (above the `5 ppm` **OSHA 29 CFR 1910.1000** TWA PEL — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
 			d.PackedBed.SO2OutletPPM, u.Plume.MinStackHeightFt)
@@ -707,7 +708,7 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 		b.WriteString("- [ ] **Soda Spray / Introduction (`0 ppm HCl`):** Spray dissolved soda ash / baking soda solution smoothly in small bursts; watch for normal brief steam surges without any acid fume.\n")
 	}
 	if p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0 {
-		fmt.Fprintf(&b, "- [ ] **Outdoor Stack & Neighbor Check (Salt Mode):** Confirm elevated outdoor stack (~%.0f F, ~%.1f ppm residual HCl — strictly outdoor per OSHA 29 CFR 1910.1000 & IMC 510) disperses cleanly above eaves; property-line noise should remain near **%.1f dBA**.\n\n",
+		fmt.Fprintf(&b, "- [ ] **Outdoor Stack & Neighbor Check (Salt Mode):** Confirm elevated outdoor stack (~%.0f F, ~%.1f ppm residual HCl [caveat: empirical Stage 3 HTU is optimistic vs Onda 1968 w/ maldistribution, partially offset by Stage 1-2 wet absorption] — strictly outdoor per OSHA 29 CFR 1910.1000 & IMC 510) disperses cleanly above eaves; property-line noise should remain near **%.1f dBA**.\n\n",
 			u.Plume.ExhaustTempF, d.PackedBed.HClOutletPPM, u.Noise.PropertyLineDBA)
 	} else if d.PackedBed.SO2OutletPPM > 5.0 {
 		fmt.Fprintf(&b, "- [ ] **Outdoor Stack & Neighbor Check (Sulfur/SO2 Mode):** Confirm elevated outdoor stack (~%.0f F, ~%.0f ppm residual SO2 — strictly outdoor per OSHA 29 CFR 1910.1000 & IMC 510) disperses cleanly above eaves; property-line noise should remain near **%.1f dBA**.\n\n",

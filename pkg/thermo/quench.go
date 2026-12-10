@@ -308,3 +308,101 @@ func SolveAdiabaticQuench(
 	}
 	return quenchedGas, res, nil
 }
+
+// SolvePartialAdiabaticQuench computes the Stage 1 quench outlet gas state and temperature
+// when supplied with evapFraction of the full adiabatic saturation evaporation demand
+// (First-Law NIST Shomate enthalpy balance; Santoleri, Reynolds & Theodore 2000, Ch. 9):
+//   - For evapFraction >= 1.0 (recirculating adiabatic sump overspray at T_sat, where excess
+//     recirculated liquor drains back at T_sat with zero net sensible heat transfer and makeup
+//     water at sprayWaterTemp equals 100% of evaporated water), the outlet remains flat at T_sat.
+//   - For 0 < evapFraction < 1.0, n_evap = evapFraction * n_evap,sat evaporates completely into
+//     superheated vapor and BrentRoot solves H_in + n_evap * h_liquid(T_spray) = H_out(T_out).
+//   - For evapFraction <= 0, zero water evaporates and the outlet remains at inletGas.Temperature.
+func SolvePartialAdiabaticQuench(
+	inletGas model.GasComposition,
+	sprayWaterTemp model.Kelvin,
+	ambientPressure model.Pascal,
+	evapFraction float64,
+) (model.GasComposition, model.Kelvin, error) {
+	if math.IsNaN(evapFraction) || math.IsInf(evapFraction, 0) {
+		return model.GasComposition{}, 0, fmt.Errorf("evaporation fraction must be finite, got %v", evapFraction)
+	}
+	satGas, satRes, err := SolveAdiabaticQuench(inletGas, sprayWaterTemp, ambientPressure)
+	if err != nil {
+		return model.GasComposition{}, 0, err
+	}
+	if evapFraction >= 1.0 {
+		return satGas, satRes.AdiabaticSatTemp, nil
+	}
+	if err := PopulateGasProperties(&inletGas); err != nil {
+		return model.GasComposition{}, 0, fmt.Errorf("inlet gas properties: %w", err)
+	}
+	if evapFraction <= 0.0 {
+		out := inletGas
+		out.Pressure = ambientPressure
+		if err := PopulateGasProperties(&out); err != nil {
+			return model.GasComposition{}, 0, err
+		}
+		return out, out.Temperature, nil
+	}
+
+	nIn := inletGas.MolarFlowMolPerSec
+	nN2 := nIn * inletGas.N2
+	nCO2 := nIn * inletGas.CO2
+	nO2 := nIn * inletGas.O2
+	nHCl := nIn * inletGas.HCl
+	nSO2 := nIn * inletGas.SO2
+	nWIn := nIn * inletGas.H2O
+
+	mwH2O := speciesConstantsTable[SpeciesH2O].MWKgPerMol()
+	nEvapSat := float64(satRes.EvaporatedWater) / mwH2O
+	nEvap := evapFraction * nEvapSat
+	nWOut := nWIn + nEvap
+	nOut := nN2 + nCO2 + nO2 + nHCl + nSO2 + nWOut
+
+	hInTotal := nIn * inletGas.EnthalpyJPerMol
+	hLiq := LiquidWaterEnthalpyJPerMol(sprayWaterTemp)
+
+	residual := func(tOut float64) float64 {
+		tK := model.Kelvin(tOut)
+		hN2, e1 := SpeciesEnthalpy(SpeciesN2, tK)
+		hCO2, e2 := SpeciesEnthalpy(SpeciesCO2, tK)
+		hH2O, e3 := SpeciesEnthalpy(SpeciesH2O, tK)
+		hO2, e4 := SpeciesEnthalpy(SpeciesO2, tK)
+		hHCl, e5 := SpeciesEnthalpy(SpeciesHCl, tK)
+		hSO2 := 0.0
+		var e6 error
+		if nSO2 > 0 {
+			hSO2, e6 = SpeciesEnthalpy(SpeciesSO2, tK)
+		}
+		if e1 != nil || e2 != nil || e3 != nil || e4 != nil || e5 != nil || e6 != nil {
+			return math.NaN()
+		}
+		hOutTotal := nN2*hN2 + nCO2*hCO2 + nO2*hO2 + nHCl*hHCl + nSO2*hSO2 + nWOut*hH2O
+		return (hInTotal + nEvap*hLiq) - hOutTotal
+	}
+
+	tLow := math.Max(273.25, float64(satRes.AdiabaticSatTemp)-0.5)
+	tHigh := math.Min(2500.0, float64(inletGas.Temperature)+0.5)
+	tOutVal, err := BrentRoot(residual, tLow, tHigh, 1e-8, 160)
+	if err != nil {
+		return model.GasComposition{}, 0, fmt.Errorf("partial adiabatic quench solver failed: %w", err)
+	}
+
+	tOut := model.Kelvin(tOutVal)
+	partialGas := model.GasComposition{
+		N2:                 nN2 / nOut,
+		CO2:                nCO2 / nOut,
+		H2O:                nWOut / nOut,
+		O2:                 nO2 / nOut,
+		HCl:                nHCl / nOut,
+		SO2:                nSO2 / nOut,
+		MolarFlowMolPerSec: nOut,
+		Temperature:        tOut,
+		Pressure:           ambientPressure,
+	}
+	if err := PopulateGasProperties(&partialGas); err != nil {
+		return model.GasComposition{}, 0, fmt.Errorf("partial quench gas properties: %w", err)
+	}
+	return partialGas, tOut, nil
+}

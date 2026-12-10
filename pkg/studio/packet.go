@@ -178,9 +178,22 @@ type daemonFileConfig struct {
 	Sim         daemonSimConfig     `json:"sim"`
 }
 
+// LowWaterTripEvapMultiplier scales the generated daemon low-water-flow safety interlock above
+// the design's peak adiabatic saturation evaporation demand (<98.5% evaporation breaches the
+// 200 F CPVC limit per SolvePartialAdiabaticQuench; 1.15x provides droplet-contact safety margin
+// while staying well below the 2.0x nominal spray design flow).
+const LowWaterTripEvapMultiplier = 1.15
+
 func buildDaemonJSON(eval StudioEvaluation) ([]byte, error) {
 	ctrl := model.DefaultControlConfig()
 	ctrl.SetTargetDraftInWC(eval.Design.Input.TargetKilnDraftInWC)
+
+	// Scale low-water trip to >= 1.15x the design's peak adiabatic evaporation demand.
+	minWaterGPM := math.Max(0.15, round2(eval.Design.Quench.EvaporatedWaterGPM*LowWaterTripEvapMultiplier))
+	if minWaterGPM < eval.Design.Quench.EvaporatedWaterGPM {
+		minWaterGPM = eval.Design.Quench.EvaporatedWaterGPM
+	}
+	ctrl.Safety.MinWaterFlow = model.GPMToCubicMetersPerSec(minWaterGPM)
 
 	// Keep quench setpoint safely above adiabatic saturation and below the aligned 200 F CPVC trip.
 	spF := math.Max(186.0, eval.Design.Quench.OutletTemp.Fahrenheit()+4.0)

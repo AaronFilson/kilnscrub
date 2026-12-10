@@ -108,6 +108,13 @@ func FastFireThermalMultiplier(input model.DesignInput) float64 {
 	return mult
 }
 
+// ComputeInletFlueGas derives the kiln exit gas composition, molar flow, and thermophysical
+// state from firing volume, temperature, fuel type, excess air, firing speed, and salt rate.
+func ComputeInletFlueGas(input model.DesignInput) (model.GasComposition, error) {
+	gas, _, err := computeInletFlueGas(input)
+	return gas, err
+}
+
 // computeInletFlueGas derives kiln exit gas composition, molar flow, and thermophysical state
 // from firing volume, temperature, fuel type, excess air, firing speed, and salt introduction rate.
 func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []string, error) {
@@ -325,10 +332,10 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 			input.PeakExitTempF, quenchRes.OutletTemp.Fahrenheit(), quenchRes.EvaporatedWaterGPM, quenchRes.TotalSprayWaterGPM, quenchRes.OversprayFactor),
 		fmt.Sprintf("Venturi achieves d50 = %.2f um (NaCl fume) / %.2f um (mineral ash) / %.2f um (hydrophobic wood-smoke soot, f=0.25 -> %.1f%% smoke PM2.5 capture) at %.1f inWC pressure drop.",
 			venturiRes.CutDiameterD50Microns, venturiRes.WoodAshCutDiameterD50Microns, venturiRes.WoodSmokeCutDiameterD50Microns, venturiRes.OverallWoodSmokePM25Efficiency*100.0, venturiRes.PressureDropInWC),
-		fmt.Sprintf("Packed bed operates at %.1f%% of Eckert flooding with %.2f%% HCl removal (%.2f kg/hr NaHCO3 at pH %.1f).",
-			packedRes.PercentOfFlood, packedRes.HClRemovalEfficiency*100.0, packedRes.NaHCO3ConsumptionKgPerHr, packedRes.SumpPH),
-		fmt.Sprintf("ID Blower delivers %.0f ACFM at %.2f inWC total static pressure (%.2f shaft HP -> %.2f HP NEMA motor).",
-			blowerRes.FlowACFM, blowerRes.TotalStaticPressureInWC, blowerRes.ShaftPowerHP, blowerRes.RecommendedMotorHP),
+		fmt.Sprintf("Packed bed operates at %.1f%% of Eckert flooding with %.2f%% HCl removal (%.2f kg/hr NaHCO3 at pH %.1f; caveat: empirical HTU=%.2f m is optimistic vs Onda 1968 with maldistribution, partially offset by uncredited Stage 1-2 wet absorption).",
+			packedRes.PercentOfFlood, packedRes.HClRemovalEfficiency*100.0, packedRes.NaHCO3ConsumptionKgPerHr, packedRes.SumpPH, float64(packedRes.HTU)),
+		fmt.Sprintf("ID Blower delivers %.0f ACFM at %.2f inWC hot-gas static pressure (%.1f inWC standard air @ 0.075 lb/ft^3 per AMCA 210 / FE-1600; %.2f shaft HP -> %.2f HP NEMA motor).",
+			blowerRes.FlowACFM, blowerRes.TotalStaticPressureInWC, blowerRes.StandardAirStaticPressureInWC, blowerRes.ShaftPowerHP, blowerRes.RecommendedMotorHP),
 	}
 
 	return model.ScrubberDesign{

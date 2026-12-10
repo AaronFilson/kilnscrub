@@ -387,3 +387,146 @@ func TestVerhoffBancheroDewPointReference(t *testing.T) {
 		})
 	}
 }
+
+func TestStdAirPressureFE1600Example5(t *testing.T) {
+	// Aerovent / Twin City Fan Engineering Letter FE-1600, Example 5:
+	// Standard-temperature air (DR_gas = 1.00) under -20 inWC fan-inlet suction, 22 inWC actual SP.
+	drIn, spStd := StandardAirStaticPressure(22.0, 1.00, -20.0, AMCAStandardAtmosphereInWC)
+	if math.Abs(drIn-0.951) > 0.001 {
+		t.Errorf("FE-1600 Example 5 DR_inlet = %.4f, want 0.951 +/- 0.001", drIn)
+	}
+	if math.Abs(spStd-23.1) > 0.1 {
+		t.Errorf("FE-1600 Example 5 SP_std = %.2f inWC, want 23.1 +/- 0.1 inWC", spStd)
+	}
+}
+
+func TestStdAirPressureFE1600Example6(t *testing.T) {
+	// Aerovent / Twin City Fan Engineering Letter FE-1600, Example 6:
+	// Hot/elevated gas (DR_gas = 0.80) under -20 inWC fan-inlet suction, 22 inWC actual SP.
+	drIn, spStd := StandardAirStaticPressure(22.0, 0.80, -20.0, AMCAStandardAtmosphereInWC)
+	if math.Abs(drIn-0.761) > 0.001 {
+		t.Errorf("FE-1600 Example 6 DR_inlet = %.4f, want 0.761 +/- 0.001", drIn)
+	}
+	if math.Abs(spStd-28.9) > 0.1 {
+		t.Errorf("FE-1600 Example 6 SP_std = %.2f inWC, want 28.9 +/- 0.1 inWC", spStd)
+	}
+}
+
+func TestStdAirPressureFE1600Example2(t *testing.T) {
+	// Aerovent / Twin City Fan Engineering Letter FE-1600, Example 2:
+	// Elevated-temperature gas (DR_gas = 1 / 1.53), actualSP = 3.0 inWC, zero inlet suction.
+	_, spStd := StandardAirStaticPressure(3.0, 1.0/1.53, 0.0, AMCAStandardAtmosphereInWC)
+	if math.Abs(spStd-4.59) > 0.01 {
+		t.Errorf("FE-1600 Example 2 SP_std = %.3f inWC, want 4.59 +/- 0.01 inWC", spStd)
+	}
+	// Edge guard: non-positive actualSP or gasDensityRatio returns 0, 0.
+	if dr, sp := StandardAirStaticPressure(0, 0.8, -10, 407); dr != 0 || sp != 0 {
+		t.Errorf("expected 0, 0 for zero actualSP, got %.3f, %.3f", dr, sp)
+	}
+}
+
+func TestBlowerStandardAirRatingReference(t *testing.T) {
+	d := NewDesigner()
+	res, err := d.Design(model.DefaultSaltKilnInput())
+	if err != nil {
+		t.Fatalf("Design(DefaultSaltKilnInput): %v", err)
+	}
+	if math.Abs(res.Blower.TotalStaticPressureInWC-21.21) > 0.1 {
+		t.Errorf("TotalStaticPressureInWC = %.2f, want 21.21 +/- 0.1 inWC", res.Blower.TotalStaticPressureInWC)
+	}
+	if math.Abs(res.Blower.StandardAirStaticPressureInWC-33.4) > 0.1 {
+		t.Errorf("StandardAirStaticPressureInWC = %.2f, want 33.4 +/- 0.1 inWC", res.Blower.StandardAirStaticPressureInWC)
+	}
+	if math.Abs(res.Blower.InletGasDensityKgM3-0.764) > 0.01 {
+		t.Errorf("InletGasDensityKgM3 = %.3f, want 0.764 +/- 0.01 kg/m^3", res.Blower.InletGasDensityKgM3)
+	}
+}
+
+func TestVenturiSingleDropletBasis(t *testing.T) {
+	d := NewDesigner()
+	in := model.DefaultSaltKilnInput()
+	res, err := d.Design(in)
+	if err != nil {
+		t.Fatalf("Design: %v", err)
+	}
+
+	v := res.Venturi
+	dDropM := float64(v.DropletDiameter)
+	lgRatio := v.LGRatio
+	vThroat := float64(v.ThroatVelocity)
+	muG := float64(res.QuenchedGas.Viscosity)
+	rhoG := float64(res.QuenchedGas.Density)
+	rhoL := float64(model.WaterDensity)
+
+	wantAsh := logNormalOverallEfficiency(1.5e-6, 2.0, func(dp float64) float64 {
+		return CalvertEfficiency(dp, muG, dDropM, vThroat, float64(model.WoodAshParticleDensity), lgRatio, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
+	})
+	wantNaCl := logNormalOverallEfficiency(0.55e-6, 1.8, func(dp float64) float64 {
+		return CalvertEfficiency(dp, muG, dDropM, vThroat, float64(model.NaClParticleDensity), lgRatio, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
+	})
+	wantSmoke := logNormalOverallEfficiency(0.30e-6, 1.75, func(dp float64) float64 {
+		return CalvertEfficiency(dp, muG, dDropM, vThroat, WoodSmokeSootDensityKgM3, lgRatio, rhoL, HydrophobicCalvertFactor, DefaultMeanFreePathM)
+	})
+
+	beta := VenturiDropletAccelFactor(float64(v.ThroatLength), dDropM, vThroat, rhoG, rhoL, muG)
+	wantDP := beta*rhoL*vThroat*vThroat*lgRatio + venturiDiffuserLossK*0.5*rhoG*vThroat*vThroat
+
+	if math.Abs(v.OverallWoodAshEfficiency-wantAsh) > 1e-9 {
+		t.Errorf("OverallWoodAshEfficiency = %.12f, want %.12f on single (dDrop, lgRatio) basis", v.OverallWoodAshEfficiency, wantAsh)
+	}
+	if math.Abs(v.OverallNaClFumeEfficiency-wantNaCl) > 1e-9 {
+		t.Errorf("OverallNaClFumeEfficiency = %.12f, want %.12f on single (dDrop, lgRatio) basis", v.OverallNaClFumeEfficiency, wantNaCl)
+	}
+	if math.Abs(v.OverallWoodSmokePM25Efficiency-wantSmoke) > 1e-9 {
+		t.Errorf("OverallWoodSmokePM25Efficiency = %.12f, want %.12f on single (dDrop, lgRatio) basis", v.OverallWoodSmokePM25Efficiency, wantSmoke)
+	}
+	if math.Abs(float64(v.PressureDrop)-wantDP) > 1e-9 {
+		t.Errorf("PressureDrop = %.9f Pa, want %.9f Pa on single (dDrop, lgRatio) basis", v.PressureDrop, wantDP)
+	}
+}
+
+func TestVenturiReferenceNumbersForChosenBasis(t *testing.T) {
+	d := NewDesigner()
+
+	// Configured 50 um reference basis (DefaultSaltKilnInput).
+	refIn := model.DefaultSaltKilnInput()
+	refRes, err := d.Design(refIn)
+	if err != nil {
+		t.Fatalf("Design(refIn): %v", err)
+	}
+	if math.Abs(refRes.Venturi.DropletDiameter.Microns()-model.DefaultVenturiDropletMicrons) > 0.05 {
+		t.Errorf("DropletDiameter = %.2f um, want %.1f um", refRes.Venturi.DropletDiameter.Microns(), model.DefaultVenturiDropletMicrons)
+	}
+	if math.Abs(refRes.Venturi.OverallNaClFumeEfficiency*100.0-84.2) > 0.3 {
+		t.Errorf("OverallNaClFumeEfficiency = %.1f%%, want 84.2 +/- 0.3%%", refRes.Venturi.OverallNaClFumeEfficiency*100.0)
+	}
+	if math.Abs(refRes.Venturi.OverallWoodAshEfficiency*100.0-96.5) > 0.3 {
+		t.Errorf("OverallWoodAshEfficiency = %.1f%%, want 96.5 +/- 0.3%%", refRes.Venturi.OverallWoodAshEfficiency*100.0)
+	}
+	if math.Abs(refRes.Venturi.OverallWoodSmokePM25Efficiency*100.0-25.3) > 0.3 {
+		t.Errorf("OverallWoodSmokePM25Efficiency = %.1f%%, want 25.3 +/- 0.3%%", refRes.Venturi.OverallWoodSmokePM25Efficiency*100.0)
+	}
+	if math.Abs(refRes.Venturi.PressureDropInWC-18.88) > 0.05 {
+		t.Errorf("PressureDropInWC = %.2f, want 18.88 +/- 0.05 inWC", refRes.Venturi.PressureDropInWC)
+	}
+	if refRes.Blower.RecommendedMotorHP != 2.0 {
+		t.Errorf("RecommendedMotorHP = %.1f, want 2.0 HP", refRes.Blower.RecommendedMotorHP)
+	}
+
+	// Nukiyama-Tanasawa (1939) auto-computed basis when VenturiDropletDiameter == 0 (~109 um).
+	ntIn := model.DefaultSaltKilnInput()
+	ntIn.VenturiDropletDiameter = 0
+	ntRes, err := d.Design(ntIn)
+	if err != nil {
+		t.Fatalf("Design(ntIn): %v", err)
+	}
+	if math.Abs(ntRes.Venturi.DropletDiameter.Microns()-109.0) > 1.0 {
+		t.Errorf("Nukiyama-Tanasawa DropletDiameter = %.1f um, want 109.0 +/- 1.0 um", ntRes.Venturi.DropletDiameter.Microns())
+	}
+	if math.Abs(ntRes.Venturi.PressureDropInWC-14.24) > 0.1 {
+		t.Errorf("Nukiyama-Tanasawa PressureDropInWC = %.2f, want 14.24 +/- 0.1 inWC", ntRes.Venturi.PressureDropInWC)
+	}
+	if ntRes.Blower.RecommendedMotorHP != 1.5 {
+		t.Errorf("Nukiyama-Tanasawa RecommendedMotorHP = %.1f, want 1.5 HP", ntRes.Blower.RecommendedMotorHP)
+	}
+}

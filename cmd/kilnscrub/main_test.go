@@ -631,7 +631,7 @@ func TestRunGuideStdoutAndOutDirAndProject(t *testing.T) {
 			"--bed-layout", "parallel_manifold",
 			"--parallel-pipe-in", "4",
 			"--packing-media", "diy_ceramic_rings",
-			"--compressor-scfm", "15",
+			"--compressor-scfm", "30",
 			"--controls", "electromechanical_only",
 		}, &stdout, &stderr)
 		if err != nil {
@@ -647,7 +647,7 @@ func TestRunGuideStdoutAndOutDirAndProject(t *testing.T) {
 			"Packing Media",
 			"diy_ceramic_rings",
 			"Shop Compressor (Eductor vs Air-Atomize)",
-			"15.0 SCFM avail",
+			"30.0 SCFM avail",
 			"Eductor:",
 			"Air-Atomize:",
 			"feasible=true",
@@ -1804,5 +1804,20 @@ func TestCLIParitySulfurAltitudeGuideAndLocalExport(t *testing.T) {
 	}
 	if !strings.Contains(errBuf.String(), "skips welded sheet-metal STL/DXF") {
 		t.Fatalf("expected local_ceramic_masonry export notice on stderr, got %q", errBuf.String())
+	}
+}
+
+func TestCLIDesignPrintsStandardAirAndHClCaveat(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if err := run(context.Background(), []string{"design"}, &stdout, &stderr); err != nil {
+		t.Fatalf("kilnscrub design failed: %v (stderr=%s)", err, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "33.4 inWC") || !strings.Contains(strings.ToLower(out), "standard air") {
+		t.Errorf("CLI design summary missing 33.4 inWC standard-air blower rating:\n%s", out)
+	}
+	lower := strings.ToLower(out)
+	if !strings.Contains(lower, "onda") && !strings.Contains(lower, "maldistribution") {
+		t.Errorf("CLI design summary missing Stage 3 Onda/maldistribution HTU caveat:\n%s", out)
 	}
 }

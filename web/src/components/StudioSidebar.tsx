@@ -966,7 +966,7 @@ export function StudioSidebar({
                     Dual 3-Stage Bypass Blowers [Experimental · Light Non-Salt ≤170 CFM]
                   </option>
                   <option value="compressor_air_atomize" disabled={isEductor}>
-                    Shop Compressor Air-Atomize (25 µm · 100%-Duty Air)
+                    Twin-Fluid Air-Atomize (~80 µm Trade Study · 100%-Duty Air)
                   </option>
                   <option value="compressor_eductor_only" disabled={isEductor}>
                     Shop Compressor Eductor (Feasibility)

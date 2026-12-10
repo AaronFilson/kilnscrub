@@ -29,6 +29,7 @@ type ElectricalAssessment struct {
 type WaterAssessment struct {
 	Status             string  `json:"status"`
 	RequiredGPM        float64 `json:"required_gpm"`
+	EvaporativeGallons float64 `json:"evaporative_gallons"`
 	TotalFiringGallons float64 `json:"total_firing_gallons"`
 	Summary            string  `json:"summary"`
 }
@@ -418,7 +419,9 @@ func assessWater(project StudioProject, design model.ScrubberDesign) WaterAssess
 			steamNote += fmt.Sprintf(" Deluxe Eco water-recovery upgrades cut evaporative makeup demand by %.0f%%.", eco.waterSavedFrac*100.0)
 		}
 	}
-	totalGal := round1(sumpFillGal + (evapGPM+blowdownGPM)*60.0*project.FiringDurationHours)
+	loadFactor := EffectiveFiringLoadFactor(design.Input)
+	evapGal := round1(evapGPM * 60.0 * project.FiringDurationHours * loadFactor)
+	totalGal := round1(sumpFillGal + evapGPM*60.0*project.FiringDurationHours*loadFactor + blowdownGPM*60.0*project.FiringDurationHours)
 
 	const ipc608Note = " MANDATORY (IPC Section 608): isolate potable water via an engineered Air Gap (>=1\" above break-tank overflow rim, IPC 608.15.1) or certified ASSE 1013 RPZ backflow preventer — never connect a garden hose directly to a pressurized chemical manifold or submerged float valve."
 	status := StatusOK
@@ -426,21 +429,34 @@ func assessWater(project StudioProject, design model.ScrubberDesign) WaterAssess
 	switch {
 	case reqGPM > project.GardenHoseGPM:
 		status = StatusActionNeeded
-		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) exceeds your %.1f GPM supply. Add a dedicated 3/4\" supply or break/buffer tank (~%.0f gal total per %.0f-hr firing).%s%s", reqGPM, project.GardenHoseGPM, totalGal, project.FiringDurationHours, steamNote, ipc608Note)
+		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) exceeds your %.1f GPM supply. Add a dedicated 3/4\" supply or break/buffer tank (~%.0f gal total / %.1f gal evaporated per %.0f-hr firing at %.0f%% load factor).%s%s", reqGPM, project.GardenHoseGPM, totalGal, evapGal, project.FiringDurationHours, loadFactor*100.0, steamNote, ipc608Note)
 	case reqGPM > 0.70*project.GardenHoseGPM:
 		status = StatusCaution
-		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) uses >70%% of your %.1f GPM supply — avoid sharing the spigot during firing (~%.0f gal total per %.0f-hr firing).%s%s", reqGPM, project.GardenHoseGPM, totalGal, project.FiringDurationHours, steamNote, ipc608Note)
+		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) uses >70%% of your %.1f GPM supply — avoid sharing the spigot during firing (~%.0f gal total / %.1f gal evaporated per %.0f-hr firing at %.0f%% load factor).%s%s", reqGPM, project.GardenHoseGPM, totalGal, evapGal, project.FiringDurationHours, loadFactor*100.0, steamNote, ipc608Note)
 	default:
-		summary = fmt.Sprintf("Water flow capacity OK: %.2f GPM peak spray (%.2f GPM evaporated) vs %.1f GPM available; ~%.0f gal total per %.0f-hr firing (closed-loop recirculation cuts makeup water 70-85%% vs once-through).%s%s", reqGPM, evapGPM, project.GardenHoseGPM, totalGal, project.FiringDurationHours, steamNote, ipc608Note)
+		summary = fmt.Sprintf("Water flow capacity OK: %.2f GPM peak spray (%.2f GPM peak evaporated) vs %.1f GPM available; ~%.0f gal total (%.1f gal evaporated at %.0f%% firing load factor) per %.0f-hr firing (closed-loop recirculation cuts makeup water 70-85%% vs once-through).%s%s", reqGPM, evapGPM, project.GardenHoseGPM, totalGal, evapGal, loadFactor*100.0, project.FiringDurationHours, steamNote, ipc608Note)
 	}
 
 	return WaterAssessment{
 		Status:             status,
 		RequiredGPM:        reqGPM,
+		EvaporativeGallons: evapGal,
 		TotalFiringGallons: totalGal,
 		Summary:            summary,
 	}
 }
+
+// Assumed near-field (3 ft) sound pressure levels [dBA] for off-grid ceramic draft tiers
+// enclosed inside a 115 mm brick mixing casing over ~45 dBA kiln combustion background
+// (qualitative Mach < 1 shock-noise elimination per Lighthill 1952, Proc. R. Soc. A 211:564-587;
+// Tam 1995, Annu. Rev. Fluid Mech. 27:17-43). These are assumed shrouded estimates, not direct
+// bare-jet decibel subtractions, and carry zero duct-silencer credit because off-grid builds omit silencers.
+const (
+	AssumedPassiveCeramicDBA3Ft = 45.0
+	AssumedSubsonicSteamDBA3Ft  = 52.0
+	AssumedLPSteamDBA3Ft        = 62.0
+	AssumedHPSteamDBA3Ft        = 68.0
+)
 
 func assessNoise(project StudioProject, design model.ScrubberDesign) NoiseAssessment {
 	const (
@@ -452,24 +468,19 @@ func assessNoise(project StudioProject, design model.ScrubberDesign) NoiseAssess
 	if project.IsLocalCeramic() && project.IsSteamEjector() {
 		d2 := math.Max(refDistFt, project.PropertyLineFt)
 		atten := 20.0 * math.Log10(d2/refDistFt)
-		bareSteam := 62.0 // LP 20 psig steam-jet hiss inside masonry diffuser (17 dBA quieter than a 79 dBA 2 HP blower)
-		silSteam := 56.0
+		bareSteam := AssumedLPSteamDBA3Ft
 		steamLabel := "20 psig LP steam-jet ejector"
 		noisePrefix := "Modest"
 		if project.LocalDraftMode == LocalDraftSteamEjectorSubsonic {
-			bareSteam = 52.0 // Subsonic 6 psig Mach ~0.69-0.75 quiet jet (Lighthill v^8 reduction + zero supersonic shock screech!)
-			silSteam = 48.0
-			steamLabel = "6 psig subsonic quiet steam-jet ejector (Mach < 1.0, Lighthill v^8 reduction, zero shock screech)"
+			bareSteam = AssumedSubsonicSteamDBA3Ft
+			steamLabel = "6 psig subsonic quiet steam-jet ejector (Mach < 1.0, zero supersonic shock screech)"
 			noisePrefix = "Whisper-quiet"
 		} else if project.LocalDraftMode == LocalDraftSteamEjectorHP {
-			bareSteam = 68.0 // HP 60 psig Mach ~1.55 Hydro-Sonic steam-jet hiss inside masonry shroud (still 11 dBA quieter than a 79 dBA 2 HP blower)
-			silSteam = 60.0
+			bareSteam = AssumedHPSteamDBA3Ft
 			steamLabel = "60 psig HP Hydro-Sonic steam-jet ejector"
 		}
+		// Off-grid/local-ceramic BOMs have Silencer == nil (frugal.go:2152), so zero silencer credit applies.
 		src := bareSteam
-		if project.IncludeSilencer {
-			src = silSteam
-		}
 		propDBA := round1(math.Max(25.0, src-atten))
 		status := StatusOK
 		if propDBA > urbanLimitDBA {
@@ -480,18 +491,18 @@ func assessNoise(project StudioProject, design model.ScrubberDesign) NoiseAssess
 		return NoiseAssessment{
 			Status:              status,
 			BareDBA3Ft:          bareSteam,
-			SilencedDBA3Ft:      silSteam,
+			SilencedDBA3Ft:      bareSteam,
 			PropertyLineDBA:     propDBA,
 			PropertyLineFt:      d2,
 			UrbanLimitDBA:       urbanLimitDBA,
 			SilencerRecommended: bareSteam-atten > 55.0,
-			Summary:             fmt.Sprintf("%s %s inside masonry shroud: %.1f dBA at 3 ft (quieter than a 79 dBA 2 HP radial blower) -> %.1f dBA at %.0f ft property line (limit %.0f dBA).", noisePrefix, steamLabel, src, propDBA, d2, urbanLimitDBA),
+			Summary:             fmt.Sprintf("%s %s inside masonry shroud: assumed %.1f dBA at 3 ft (no duct silencer fitted; quieter than a 79 dBA 2 HP radial blower) -> %.1f dBA at %.0f ft property line (limit %.0f dBA).", noisePrefix, steamLabel, src, propDBA, d2, urbanLimitDBA),
 		}
 	}
 	if project.ZeroElectricity {
 		d2 := math.Max(refDistFt, project.PropertyLineFt)
 		atten := 20.0 * math.Log10(d2/refDistFt)
-		const barePassive = 45.0 // quiet gravity water trickle + natural chimney draft (zero electric blower!)
+		const barePassive = AssumedPassiveCeramicDBA3Ft // assumed quiet gravity water trickle + natural chimney draft (zero electric blower!)
 		propDBA := round1(math.Max(25.0, barePassive-atten))
 		return NoiseAssessment{
 			Status:              StatusOK,
@@ -778,11 +789,12 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 	hasHazardSO2 := so2OutPPM > 5.0
 	var exhaustSafetyNote string
 	var setbackActionNeeded bool
+	const hclHTUCaveat = " (caveat: empirical Stage 3 HTU is optimistic vs Onda 1968 with maldistribution, partially offset by uncredited Stage 1-2 wet HCl absorption)"
 	switch {
 	case isSaltHCl && hasHazardSO2:
 		exhaustSafetyNote = fmt.Sprintf(
-			" SALT + SULFUR ACID GAS NOTICE: post-scrubber stack exit contains ~%.1f ppm HCl and ~%.0f ppm SO2 (both exceed OSHA 29 CFR 1910.1000 5 ppm limits — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
-			hclOutPPM, so2OutPPM, minStackFt,
+			" SALT + SULFUR ACID GAS NOTICE: post-scrubber stack exit contains ~%.1f ppm HCl%s and ~%.0f ppm SO2 (both exceed OSHA 29 CFR 1910.1000 5 ppm limits — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
+			hclOutPPM, hclHTUCaveat, so2OutPPM, minStackFt,
 		)
 		if project.PropertyLineFt < 30.0 {
 			setbackActionNeeded = true
@@ -790,8 +802,8 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 		}
 	case isSaltHCl:
 		exhaustSafetyNote = fmt.Sprintf(
-			" SALT-FIRING HCl NOTICE: post-scrubber stack exit contains ~%.1f ppm HCl (OSHA 29 CFR 1910.1000 ceiling PEL = 5 ppm — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
-			hclOutPPM, minStackFt,
+			" SALT-FIRING HCl NOTICE: post-scrubber stack exit contains ~%.1f ppm HCl%s (OSHA 29 CFR 1910.1000 ceiling PEL = 5 ppm — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
+			hclOutPPM, hclHTUCaveat, minStackFt,
 		)
 		if project.PropertyLineFt < 30.0 {
 			setbackActionNeeded = true

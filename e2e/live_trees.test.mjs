@@ -113,10 +113,11 @@ describe("Live kilnscrub Binary E2E Decision-Tree Walkthrough", () => {
       stage_alignment: "inline_id_blower",
       packed_bed_layout: "parallel_manifold",
       parallel_pipe_size_in: 4,
-      blower_drive_option: "compressor_air_atomize",
+      blower_drive_option: "industrial_radial_vfd",
       packing_media_option: "diy_ceramic_rings",
       compact_footprint: true,
     });
+    assert.notEqual(cur.blower_drive_option, "compressor_air_atomize");
     await evalOK(cur, "Budget DIY combo");
 
     // 2. Off-Grid ON -> OFF (regression guard for Bug A voltage recovery!) -> ON

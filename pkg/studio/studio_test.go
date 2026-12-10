@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 	"path/filepath"
 	"strings"
@@ -1194,11 +1195,11 @@ func TestPhase8BudgetBlowerDrivesShelllessPipesPackingAndCompressor(t *testing.T
 	if comp.EductorSCFMNeeded < 65.0 || comp.EductorHPNeeded < 17.0 {
 		t.Errorf("24 cu.ft. kiln eductor should need >=65 SCFM & >=17 HP, got %.1f SCFM / %.1f HP", comp.EductorSCFMNeeded, comp.EductorHPNeeded)
 	}
-	if !comp.AtomizeFeasible || comp.AtomizeSCFMNeeded < 4.0 || comp.AtomizeSCFMNeeded > 6.0 {
-		t.Errorf("24 cu.ft. kiln air-atomizing should be feasible with 4-6 SCFM, got %+v", comp)
+	if comp.AtomizeFeasible || comp.AtomizeSCFMNeeded < 17.7 || comp.AtomizeSCFMNeeded > 27.8 {
+		t.Errorf("24 cu.ft. kiln air-atomizing should require 17.7-27.8 SCFM (infeasible on 15 SCFM default), got %+v", comp)
 	}
-	if comp.AtomizeDropletUm != 25.0 || comp.AtomizeDPSavedInWC < 6.0 || comp.AtomizeCostSavedUSD < 950.0 {
-		t.Errorf("air-atomize savings below expected: %+v", comp)
+	if comp.AtomizeDropletUm != CatalogTwinFluidDropletMicrons || comp.AtomizeDPSavedInWC != 0.0 || comp.AtomizeCostSavedUSD != 0.0 {
+		t.Errorf("infeasible air-atomize on 15 SCFM must report 80 um and zero savings, got %+v", comp)
 	}
 
 	// Tiny <= 6 cu.ft. low-dP test kiln marks compressor eductor_feasible=true!
@@ -1227,30 +1228,41 @@ func TestPhase8BudgetBlowerDrivesShelllessPipesPackingAndCompressor(t *testing.T
 	}
 
 	// 2. All 5 BlowerDriveOption modes on 24 cu.ft. reference kiln.
-	// 2a. compressor_air_atomize: exact Calvert active twin-fluid d_50 <= 0.22 um parity, slashed dP, saves ~$1,000+!
+	// 2a. compressor_air_atomize: infeasible on default 15 SCFM compressor (zero savings), feasible as ~80 um trade study on 30 SCFM 100%-duty compressor.
+	airAtomInfeasibleProj := baseProj
+	airAtomInfeasibleProj.BlowerDriveOption = BlowerDriveCompressorAirAtomize
+	airAtomInfeasibleEval, err := eval.Evaluate(airAtomInfeasibleProj)
+	if err != nil {
+		t.Fatalf("compressor_air_atomize (15 SCFM) evaluate: %v", err)
+	}
+	if airAtomInfeasibleEval.ArchitectureOptions.BlowerDrive.Feasible || airAtomInfeasibleEval.ArchitectureOptions.BlowerDrive.CostDeltaUSD != 0.0 {
+		t.Errorf("compressor_air_atomize on 15 SCFM must be infeasible with 0 cost delta, got %+v", airAtomInfeasibleEval.ArchitectureOptions.BlowerDrive)
+	}
+
 	airAtomProj := baseProj
 	airAtomProj.BlowerDriveOption = BlowerDriveCompressorAirAtomize
+	airAtomProj.ShopCompressorSCFM = 30.0
 	airAtomEval, err := eval.Evaluate(airAtomProj)
 	if err != nil {
-		t.Fatalf("compressor_air_atomize evaluate: %v", err)
+		t.Fatalf("compressor_air_atomize (30 SCFM) evaluate: %v", err)
 	}
 	activeD50 := activeTwinFluidD50Microns(airAtomEval.Design)
-	if activeD50 > 0.22 {
-		t.Errorf("compressor_air_atomize active twin-fluid d_50 = %.3f um, want <= 0.22 um parity", activeD50)
+	if activeD50 > 0.25 {
+		t.Errorf("compressor_air_atomize active twin-fluid d_50 = %.3f um, want <= 0.25 um", activeD50)
 	}
-	if airAtomEval.Design.Venturi.DropletDiameter.Microns() != 25.0 || airAtomEval.Design.Venturi.ThroatVelocity != 48.0 {
-		t.Errorf("compressor_air_atomize expected 25 um @ 48 m/s, got %.1f um @ %.1f m/s",
-			airAtomEval.Design.Venturi.DropletDiameter.Microns(), airAtomEval.Design.Venturi.ThroatVelocity)
+	if airAtomEval.Design.Venturi.DropletDiameter.Microns() != CatalogTwinFluidDropletMicrons || airAtomEval.Design.Venturi.ThroatVelocity != 48.0 {
+		t.Errorf("compressor_air_atomize expected %.1f um @ 48 m/s, got %.1f um @ %.1f m/s",
+			CatalogTwinFluidDropletMicrons, airAtomEval.Design.Venturi.DropletDiameter.Microns(), airAtomEval.Design.Venturi.ThroatVelocity)
 	}
 	if airAtomEval.Design.Venturi.PressureDropInWC >= baseEval.Design.Venturi.PressureDropInWC-6.0 {
 		t.Errorf("compressor_air_atomize venturi dP = %.2f inWC did not drop enough vs baseline %.2f inWC",
 			airAtomEval.Design.Venturi.PressureDropInWC, baseEval.Design.Venturi.PressureDropInWC)
 	}
 	if airAtomEval.Design.Blower.TotalStaticPressureInWC > 14.0 {
-		t.Errorf("compressor_air_atomize total static = %.2f inWC, want ~12-13.5 inWC", airAtomEval.Design.Blower.TotalStaticPressureInWC)
+		t.Errorf("compressor_air_atomize total static = %.2f inWC, want ~10-13.5 inWC", airAtomEval.Design.Blower.TotalStaticPressureInWC)
 	}
 	if airAtomEval.ArchitectureOptions.BlowerDrive.CostDeltaUSD > -950.0 || !airAtomEval.ArchitectureOptions.BlowerDrive.Feasible {
-		t.Errorf("compressor_air_atomize should save ~$1,000+ and be feasible, got %+v", airAtomEval.ArchitectureOptions.BlowerDrive)
+		t.Errorf("compressor_air_atomize on 30 SCFM compressor should be feasible with fan delta < -$950, got %+v", airAtomEval.ArchitectureOptions.BlowerDrive)
 	}
 	if !strings.Contains(airAtomEval.BuildGuideMD, "Twin-Fluid Air-Atomizing") {
 		t.Error("BuildGuideMD missing twin-fluid air-atomizing instructions")
@@ -1420,12 +1432,12 @@ func TestPhase8BudgetBlowerDrivesShelllessPipesPackingAndCompressor(t *testing.T
 		t.Error("BuildGuideMD missing DIY stoneware support grate note")
 	}
 
-	// 5. Full Budget Studio Combo: shell-less 4" parallel + DIY ceramic rings + air-atomize + U-turn + electromechanical!
+	// 5. Full Budget Studio Combo: shell-less 4" parallel + DIY ceramic rings + industrial radial VFD + U-turn + electromechanical!
 	budgetProj := baseProj
 	budgetProj.PackedBedLayout = PackedBedLayoutParallelManifold
 	budgetProj.ParallelPipeSizeIn = 4.0
 	budgetProj.PackingMediaOption = PackingMediaDIYCeramicRings
-	budgetProj.BlowerDriveOption = BlowerDriveCompressorAirAtomize
+	budgetProj.BlowerDriveOption = BlowerDriveIndustrialRadialVFD
 	budgetProj.CompactFootprint = true
 	budgetProj.ControlTier = ControlTierElectromechanicalOnly
 	budgetEval, err := eval.Evaluate(budgetProj)
@@ -1433,8 +1445,8 @@ func TestPhase8BudgetBlowerDrivesShelllessPipesPackingAndCompressor(t *testing.T
 		t.Fatalf("budget studio combo evaluate: %v", err)
 	}
 	netSavings := baseEval.COTS.EstimatedTotalUSD - budgetEval.COTS.EstimatedTotalUSD
-	if netSavings < 2400.0 {
-		t.Errorf("Budget Studio Combo net savings = $%.2f, want >= $2,400 (base=$%.2f, budget=$%.2f)",
+	if netSavings < 1900.0 {
+		t.Errorf("Budget Studio Combo net savings = $%.2f, want >= $1,900 (base=$%.2f, budget=$%.2f)",
 			netSavings, baseEval.COTS.EstimatedTotalUSD, budgetEval.COTS.EstimatedTotalUSD)
 	}
 	if math.Abs(budgetEval.ArchitectureOptions.CostDeltaUSD-(-netSavings)) > 0.02 {
@@ -2036,8 +2048,8 @@ func TestPhase10LocalCeramicNairobiMumbaiAndZeroElectricity(t *testing.T) {
 		if fr.Jerrycans20LPerHr < 12 || fr.Jerrycans20LPerHr > 20 || fr.TreadleMinutesPerHr < 6.0 || fr.TreadleMinutesPerHr > 12.0 {
 			t.Errorf("%s: unexpected manual pumping labor: %d jerrycans/hr, %.1f min/hr", rc.region, fr.Jerrycans20LPerHr, fr.TreadleMinutesPerHr)
 		}
-		if fr.HClRemovalPct < 95.0 || fr.HClRemovalPct > 98.5 {
-			t.Errorf("%s: HClRemovalPct = %.1f%% out of [95.0, 98.5]", rc.region, fr.HClRemovalPct)
+		if fr.HClRemovalPct < 93.0 || fr.HClRemovalPct > 98.5 {
+			t.Errorf("%s: HClRemovalPct = %.1f%% out of [93.0, 98.5]", rc.region, fr.HClRemovalPct)
 		}
 		if fr.CoarseAshCapturePct < 88.0 || fr.CoarseAshCapturePct > 94.0 {
 			t.Errorf("%s: CoarseAshCapturePct = %.1f%% out of [88.0, 94.0]", rc.region, fr.CoarseAshCapturePct)
@@ -2771,9 +2783,9 @@ func TestPhase10CSubsonicQuietSteamJetEjector(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hybrid subsonic evaluate: %v", err)
 	}
-	if hybEv.Frugal.PowerWatts != 370.0 || len(hybEv.ShopPlan.Electrical) != 1 || hybEv.Frugal.SubmicronNaClCapturePct != 56.5 || hybEv.Urban.Noise.SilencedDBA3Ft != 48.0 {
-		t.Errorf("hybrid subsonic unexpected metrics: power=%.0f elec=%d nacl=%.1f sil=%.1f",
-			hybEv.Frugal.PowerWatts, len(hybEv.ShopPlan.Electrical), hybEv.Frugal.SubmicronNaClCapturePct, hybEv.Urban.Noise.SilencedDBA3Ft)
+	if hybEv.Frugal.PowerWatts != 370.0 || len(hybEv.ShopPlan.Electrical) != 1 || hybEv.Frugal.SubmicronNaClCapturePct != 56.5 || hybEv.Urban.Noise.SilencedDBA3Ft != hybEv.Urban.Noise.BareDBA3Ft {
+		t.Errorf("hybrid subsonic unexpected metrics: power=%.0f elec=%d nacl=%.1f sil=%.1f bare=%.1f",
+			hybEv.Frugal.PowerWatts, len(hybEv.ShopPlan.Electrical), hybEv.Frugal.SubmicronNaClCapturePct, hybEv.Urban.Noise.SilencedDBA3Ft, hybEv.Urban.Noise.BareDBA3Ft)
 	}
 
 	// 4. ParseProject round-trip, empty build_path normalization, exact 63 FrugalAssessment JSON keys, & BuildPacketZip.
@@ -2871,5 +2883,443 @@ func TestTailoredBuildPacketAndPhysicsHonestyRegressions(t *testing.T) {
 	}
 	if !emNames["scrubber.stl"] || !emNames["shop_plan.svg"] {
 		t.Errorf("electromechanical_only packet must retain scrubber.stl and shop_plan.svg")
+	}
+}
+
+// --- Science & Engineering Review Remediation Test Suite (WP1 - WP6) ---
+
+func TestLocalCeramicHClMatchesFormula(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	for _, region := range []string{LocalRegionGeneral, LocalRegionNairobi} {
+		for _, vol := range []float64{6, 14, 24, 48} {
+			proj := OffGridCeramicProject(region)
+			proj.Input = model.DefaultSaltKilnInput()
+			proj.Input.KilnVolumeCuFt = vol
+			ev, err := eval.Evaluate(proj)
+			if err != nil {
+				t.Fatalf("%s vol=%.0f evaluate: %v", region, vol, err)
+			}
+			fr := ev.Frugal
+			bedDepthM := 0.95
+			if vol <= 16.0 {
+				bedDepthM = 0.90
+			} else if vol >= 40.0 {
+				bedDepthM = 1.10
+			}
+			pAmb := fr.AmbientPressureKPa * 1000.0
+			qLocal := float64(ev.Design.QuenchedGas.VolumetricFlow) * (float64(ev.Design.QuenchedGas.Pressure) / pAmb)
+			bedDiaM := float64(model.InchesToMeters(fr.BedDiameterIn))
+			bedArea := math.Pi * bedDiaM * bedDiaM / 4.0
+			vSupExact := qLocal / bedArea
+			htuExact := 0.34 * math.Pow(math.Max(vSupExact, 0.20)/0.38, 0.22)
+			wantHCl := round1((1.0 - math.Exp(-bedDepthM/htuExact)) * 100.0)
+			if math.Abs(fr.HClRemovalPct-wantHCl) > 0.15 {
+				t.Errorf("%s vol=%.0f: HClRemovalPct = %.1f%%, want formula %.1f%% (+/- 0.15)", region, vol, fr.HClRemovalPct, wantHCl)
+			}
+		}
+	}
+}
+
+func TestLocalCeramicHClNoFloor(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	for _, region := range []string{LocalRegionGeneral, LocalRegionNairobi} {
+		for _, vol := range []float64{6, 14, 24} {
+			proj := OffGridCeramicProject(region)
+			proj.Input = model.DefaultSaltKilnInput()
+			proj.Input.KilnVolumeCuFt = vol
+			ev, err := eval.Evaluate(proj)
+			if err != nil {
+				t.Fatalf("%s vol=%.0f evaluate: %v", region, vol, err)
+			}
+			if ev.Frugal.HClRemovalPct >= 95.5 {
+				t.Errorf("%s vol=%.0f: HClRemovalPct = %.1f%%, expected unclamped value < 95.5%%", region, vol, ev.Frugal.HClRemovalPct)
+			}
+		}
+	}
+
+	// Verify SO2RemovalPct also has no 85.0% floor when HTU is stretched at high superficial velocity.
+	coalProj := GlobalUrbanSolidFuelProject(LocalRegionCuscoAndes, model.FuelCoal, LocalDraftNaturalChimney)
+	coalProj.Input.KilnVolumeCuFt = 6.0
+	coalEv, err := eval.Evaluate(coalProj)
+	if err != nil {
+		t.Fatalf("coal unclamped SO2 evaluate: %v", err)
+	}
+	pAmb := coalEv.Frugal.AmbientPressureKPa * 1000.0
+	qLocal := float64(coalEv.Design.QuenchedGas.VolumetricFlow) * (float64(coalEv.Design.QuenchedGas.Pressure) / pAmb)
+	bedDiaM := float64(model.InchesToMeters(coalEv.Frugal.BedDiameterIn))
+	vSup := qLocal / (math.Pi * bedDiaM * bedDiaM / 4.0)
+	htuSO2 := 0.34 * math.Pow(math.Max(vSup, 0.20)/0.38, 0.22) * 1.45
+	wantSO2 := round1((1.0 - math.Exp(-0.90/htuSO2)) * 100.0)
+	if coalEv.Frugal.SO2RemovalPct >= 85.0 {
+		t.Errorf("SO2RemovalPct = %.1f%%, expected unclamped value < 85.0%%", coalEv.Frugal.SO2RemovalPct)
+	}
+	if math.Abs(coalEv.Frugal.SO2RemovalPct-wantSO2) > 0.15 {
+		t.Errorf("SO2RemovalPct = %.1f%%, want unclamped formula %.1f%%", coalEv.Frugal.SO2RemovalPct, wantSO2)
+	}
+}
+
+func TestNaturalDraftThinMarginWarns(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	cases := []struct {
+		region string
+		draft  float64
+	}{
+		{LocalRegionGeneral, -0.15},
+		{LocalRegionNairobi, -0.10},
+	}
+	for _, tc := range cases {
+		proj := OffGridCeramicProject(tc.region)
+		proj.Input.TargetKilnDraftInWC = tc.draft
+		ev, err := eval.Evaluate(proj)
+		if err != nil {
+			t.Fatalf("%s draft=%.2f evaluate: %v", tc.region, tc.draft, err)
+		}
+		fr := ev.Frugal
+		if !fr.DraftFeasible {
+			t.Errorf("%s draft=%.2f: expected DraftFeasible=true (margin +%.3f inWC)", tc.region, tc.draft, fr.DraftMarginInWC)
+		}
+		if strings.Contains(fr.ResearchValidationBadge, "VALIDATED") {
+			t.Errorf("%s draft=%.2f: thin margin (+%.3f inWC) must NOT carry VALIDATED badge, got %q", tc.region, tc.draft, fr.DraftMarginInWC, fr.ResearchValidationBadge)
+		}
+		joinedWarn := strings.ToLower(strings.Join(fr.Warnings, " "))
+		if !strings.Contains(joinedWarn, "thin passive draft margin") {
+			t.Errorf("%s draft=%.2f: expected thin-margin warning in Warnings, got %v", tc.region, tc.draft, fr.Warnings)
+		}
+	}
+}
+
+func TestNaturalDraftAdequateMarginKeepsBadge(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	for _, region := range []string{LocalRegionGeneral, LocalRegionNairobi} {
+		proj := OffGridCeramicProject(region)
+		proj.Input.TargetKilnDraftInWC = -0.05
+		ev, err := eval.Evaluate(proj)
+		if err != nil {
+			t.Fatalf("%s evaluate: %v", region, err)
+		}
+		fr := ev.Frugal
+		if !fr.DraftFeasible || fr.DraftMarginInWC < PassiveDraftTargetMarginInWC {
+			t.Errorf("%s: expected adequate draft margin >= %.3f inWC, got %.3f", region, PassiveDraftTargetMarginInWC, fr.DraftMarginInWC)
+		}
+		if !strings.Contains(fr.ResearchValidationBadge, "VALIDATED") {
+			t.Errorf("%s: expected VALIDATED badge at adequate margin, got %q", region, fr.ResearchValidationBadge)
+		}
+		if strings.Contains(strings.ToLower(strings.Join(fr.Warnings, " ")), "thin passive draft margin") {
+			t.Errorf("%s: unexpected thin-margin warning at margin +%.3f inWC", region, fr.DraftMarginInWC)
+		}
+	}
+}
+
+func TestBadgeNotValidatedWhenInfeasible(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	proj := OffGridCeramicProject(LocalRegionNairobi)
+	proj.Input.TargetKilnDraftInWC = -0.15
+	ev, err := eval.Evaluate(proj)
+	if err != nil {
+		t.Fatalf("nairobi -0.15 evaluate: %v", err)
+	}
+	fr := ev.Frugal
+	if fr.DraftFeasible {
+		t.Errorf("expected DraftFeasible=false at Nairobi -0.15 inWC (margin %.3f inWC)", fr.DraftMarginInWC)
+	}
+	if strings.Contains(fr.ResearchValidationBadge, "VALIDATED") {
+		t.Errorf("infeasible passive draft must NOT carry VALIDATED badge, got %q", fr.ResearchValidationBadge)
+	}
+}
+
+func TestTopUpTextMatchesEvaporation(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	for _, vol := range []float64{6, 24, 48} {
+		proj := OffGridCeramicProject(LocalRegionGeneral)
+		proj.Input.KilnVolumeCuFt = vol
+		ev, err := eval.Evaluate(proj)
+		if err != nil {
+			t.Fatalf("vol=%.0f evaluate: %v", vol, err)
+		}
+		joinedSteps := strings.Join(ev.Frugal.ManualSteps, "\n")
+		if strings.Contains(joinedSteps, "~1-2 jerrycans/hr") {
+			t.Errorf("vol=%.0f: ManualSteps still contains hardcoded ~1-2 jerrycans/hr:\n%s", vol, joinedSteps)
+		}
+		wantCans := round1((ev.Design.Quench.EvaporatedWaterGPM * 3.785411784 * 60.0) / StandardJerrycanLiters)
+		expectedToken := fmt.Sprintf("~%.1f × 20L jerrycans/hr", wantCans)
+		if !strings.Contains(joinedSteps, expectedToken) {
+			t.Errorf("vol=%.0f: expected ManualSteps to contain %q, got:\n%s", vol, expectedToken, joinedSteps)
+		}
+	}
+}
+
+func TestAssumedCaptureFiguresAreLabelled(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	modes := []string{
+		LocalDraftNaturalChimney,
+		LocalDraftSteamEjectorSubsonic,
+		LocalDraftSteamEjectorLP,
+		LocalDraftSteamEjectorHP,
+	}
+	for _, mode := range modes {
+		var proj StudioProject
+		if mode == LocalDraftNaturalChimney {
+			proj = OffGridCeramicProject(LocalRegionNairobi)
+		} else {
+			proj = OffGridSteamCeramicProject(LocalRegionNairobi, mode)
+		}
+		ev, err := eval.Evaluate(proj)
+		if err != nil {
+			t.Fatalf("mode %s evaluate: %v", mode, err)
+		}
+		note := strings.ToLower(ev.Frugal.SubmicronHonestNote)
+		if !strings.Contains(note, "assumed") {
+			t.Errorf("mode %s: SubmicronHonestNote must label NaCl capture as assumed, got %q", mode, ev.Frugal.SubmicronHonestNote)
+		}
+	}
+}
+
+func TestSteamNotesAgreeOnEjectorPlacement(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	for _, mode := range []string{LocalDraftSteamEjectorSubsonic, LocalDraftSteamEjectorLP} {
+		proj := OffGridSteamCeramicProject(LocalRegionNairobi, mode)
+		ev, err := eval.Evaluate(proj)
+		if err != nil {
+			t.Fatalf("mode %s evaluate: %v", mode, err)
+		}
+		fr := ev.Frugal
+		for fieldName, text := range map[string]string{
+			"SubmicronHonestNote":    fr.SubmicronHonestNote,
+			"CondensationGrowthNote": fr.CondensationGrowthNote,
+			"ResearchFindingsNote":   fr.ResearchFindingsNote,
+		} {
+			lower := strings.ToLower(text)
+			if strings.Contains(lower, "chimney eductor") {
+				t.Errorf("mode %s %s still contains contradictory 'chimney eductor' placement: %q", mode, fieldName, text)
+			}
+			if !strings.Contains(lower, "upstream") && !strings.Contains(lower, "ahead of") {
+				t.Errorf("mode %s %s should describe upstream placement ahead of the cooled bed: %q", mode, fieldName, text)
+			}
+		}
+	}
+}
+
+func TestAtomizeAirScalesWithLiquid(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	var prevSCFM float64
+	for _, vol := range []float64{6, 14, 24, 48} {
+		proj := DefaultProject()
+		proj.BlowerDriveOption = BlowerDriveCompressorAirAtomize
+		proj.Input.KilnVolumeCuFt = vol
+		ev, err := eval.Evaluate(proj)
+		if err != nil {
+			t.Fatalf("vol=%.0f evaluate: %v", vol, err)
+		}
+		got := ev.ArchitectureOptions.Compressor.AtomizeSCFMNeeded
+		if got <= prevSCFM {
+			t.Errorf("vol=%.0f: AtomizeSCFMNeeded = %.1f SCFM not strictly increasing over %.1f SCFM", vol, got, prevSCFM)
+		}
+		prevSCFM = got
+	}
+}
+
+func TestAtomizeAirMatchesCatalogAt24CuFt(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	proj := DefaultProject()
+	ev, err := eval.Evaluate(proj)
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	scfm := ev.ArchitectureOptions.Compressor.AtomizeSCFMNeeded
+	if scfm < 17.7 || scfm > 27.8 {
+		t.Errorf("24 cu.ft. AtomizeSCFMNeeded = %.1f SCFM, want in Spraying Systems 1/2J range [17.7, 27.8] SCFM", scfm)
+	}
+}
+
+func TestAtomizeInfeasibleOnDefaultCompressor(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	proj := DefaultProject()
+	proj.ShopCompressorSCFM = 15.0
+	proj.BlowerDriveOption = BlowerDriveCompressorAirAtomize
+	ev, err := eval.Evaluate(proj)
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	comp := ev.ArchitectureOptions.Compressor
+	if comp.AtomizeFeasible {
+		t.Errorf("expected AtomizeFeasible=false on 15 SCFM compressor at 24 cu.ft., got %+v", comp)
+	}
+	if comp.AtomizeDPSavedInWC != 0 || comp.AtomizeCostSavedUSD != 0 {
+		t.Errorf("expected zero claimed dP and cost savings when infeasible, got dP=%.2f cost=%.2f", comp.AtomizeDPSavedInWC, comp.AtomizeCostSavedUSD)
+	}
+	if !strings.Contains(strings.ToUpper(comp.AtomizeVerdict), "NOT FEASIBLE") {
+		t.Errorf("expected AtomizeVerdict to state NOT FEASIBLE without claiming savings, got %q", comp.AtomizeVerdict)
+	}
+	if ev.ArchitectureOptions.BlowerDrive.Feasible || ev.ArchitectureOptions.BlowerDrive.CostDeltaUSD != 0 {
+		t.Errorf("expected BlowerDrive Feasible=false and CostDeltaUSD=0, got %+v", ev.ArchitectureOptions.BlowerDrive)
+	}
+}
+
+func TestAtomizeBadgeNotValidated(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	proj := DefaultProject()
+	proj.BlowerDriveOption = BlowerDriveCompressorAirAtomize
+	proj.ShopCompressorSCFM = 30.0
+	ev, err := eval.Evaluate(proj)
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	bd := ev.ArchitectureOptions.BlowerDrive
+	if strings.Contains(strings.ToUpper(bd.ValidationBadge), "VALIDATED") || strings.Contains(strings.ToUpper(bd.Label), "VALIDATED") {
+		t.Errorf("air-atomize badge/label must NOT contain VALIDATED: badge=%q label=%q", bd.ValidationBadge, bd.Label)
+	}
+}
+
+func TestBlowerPartNoteShowsStandardAir(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	ev, err := eval.Evaluate(DefaultProject())
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	for name, text := range map[string]string{
+		"COTS.BlowerVFD.Notes": ev.COTS.BlowerVFD.Notes,
+		"BuildGuideMD":         ev.BuildGuideMD,
+	} {
+		if !strings.Contains(text, "33.4") || !strings.Contains(strings.ToLower(text), "standard air") {
+			t.Errorf("%s missing 33.4 inWC standard air rating: %q", name, text)
+		}
+	}
+}
+
+func TestLowWaterTripScalesWithDesign(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	for _, pr := range Presets() {
+		proj := pr.Project
+		if proj.IsLocalCeramic() {
+			continue
+		}
+		proj.ControlTier = ControlTierRPiModbus
+		zipBytes, ev, err := eval.BuildPacketZip(proj)
+		if err != nil {
+			t.Fatalf("preset %s BuildPacketZip: %v", pr.ID, err)
+		}
+		zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
+		if err != nil {
+			t.Fatalf("preset %s zip.NewReader: %v", pr.ID, err)
+		}
+		var cfg daemonFileConfig
+		found := false
+		for _, f := range zr.File {
+			if f.Name == "daemon.json" {
+				rc, err := f.Open()
+				if err != nil {
+					t.Fatalf("open daemon.json: %v", err)
+				}
+				err = json.NewDecoder(rc).Decode(&cfg)
+				rc.Close()
+				if err != nil {
+					t.Fatalf("decode daemon.json: %v", err)
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("preset %s missing daemon.json in packet", pr.ID)
+		}
+		minGPM := cfg.Control.Safety.MinWaterFlow.GPM()
+		evapGPM := ev.Design.Quench.EvaporatedWaterGPM
+		if minGPM < evapGPM-1e-3 {
+			t.Errorf("preset %s: daemon MinWaterFlow = %.3f GPM < EvaporatedWaterGPM = %.3f GPM", pr.ID, minGPM, evapGPM)
+		}
+	}
+}
+
+func TestWaterTotalsShareOneLoadFactor(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	for _, id := range []string{"wood_salt_24", "portable_wood_6"} {
+		pr, ok := PresetByID(id)
+		if !ok {
+			t.Fatalf("missing preset %s", id)
+		}
+		ev, err := eval.Evaluate(pr.Project)
+		if err != nil {
+			t.Fatalf("Evaluate(%s): %v", id, err)
+		}
+		if math.Abs(ev.Recirculation.EvaporatedWaterGal-ev.Urban.Water.EvaporativeGallons) > 0.2 {
+			t.Errorf("%s: Recirculation.EvaporatedWaterGal (%.1f) != Urban.Water.EvaporativeGallons (%.1f)",
+				id, ev.Recirculation.EvaporatedWaterGal, ev.Urban.Water.EvaporativeGallons)
+		}
+	}
+}
+
+func TestMinWettingRateEPAExample(t *testing.T) {
+	// U.S. EPA Air Pollution Control Cost Manual, Sec. 5.2 Ch. 1, Eq. 1.24 HCl worked example:
+	// MWR = 1.3 ft^2/hr, rho_L = 62.4 lb/ft^3, a_p = 28 ft^2/ft^3 -> 2,271.36 lb/(hr*ft^2).
+	got := MinWettingMassFluxLbHrFt2(EPAStandardRandomMWRFt2Hr, StandardWaterDensityLbFt3, 28.0)
+	if math.Abs(got-2271.4) > 1.0 {
+		t.Errorf("MinWettingMassFluxLbHrFt2(EPA example) = %.2f, want 2271.4 +/- 1.0 lb/(hr*ft^2)", got)
+	}
+	if z := MinWettingMassFluxLbHrFt2(0, 62.4, 28.0); z != 0 {
+		t.Errorf("expected 0 for non-positive MWR, got %v", z)
+	}
+}
+
+func TestMinWettingRateOneInchCeramic(t *testing.T) {
+	// 1-inch ceramic Raschig rings (a_p = 58 ft^2/ft^3):
+	//   - EPA Eq. 1.24 (1.3 ft^2/hr): 1.3 * 62.4 * 58 = 4,704.96 lb/(hr*ft^2)
+	//   - Morris & Jackson (1953) (<3 in unglazed stoneware, 0.85 ft^2/hr): 0.85 * 62.4 * 58 = 3,076.32 lb/(hr*ft^2)
+	gotEPA := MinWettingMassFluxLbHrFt2(EPAStandardRandomMWRFt2Hr, StandardWaterDensityLbFt3, 58.0)
+	if math.Abs(gotEPA-4705.0) > 2.0 {
+		t.Errorf("EPA 1-inch ceramic MWR flux = %.2f, want 4705.0 +/- 2.0 lb/(hr*ft^2)", gotEPA)
+	}
+	gotMJ := MinWettingMassFluxLbHrFt2(MorrisJacksonStonewareMWRFt2Hr, StandardWaterDensityLbFt3, 58.0)
+	if math.Abs(gotMJ-3076.3) > 2.0 {
+		t.Errorf("Morris & Jackson 1-inch stoneware MWR flux = %.2f, want 3076.3 +/- 2.0 lb/(hr*ft^2)", gotMJ)
+	}
+}
+
+func TestMasonryBedWettingWarning(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	proj := OffGridCeramicProject(LocalRegionGeneral)
+	ev, err := eval.Evaluate(proj)
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	joined := strings.ToLower(strings.Join(ev.Frugal.Warnings, " "))
+	if !strings.Contains(joined, "minimum wetting") && !strings.Contains(joined, "under-wetted") {
+		t.Errorf("expected masonry bed under-wetting warning when spray flux << Morris & Jackson / EPA minimum wetting rate, got: %v", ev.Frugal.Warnings)
+	}
+}
+
+func TestLocalSteamNoiseHasNoSilencerCredit(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	for _, mode := range []string{LocalDraftSteamEjectorSubsonic, LocalDraftSteamEjectorLP, LocalDraftSteamEjectorHP} {
+		proj := OffGridSteamCeramicProject(LocalRegionMumbai, mode)
+		proj.IncludeSilencer = true
+		ev, err := eval.Evaluate(proj)
+		if err != nil {
+			t.Fatalf("mode %s evaluate: %v", mode, err)
+		}
+		if ev.COTS.Silencer != nil {
+			t.Fatalf("mode %s: expected COTS.Silencer == nil on local_ceramic_masonry", mode)
+		}
+		if ev.Urban.Noise.SilencedDBA3Ft != ev.Urban.Noise.BareDBA3Ft {
+			t.Errorf("mode %s: SilencedDBA3Ft (%.1f) != BareDBA3Ft (%.1f) despite no silencer in BOM",
+				mode, ev.Urban.Noise.SilencedDBA3Ft, ev.Urban.Noise.BareDBA3Ft)
+		}
+	}
+}
+
+func TestHClOutletFigureCarriesCaveat(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	ev, err := eval.Evaluate(DefaultProject())
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	for name, text := range map[string]string{
+		"Design.Notes":        strings.Join(ev.Design.Notes, " "),
+		"Urban.Plume.Summary": ev.Urban.Plume.Summary,
+		"BuildGuideMD":        ev.BuildGuideMD,
+	} {
+		lower := strings.ToLower(text)
+		if !strings.Contains(lower, "onda") && !strings.Contains(lower, "maldistribution") {
+			t.Errorf("%s prints HCl outlet ppm without Stage 3 Onda/maldistribution HTU caveat: %q", name, text)
+		}
 	}
 }

@@ -10,16 +10,16 @@
       "kd": 0.005,
       "min_output": 0.15,
       "max_output": 1.0,
-      "anti_windup_gain": 0.5,
+      "anti_windup_gain": 66.67,
       "derivative_filter_time_const_ns": 200000000
     },
     "quench_pid": {
-      "kp": 0.03,
-      "ki": 0.008,
-      "kd": 0.002,
+      "kp": 0.15,
+      "ki": 0.05,
+      "kd": 0.005,
       "min_output": 0.35,
       "max_output": 1.0,
-      "anti_windup_gain": 0.5,
+      "anti_windup_gain": 40.0,
       "derivative_filter_time_const_ns": 500000000
     },
     "draft_filter_cutoff_hz": 0.5,
@@ -28,7 +28,7 @@
     "loop_interval_ns": 100000000,
     "safety": {
       "max_quench_outlet_temp_k": 366.48333333333335,
-      "min_water_flow_m3_s": 0.0000157725491,
+      "min_water_flow_m3_s": 0.000041908,
       "min_sump_ph": 6.5,
       "max_sump_ph": 9.5,
       "sensor_fault_timeout_ns": 5000000000,

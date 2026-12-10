@@ -196,13 +196,13 @@ export default function KilnScrubDashboard() {
         packed_bed_layout: "parallel_manifold",
         parallel_pipe_size_in: 4,
         packing_media_option: "diy_ceramic_rings",
-        blower_drive_option: "compressor_air_atomize",
+        blower_drive_option: "industrial_radial_vfd",
         compact_footprint: true,
         shared_baffled_sump: true,
         control_tier: "electromechanical_only",
       })
     );
-    showToast("Applied Budget Studio Combo (4\" Uniseal + DIY Rings + Air-Atomize + U-Turn)");
+    showToast("Applied Budget Studio Combo (4\" Uniseal + DIY Rings + Radial VFD + U-Turn)");
   };
 
   const applyDeluxe = () => {

@@ -322,7 +322,7 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			Material:    blowerMat,
 			Quantity:    1,
 			Unit:        "ea",
-			Spec:        fmt.Sprintf("%.1f HP motor, wheel D=%.0fmm, %.0f ACFM @ %.2f inWC static", motorHP, g.wheelDia*1000, design.Blower.FlowACFM, design.Blower.TotalStaticPressureInWC),
+			Spec:        fmt.Sprintf("%.1f HP motor, wheel D=%.0fmm, %.0f ACFM @ %.2f inWC hot gas (%.1f inWC standard air @ 0.075 lb/ft3)", motorHP, g.wheelDia*1000, design.Blower.FlowACFM, design.Blower.TotalStaticPressureInWC, design.Blower.StandardAirStaticPressureInWC),
 			UnitCostUSD: blowerCost,
 			WeightKg:    blowerWeightKg,
 		},

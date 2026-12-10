@@ -5,7 +5,24 @@ import (
 	"math"
 
 	"github.com/AaronFilson/kilnscrub/pkg/model"
+	"github.com/AaronFilson/kilnscrub/pkg/scrubber"
 )
+
+// Kiln firing thermal/evaporative load factors integrating water-smoking -> bisque -> high-fire
+// soak schedules (F. L. Olsen, The Kiln Book, 4th Ed., 2010; D. Rhodes, Kilns, 3rd Ed.).
+const (
+	StandardKilnFiringLoadFactor = 0.62 // Time-averaged thermal/evaporative load over a 10-16 hr Cone 6-11 cycle
+	FastFireKilnFiringLoadFactor = 0.72 // Time-averaged thermal/evaporative load over a <= 4 hr fast-fire wood cycle
+)
+
+// EffectiveFiringLoadFactor returns the time-averaged thermal and evaporative load fraction
+// across the full firing duration for input.
+func EffectiveFiringLoadFactor(input model.DesignInput) float64 {
+	if scrubber.FastFireThermalMultiplier(input) > 1.5 {
+		return FastFireKilnFiringLoadFactor
+	}
+	return StandardKilnFiringLoadFactor
+}
 
 // RecirculationPlan models closed-loop aqueous sump chemistry across a firing,
 // water conservation vs once-through scrubbing, bulk 15-lb/50-lb baking soda sizing
@@ -176,8 +193,9 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 	if onceThroughGPM <= evapGPM*1.5 {
 		onceThroughGPM = math.Max(quenchSprayGPM+venturiGPM, evapGPM*3.5)
 	}
-	onceThroughGal := round1(onceThroughGPM * 60.0 * firingHrs)
-	evapMakeupGal := evapGPM * 60.0 * firingHrs
+	loadFactor := EffectiveFiringLoadFactor(design.Input)
+	onceThroughGal := round1(onceThroughGPM * 60.0 * firingHrs * loadFactor)
+	evapMakeupGal := evapGPM * 60.0 * firingHrs * loadFactor
 	if p.IsDeluxe() && (p.DeluxeStage1HeatRecovery || p.DeluxeCondensingReclaimer) {
 		eco := computeDeluxeEcoPhysics(p, design)
 		evapMakeupGal = evapMakeupGal * (1.0 - eco.waterSavedFrac)

@@ -114,6 +114,51 @@ type FrugalAssessment struct {
 	RegionalMachineryNote string  `json:"regional_machinery_note,omitempty"`
 }
 
+// Minimum wetting rate (MWR), passive draft margin, and off-grid assumed capture constants.
+// Primary sources:
+//   - G. A. Morris & J. Jackson, Absorption Towers (Butterworths, 1953), Table 1 (0.08 m^2/hr =
+//     0.85 ft^2/hr for <75 mm unglazed chemical stoneware rings; 0.12 m^2/hr = 1.3 ft^2/hr for
+//     >75 mm rings, grids, plastics, and glazed porcelain; Coulson & Richardson Vol. 2, Ch. 11).
+//   - U.S. EPA Air Pollution Control Cost Manual (EPA/452/B-02-001), Sec. 5.2 Ch. 1, Eq. 1.24.
+//   - ASHRAE Handbook — HVAC Systems and Equipment, Ch. 31 (0.040 inWC / ~10 Pa draft margin).
+//   - S. Calvert & N. C. Jhaveri (1974), JAPCA 24(10):946-951; B. W. Lancaster & W. Strauss (1971),
+//     Ind. Eng. Chem. Fundam. 10(3):362-369; EPA-650/2-74-028 (assumed steam condensation targets).
+const (
+	MorrisJacksonStonewareMWRFt2Hr = 0.85  // [ft^2/hr] (<3 in unglazed stoneware rings, Morris & Jackson 1953)
+	EPAStandardRandomMWRFt2Hr      = 1.3   // [ft^2/hr] (EPA Sec. 5.2 Ch. 1 Eq. 1.24 constant)
+	StandardWaterDensityLbFt3      = 62.4  // [lb/ft^3] liquid water reference density in EPA Eq. 1.24
+	PassiveDraftTargetMarginInWC   = 0.040 // [inWC] (~10 Pa wind/barometric chimney draft stability margin)
+	StandardJerrycanLiters         = 20.0  // [L] standard 20-liter water jerrycan volume
+
+	// Assumed off-grid design capture targets [%]: fixed literature estimates, not size-resolved calculations.
+	AssumedPassiveSubmicronNaClPct   = 30.0
+	AssumedHybridSubmicronNaClPct    = 33.5
+	AssumedSubsonicSteamNaClPct      = 55.0
+	AssumedSubsonicHybridNaClPct     = 56.5
+	AssumedLPSteamNaClPct            = 62.0
+	AssumedLPHybridNaClPct           = 63.5
+	AssumedHPSteamNaClPct            = 80.0
+	AssumedHPHybridNaClPct           = 81.5
+	AssumedSumpPoolNaClPct           = 78.0
+	AssumedSubsonicSteamHClPct       = 97.5
+	AssumedLPSteamHClPct             = 97.8
+	AssumedHPSteamHClPct             = 98.5
+	AssumedSumpPoolHClPct            = 96.8
+	AssumedKusakabePrecursorBurnFrac = 0.60
+)
+
+// MinWettingMassFluxLbHrFt2 implements U.S. EPA Air Pollution Control Cost Manual (Sec. 5.2 Ch. 1,
+// Eq. 1.24) and Morris & Jackson (1953) minimum superficial liquid mass flux [lb/(hr*ft^2)]
+// required to maintain a continuous liquid film across packing of specific area specificAreaFt2Ft3:
+//
+//	L_min = MWR * rho_L * a_p
+func MinWettingMassFluxLbHrFt2(mwrFt2Hr, rhoLbFt3, specificAreaFt2Ft3 float64) float64 {
+	if mwrFt2Hr <= 0 || rhoLbFt3 <= 0 || specificAreaFt2Ft3 <= 0 {
+		return 0
+	}
+	return mwrFt2Hr * rhoLbFt3 * specificAreaFt2Ft3
+}
+
 func round3(v float64) float64 {
 	return math.Round(v*1000.0) / 1000.0
 }
@@ -416,10 +461,10 @@ func computeLocalAlkali(p StudioProject, design model.ScrubberDesign, prof local
 
 	molHCl := saltKg / mwNaClKgPerMol
 	// Phase 16: Include SO2 acid equivalents across the full firing duration for coal, peat, and ag-biomass
-	// (0.85 firing-average load factor across ramp + soak; diprotic SO2 consumes 2 H+ equivalents per mol SO2).
+	// using the shared firing load factor (diprotic SO2 consumes 2 H+ equivalents per mol SO2).
 	molSO2 := 0.0
 	if design.InletGas.SO2 > 0 && design.InletGas.MolarFlowMolPerSec > 0 && p.FiringDurationHours > 0 {
-		molSO2 = design.InletGas.MolarFlowMolPerSec * design.InletGas.SO2 * 3600.0 * p.FiringDurationHours * 0.85
+		molSO2 = design.InletGas.MolarFlowMolPerSec * design.InletGas.SO2 * 3600.0 * p.FiringDurationHours * EffectiveFiringLoadFactor(design.Input)
 	}
 	molAcidEq := molHCl + 2.0*molSO2
 	// Pyroligneous wood-acid & flue CO2 buffering on zero-salt wood firings:
@@ -794,7 +839,7 @@ func computeSteamEjectorPhysics(
 			sourceType = "Certified 12-15 psig Commercial Hotel/Catering Stainless Pressure Steamer / Low-Pressure Kettle (Run @ 6 psig / 0.414 barg) + 4.2 m Open Hydrostatic Standpipe Relief & Drilled Brass Converging Orifice"
 		}
 		condNote = fmt.Sprintf(
-			"SUBSONIC CONDENSATION NUCLEATION GROWTH (6 psig / Mach %.2f < 1.0): %.1f kg/hr unchoked subsonic steam (%.0f m/s, ~52 dBA quiet operation with zero supersonic shock screech) cools through the wide irrigated stoneware bed to nucleate condensation directly onto deliquescent NaCl fume nuclei (growing 0.1-0.3 um salt aerosol to 1.5-3.5 um droplets -> ~55%% submicron NaCl capture at 0 W electric, with gentler droplet shear than 60 psig Hydro-Sonic).",
+			"SUBSONIC CONDENSATION NUCLEATION GROWTH (6 psig / Mach %.2f < 1.0): %.1f kg/hr unchoked subsonic steam (%.0f m/s, assumed ~52 dBA inside brick shroud with zero supersonic shock screech) mounted in the gas path upstream of the cooled stoneware bed (dry vapor-only ejector throat downstream of Stage 1 quench) nucleates condensation onto deliquescent NaCl fume nuclei (growing 0.1-0.3 um salt aerosol toward an assumed ~55%% submicron NaCl capture target at 0 W electric).",
 			machExit, steamFlowKgHr, vExit,
 		)
 		safetyReqs = []string{
@@ -816,7 +861,7 @@ func computeSteamEjectorPhysics(
 			sourceType = "Certified ASME/PED Commercial Miniature Baby Steam Boiler (<=25 L, 60 psig / 4.14 barg) + 316L de Laval Hydro-Sonic Ejector"
 		}
 		condNote = fmt.Sprintf(
-			"HYDRO-SONIC SUPERSONIC SHEAR + CONDENSATION NUCLEATION: Mach %.2f (%.0f m/s) 60 psig steam jet shears recirculated scrub water into 15-30 um droplets inside the mixing throat while rapid expansion supersaturation condenses steam directly onto hygroscopic NaCl fume nuclei (growing 0.1-0.3 um salt aerosol to 2-5 um droplets captured on wet stoneware rings -> ~80%% submicron NaCl capture at 0 W electric, approaching an electric venturi!).",
+			"HYDRO-SONIC SUPERSONIC SHEAR + CONDENSATION NUCLEATION: Mach %.2f (%.0f m/s) 60 psig steam jet shears recirculated scrub water into 15-30 um droplets inside the mixing throat while rapid expansion supersaturation condenses steam onto hygroscopic NaCl fume nuclei (assumed ~80%% submicron NaCl capture design target at 0 W electric).",
 			machExit, vExit,
 		)
 	} else {
@@ -829,7 +874,7 @@ func computeSteamEjectorPhysics(
 			sourceType = "Code-Rated Small-Bore Seamless 316L Monotube Flash Coil (<=20 psig, <2 L Stored Volume) + ASME-Certified PRV & 316L de Laval Nozzle"
 		}
 		condNote = fmt.Sprintf(
-			"HYGROSCOPIC NaCl CONDENSATION GROWTH + STEFAN-FLOW DIFFUSIOPHORESIS: Expanding 20 psig steam (%.0f m/s, Mach %.2f) creates transient supersaturation around deliquescent NaCl fume nuclei in the cooled stoneware tower, growing 0.1-0.3 um salt particles to 1.5-4 um droplets and sweeping them onto wet ceramic rings via condensing vapor Stefan flow (~62%% submicron NaCl capture vs ~30%% passive chimney, at 0 W electric).",
+			"HYGROSCOPIC NaCl CONDENSATION GROWTH + STEFAN-FLOW DIFFUSIOPHORESIS: Expanding 20 psig steam (%.0f m/s, Mach %.2f) mounted in the gas path upstream of the cooled stoneware bed (dry vapor-only ejector throat downstream of Stage 1 quench) creates transient supersaturation around deliquescent NaCl fume nuclei (assumed ~62%% submicron NaCl capture design target vs ~30%% assumed passive chimney target, at 0 W electric).",
 			vExit, machExit,
 		)
 	}
@@ -1105,7 +1150,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		paPerInWC           = model.PaPerInWC
 		gravityAssist       = 0.015 // realistic downflow quench assist from 4-6 L/min @ 3.5 m head (~3.7 Pa)
 		chimneyFrictionInWC = 0.012 // chimney wall friction + exit velocity head (~3.0 Pa)
-		targetMarginWC      = 0.040
+		targetMarginWC      = PassiveDraftTargetMarginInWC
 	)
 	mwStack := thermo.MixtureMolecularWeight(design.OutletGas)
 	if mwStack <= 0.015 || mwStack > 0.045 {
@@ -1401,16 +1446,16 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	alkali := computeLocalAlkali(p, design, prof)
 
 	// 6. Honest capture performance, SO2 removal, tar cracking & zero-meltdown thermal immunity.
-	// Wide irrigated stoneware bed has long gas residence time (~3 s) -> high HCl absorption (95.5-98.0%).
+	// Report exact single-film NTU formula values without artificial floor/ceiling clamping.
 	htuM := 0.34 * math.Pow(math.Max(vSup, 0.20)/0.38, 0.22)
 	ntu := bedDepthM / htuM
-	hclPct := round1(math.Max(95.5, math.Min(98.0, (1.0-math.Exp(-ntu))*100.0)))
+	hclPct := round1((1.0 - math.Exp(-ntu)) * 100.0)
 	so2InletPPM := round1(design.PackedBed.SO2InletPPM)
 	sulfurAcidDewF := round1(design.PackedBed.SulfurAcidDewPointF)
 	so2RemovalPct := 0.0
 	if so2InletPPM > 0 {
-		// Alkaline wide stoneware bed achieves ~86-92% SO2 absorption (HTU_SO2 ~ 1.45 * HTU_HCl).
-		so2RemovalPct = round1(math.Max(85.0, math.Min(94.5, (1.0-math.Exp(-ntu/1.45))*100.0)))
+		// Alkaline wide stoneware bed SO2 absorption (HTU_SO2 ~ 1.45 * HTU_HCl), unclamped.
+		so2RemovalPct = round1((1.0 - math.Exp(-ntu/1.45)) * 100.0)
 		if draftMode == LocalDraftSteamEjectorHP {
 			so2RemovalPct = round1(math.Min(95.0, so2RemovalPct+3.5))
 		}
@@ -1418,7 +1463,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	afterburnerNote := ""
 	tarMitigationNote := ""
 	if p.LocalAfterburner {
-		afterburnerNote = "GATED SECONDARY-AIR MASONRY SMOKE & CO AFTERBURNER ACTIVE (0 W, Kusakabe / Two-Stage Principle): Refractory firebrick checkerwork throat downstream of the exit flue admits preheated secondary air (>750 C), thermally oxidizing ~50-70% of organic wood/coal/peat PM2.5 precursors and ~70-80% of CO BEFORE wet quenching (keep air slot bricked/damped CLOSED below 650 C during cold start so firebox draft is never diluted, and pause briefly during intentional heavy glaze-reduction waves)."
+		afterburnerNote = "GATED SECONDARY-AIR MASONRY SMOKE & CO AFTERBURNER ACTIVE (0 W, Kusakabe / Two-Stage Principle): Refractory firebrick checkerwork throat downstream of the exit flue admits preheated secondary air (>750 C), targeting an assumed ~50-70% (60% nominal) thermal oxidation of organic wood/coal/peat PM2.5 precursors and ~70-80% of CO BEFORE wet quenching (keep air slot bricked/damped CLOSED below 650 C during cold start so firebox draft is never diluted, and pause briefly during intentional heavy glaze-reduction waves)."
 		tarMitigationNote = "ANTI-TAR FOULING PACKAGE ACTIVE: Secondary-air afterburner + Pool #1 floating tar-skimming weir + washable coarse ceramic louver plates prevent sticky coal/peat/wood creosote from blinding stoneware Raschig rings. Skim floating tar scum from Pool #1 after every firing and hot-alkali wash rings every 5-8 firings."
 	} else if model.IsSolidDirtyFuel(design.Input.FuelType) {
 		tarMitigationNote = fmt.Sprintf("HEAVY TAR & SOOT WARNING (%s without Afterburner): Raw coal, peat/turf, or ag-biomass smoke will rapidly coat wet ceramic rings with sticky creosote/phenolic tar! Enable Local Secondary-Air Masonry Smoke-Burner / Afterburner (+$%.0f, 0 W) to crack 70-85%% of tar thermally before Stage 1.", design.Input.FuelType, 95.0*prof.costScale)
@@ -1429,57 +1474,56 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	} else if bedDepthM <= 0.92 {
 		coarseAshPct = 88.5
 	}
-	submicronPct := 30.0
+	submicronPct := AssumedPassiveSubmicronNaClPct
 	if !zeroElec {
-		submicronPct = 33.5 // modest improvement with higher local-pump spray pressure
+		submicronPct = AssumedHybridSubmicronNaClPct // modest assumed improvement with higher local-pump spray pressure
 	}
 	submicronNote := fmt.Sprintf(
-		"HONEST PHYSICS CHECK: Passive zero-electricity draft (~%.2f inWC) cannot power a high-energy 19 inWC / 70 m/s venturi throat (needed for ~84%% submicron NaCl capture). Expect ~%.0f%% capture of 0.1-0.5 um submicron NaCl fume (via condensation growth, diffusiophoresis & wet stoneware impaction) while achieving %.1f%% HCl acid neutralization and %.1f%% coarse ash capture — rely on the tall %.1f m (%.0f ft) thermal-reheat chimney to disperse residual fine salt haze well above roofs.",
-		availDraftInWC, submicronPct, hclPct, coarseAshPct, chimneyM, chimneyFt,
+		"HONEST PHYSICS CHECK: Passive zero-electricity draft (~%.2f inWC) cannot power a high-energy 19 inWC / 70 m/s venturi throat (needed for ~84%% submicron NaCl capture). Submicron (0.1-0.5 um) NaCl fume capture is an assumed design target of ~%.0f%% (and %.1f%% assumed coarse ash target), while single-film NTU predicts %.1f%% HCl neutralization (assuming full ring wetting) — rely on the tall %.1f m (%.0f ft) thermal-reheat chimney to disperse residual fine salt haze well above roofs.",
+		availDraftInWC, submicronPct, coarseAshPct, hclPct, chimneyM, chimneyFt,
 	)
 	if !zeroElec && !steam.steamEnabled {
 		submicronNote = fmt.Sprintf(
-			"HONEST PHYSICS CHECK: A low-dP local-grid/12V ceramic scrubber (~1.8 inWC fan) achieves %.1f%% HCl acid gas capture and %.1f%% coarse wood ash capture, but only ~%.0f%% submicron (0.1-0.5 um) NaCl fume capture (vs ~84%% in a 19 inWC industrial venturi). Discharge above roof level via the ceramic chimney.",
+			"HONEST PHYSICS CHECK: A low-dP local-grid/12V ceramic scrubber (~1.8 inWC fan) predicts %.1f%% HCl acid gas capture (assuming full wetting), with assumed design targets of %.1f%% coarse wood ash and ~%.1f%% submicron (0.1-0.5 um) NaCl fume capture (vs ~84%% in a 19 inWC industrial venturi). Discharge above roof level via the ceramic chimney.",
 			hclPct, coarseAshPct, submicronPct,
 		)
 	}
 	if draftMode == LocalDraftSteamEjectorSubsonic {
-		hclPct = 97.5
+		hclPct = AssumedSubsonicSteamHClPct
 		coarseAshPct = 92.5
-		submicronPct = 55.0
+		submicronPct = AssumedSubsonicSteamNaClPct
 		if !zeroElec {
-			submicronPct = 56.5
+			submicronPct = AssumedSubsonicHybridNaClPct
 		}
 		submicronNote = fmt.Sprintf(
-			"SUBSONIC CONDENSATION GROWTH CHECK (6 psig / 0.414 barg): Unchoked %.0f m/s (Mach %.2f < 1.0, ~52 dBA quiet) steam from a certified commercial catering steamer injects %.1f kg/hr into the cooled wide stoneware bed, reaching up to ~%.0f%% submicron NaCl capture (with active sump cooling <=75 C; ~40-45%% if closed sump warms uncooled above 78 C) + %.1f%% HCl and %.1f%% coarse ash capture at %.0f W electric.",
+			"SUBSONIC CONDENSATION GROWTH CHECK (6 psig / 0.414 barg): Unchoked %.0f m/s (Mach %.2f < 1.0, assumed ~52 dBA inside brick shroud) steam from a certified commercial catering steamer mounts in the gas path upstream of the cooled wide stoneware bed (downstream of Stage 1 quench, dry vapor-only ejector throat) injecting %.1f kg/hr steam, targeting an assumed ~%.0f%% submicron NaCl capture estimate (with active sump cooling <=75 C; ~40-45%% assumed if uncooled) alongside assumed %.1f%% HCl and %.1f%% coarse ash targets at %.0f W electric.",
 			steam.nozzleVelMS, steam.nozzleMach, steam.steamFlowKgHr, submicronPct, hclPct, coarseAshPct, powerWatts,
 		)
 	} else if draftMode == LocalDraftSteamEjectorLP {
-		hclPct = 97.8
+		hclPct = AssumedLPSteamHClPct
 		coarseAshPct = 94.0
-		submicronPct = 62.0
+		submicronPct = AssumedLPSteamNaClPct
 		if !zeroElec {
-			submicronPct = 63.5
+			submicronPct = AssumedLPHybridNaClPct
 		}
 		submicronNote = fmt.Sprintf(
-			"STEAM CONDENSATION GROWTH CHECK (20 psig LP): Expanding %.0f m/s (Mach %.2f) steam onto hygroscopic NaCl fume nuclei + Stefan-flow diffusiophoresis in the cooled stoneware tower reaches up to ~%.0f%% submicron NaCl capture (with active sump cooling <=75 C; ~48-52%% if closed sump warms uncooled) while neutralizing %.1f%% HCl and capturing %.1f%% coarse ash at %.0f W electric (trades +%.1f L/hr clean boiler feedwater).",
+			"STEAM CONDENSATION GROWTH CHECK (20 psig LP): Expanding %.0f m/s (Mach %.2f) steam mounted in the gas path upstream of the cooled stoneware tower (downstream of Stage 1 quench, dry vapor-only ejector throat) drives condensation growth + Stefan-flow diffusiophoresis toward an assumed ~%.0f%% submicron NaCl capture target (with active sump cooling <=75 C; ~48-52%% assumed if uncooled) alongside assumed %.1f%% HCl and %.1f%% coarse ash targets at %.0f W electric (trades +%.1f L/hr clean boiler feedwater).",
 			steam.nozzleVelMS, steam.nozzleMach, submicronPct, hclPct, coarseAshPct, powerWatts, steam.steamWaterLHr,
 		)
 	} else if draftMode == LocalDraftSteamEjectorHP {
-		hclPct = 98.5
+		hclPct = AssumedHPSteamHClPct
 		coarseAshPct = 96.5
-		submicronPct = 80.0
+		submicronPct = AssumedHPSteamNaClPct
 		if !zeroElec {
-			submicronPct = 81.5
+			submicronPct = AssumedHPHybridNaClPct
 		}
 		submicronNote = fmt.Sprintf(
-			"HYDRO-SONIC STEAM-JET CHECK (60 psig HP): Supersonic %.0f m/s (Mach %.2f) steam shears scrub liquor into 15-30 um droplets + drives condensation nucleation on NaCl nuclei for ~%.0f%% submicron NaCl capture (~72%% uncooled aerodynamic floor, ~80%% with active condensing sump cooling <=75 C!) plus %.1f%% HCl and %.1f%% coarse ash capture at %.0f W electric (requires certified non-IBR/KEBS baby boiler + %.1f L/hr clean feedwater).",
+			"HYDRO-SONIC STEAM-JET CHECK (60 psig HP): Supersonic %.0f m/s (Mach %.2f) steam shears scrub liquor into 15-30 um droplets + drives condensation nucleation on NaCl nuclei toward an assumed ~%.0f%% submicron NaCl capture target (~72%% assumed uncooled floor, ~80%% with active sump cooling <=75 C) alongside assumed %.1f%% HCl and %.1f%% coarse ash targets at %.0f W electric (requires certified non-IBR/KEBS baby boiler + %.1f L/hr clean feedwater).",
 			steam.nozzleVelMS, steam.nozzleMach, submicronPct, hclPct, coarseAshPct, powerWatts, steam.steamWaterLHr,
 		)
 	}
-	// Research-backed separation of hydrophilic deliquescent NaCl fume (kappa ~ 1.28) vs.
-	// hydrophobic organic wood-smoke soot PM2.5 (kappa ~ 0.01, Kleeman d_g = 0.30 um, EPA-600/2-77-172)
-	// plus two-stage >750 C secondary-air thermal oxidation (EPA / SINTEF / Kusakabe: ~60% PM2.5 & ~75% CO destruction).
+	// Two-constant assumed design estimate separating hydrophilic deliquescent NaCl fume vs.
+	// hydrophobic organic wood-smoke soot PM2.5 plus >750 C Kusakabe secondary-air oxidation.
 	wetHydrophobicSootPct := 16.0
 	if !zeroElec {
 		wetHydrophobicSootPct = 18.5
@@ -1493,26 +1537,34 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	}
 	woodSmokePM25Pct := wetHydrophobicSootPct
 	if p.LocalAfterburner {
-		// Two-stage >750 C secondary-air oxidation destroys ~60% of condensable organic PM2.5 precursors ahead of wet scrubbing.
-		woodSmokePM25Pct = round1((1.0 - (1.0-0.60)*(1.0-wetHydrophobicSootPct/100.0)) * 100.0)
+		// Assumed two-constant combination (not a size-resolved calculation): 60% thermal precursor oxidation + wet bed constant.
+		woodSmokePM25Pct = round1((1.0 - (1.0-AssumedKusakabePrecursorBurnFrac)*(1.0-wetHydrophobicSootPct/100.0)) * 100.0)
 	}
 
 	researchBadge := "VALIDATED OFF-GRID CERAMIC ARCHITECTURE (Zero Pressure Vessels · >1,800 F Immune)"
-	researchFindings := "Holds up to peer-reviewed biomass & kiln literature: all-ceramic masonry avoids 180-200 F CPVC derating; low-dP stoneware tower scrubs >95% acid vapors & ~90% coarse char while relying on gated >750 C Kusakabe secondary-air oxidation (50-70% PM2.5 & 70-80% CO destruction, EPA/SINTEF) rather than claiming high-energy Venturi soot impaction at 0.08 inWC."
+	if !draftFeasible {
+		researchBadge = "INFEASIBLE PASSIVE DRAFT SHORTFALL (Adjust Target Draft, Widen Bed, or Add Fan/Steam Assist)"
+	} else if draftMarginInWC < PassiveDraftTargetMarginInWC {
+		researchBadge = fmt.Sprintf("CAUTION — THIN PASSIVE DRAFT MARGIN (%+.3f inWC < %.3f inWC Wind/Barometric Buffer)", draftMarginInWC, PassiveDraftTargetMarginInWC)
+	}
+	researchFindings := "Aligns with biomass & kiln engineering literature: all-ceramic masonry avoids 180-200 F CPVC derating; low-dP stoneware tower targets acid-vapor & coarse-char scrubbing while relying on gated >750 C Kusakabe secondary-air oxidation (assumed ~60% PM2.5 precursor & ~75% CO destruction constant, EPA/SINTEF) rather than claiming high-energy Venturi soot impaction at 0.08 inWC."
 	if steam.steamEnabled {
 		switch draftMode {
 		case LocalDraftSteamEjectorSubsonic:
 			researchBadge = "EXPERIMENTAL BATCH-STEAMER STUDY (ASME <=15 psig Exempt · ~65-Min Boil-Dry & Geysering Watch)"
-			researchFindings = fmt.Sprintf("Research & hydraulic audit: 6 psig stays below ASME BPVC Sec. I's 15 psig power-boiler threshold, but a 30 L catering steamer boiling %.1f kg/hr runs dry in ~65 min unless refilled (requiring depressurization or a >10 psig feed pump), steam bubbles entering a 3/4\" 4.2 m water standpipe can steam-lift/geyser boiling water, and injecting 5 L/min liquid water into the mixing throat collapses draft from +%.3f to %+.3f inWC (mount ejector strictly as a dry-gas chimney eductor!).", steam.steamFlowKgHr, steam.ejectorDraftInWC, steam.twoPhaseLiquidDraftInWC)
+			researchFindings = fmt.Sprintf("Research & hydraulic audit: 6 psig stays below ASME BPVC Sec. I's 15 psig power-boiler threshold, but a 30 L catering steamer boiling %.1f kg/hr runs dry in ~65 min unless refilled (requiring depressurization or a >10 psig feed pump), steam bubbles entering a 3/4\" 4.2 m water standpipe can steam-lift/geyser boiling water, and injecting 5 L/min liquid water directly into the ejector mixing throat collapses draft from +%.3f to %+.3f inWC (mount ejector in the gas path upstream of the cooled stoneware bed with a vapor-only dry mixing throat, and seal masonry mortar joints gas-tight against slight positive bed gauge pressure!).", steam.steamFlowKgHr, steam.ejectorDraftInWC, steam.twoPhaseLiquidDraftInWC)
 		case LocalDraftSteamEjectorLP:
 			researchBadge = "CONCEPT TRADE STUDY ONLY (ASME Sec. I >15 psig Miniature Boiler PMB-2 & Feed-Pump Required)"
 			if boilerSource == LocalBoilerKilnExhaustCoil || boilerSource == LocalBoilerStage1WaterJacket {
 				researchBadge = "CONCEPT TRADE STUDY ONLY (ASME Sec. I Fired Vessel Stamp, Cold-Start Bypass & >25 psig Feed Pump Required)"
 			}
-			researchFindings = fmt.Sprintf("Research & ASME BPVC Sec. I audit: ASME Sec. I grants NO small-volume exemption above 15 psig (20 psig requires Part PMB 'M'/'S' code stamping and a >25 psig boiler feed pump — a 0-5 PSI gravity tank cannot feed 20 psig, and a <2 L in-flue coil boils dry in ~2 min with zero cold-start draft at light-off). Also mount as a dry-gas draft ejector (+%.3f inWC dry-gas vs %+.3f inWC if liquid-loaded) and note closed uncooled sumps reach T_sat in ~25 min.", steam.ejectorDraftInWC, steam.twoPhaseLiquidDraftInWC)
+			researchFindings = fmt.Sprintf("Research & ASME BPVC Sec. I audit: ASME Sec. I grants NO small-volume exemption above 15 psig (20 psig requires Part PMB 'M'/'S' code stamping and a >25 psig boiler feed pump — a 0-5 PSI gravity tank cannot feed 20 psig, and a <2 L in-flue coil boils dry in ~2 min with zero cold-start draft at light-off). Mount in the gas path upstream of the cooled stoneware bed with a vapor-only dry mixing throat (+%.3f inWC vapor-only vs %+.3f inWC if liquid-loaded in throat; seal bed mortar joints gas-tight) and note closed uncooled sumps reach T_sat in ~25 min.", steam.ejectorDraftInWC, steam.twoPhaseLiquidDraftInWC)
 		case LocalDraftSteamEjectorHP:
 			researchBadge = "LICENSED COMMERCIAL BOILER STUDY (Requires Certified <=25 L Non-IBR/ASME 'M' Boiler & Feed Pump)"
-			researchFindings = fmt.Sprintf("Research & EPA-650/2-74-028 audit: EPA Lone Star Steel Steam-Hydro source tests achieved 97-99.9%% submicron capture using 250-300 psig industrial steam at 0.125-0.15 lb steam/lb gas. At 60 psig (0.155 kg/kg), two-phase liquid shearing retains %+.3f inWC net draft (vs +%.3f inWC dry-gas) and achieves ~80%% hydrophilic NaCl capture (~%.0f%% hydrophobic wood-smoke PM2.5), strictly requiring a factory-stamped commercial baby boiler + pressurized feedwater pump.", steam.twoPhaseLiquidDraftInWC, steam.ejectorDraftInWC, woodSmokePM25Pct)
+			researchFindings = fmt.Sprintf("Research & EPA-650/2-74-028 audit: EPA Lone Star Steel Steam-Hydro source tests achieved 97-99.9%% submicron capture using 250-300 psig industrial steam at 0.125-0.15 lb steam/lb gas. At 60 psig (0.155 kg/kg), two-phase liquid shearing retains %+.3f inWC net draft (vs +%.3f inWC dry-gas) toward an assumed ~80%% hydrophilic NaCl target (~%.0f%% assumed hydrophobic wood-smoke PM2.5), strictly requiring a factory-stamped commercial baby boiler + pressurized feedwater pump.", steam.twoPhaseLiquidDraftInWC, steam.ejectorDraftInWC, woodSmokePM25Pct)
+		}
+		if !draftFeasible {
+			researchBadge = "INFEASIBLE DRAFT SHORTFALL — " + researchBadge
 		}
 	}
 
@@ -1520,13 +1572,12 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 
 	if pumpMode == LocalPumpSumpPoolNoPump && steam.steamEnabled {
 		// Phase 14 High-Capture Sump-Pool Config: flooded sump-level 60 psig ejector + 1.4 m
-		// co-current drenched stoneware trough + 2-stage 0.5"+0.5" perforated ceramic sieve tray
-		// delivers high HCl (96.8%), coarse ash (96.0%), and submicron NaCl (78.0%) capture at 0 W!
-		hclPct = 96.8
+		// co-current drenched stoneware trough + 2-stage 0.5"+0.5" perforated ceramic sieve tray.
+		hclPct = AssumedSumpPoolHClPct
 		coarseAshPct = 96.0
-		submicronPct = 78.0
+		submicronPct = AssumedSumpPoolNaClPct
 		submicronNote = fmt.Sprintf(
-			"HIGH-CAPTURE ZERO-PUMP SUMP-POOL CHECK (60 psig Flooded Ejector + 1.4 m Co-Current Drenched Trough + 2-Stage Ceramic Sieve Tray): Gravity-flooded sump-level ejector (0\" suction lift!) shears alkaline liquor into 15-30 um mist sweeping co-currently through 1.4 m of stoneware rings and two 0.5\" perforated ceramic sieve trays -> %.1f%% HCl, %.1f%% coarse ash, and %.0f%% submicron NaCl capture with 0 pumps, 0 water tower, and 0 W electric!",
+			"HIGH-CAPTURE ZERO-PUMP SUMP-POOL CHECK (60 psig Flooded Ejector + 1.4 m Co-Current Drenched Trough + 2-Stage Ceramic Sieve Tray): Gravity-flooded sump-level ejector (0\" suction lift!) shears alkaline liquor into 15-30 um mist sweeping co-currently through 1.4 m of stoneware rings and two 0.5\" perforated ceramic sieve trays -> assumed design targets of %.1f%% HCl, %.1f%% coarse ash, and %.0f%% submicron NaCl capture with 0 pumps, 0 water tower, and 0 W electric!",
 			hclPct, coarseAshPct, submicronPct,
 		)
 	}
@@ -1598,11 +1649,12 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 			}
 		}
 	} else if zeroElec {
+		evapJerrycansHr := round1((evapGPM * litersPerUSGal * 60.0) / StandardJerrycanLiters)
 		manualSteps = []string{
 			fmt.Sprintf("1. Pre-Warm the %.1f m (%.0f ft) Chimney Before Salting: Light the kiln slowly (or burn a 5-min dry-wood kindling primer in the chimney-base cleanout) until stack reheat reaches >280 F so natural buoyancy draft (%.3f inWC avail vs %.3f inWC req) establishes cleanly.", chimneyM, chimneyFt, availDraftInWC, reqDraftInWC),
 			fmt.Sprintf("2. Pre-Fill Overhead Tank & Dose Local Alkali: Pump %.0f L (%.0f gal) of water into the elevated %s (%.1f ft / %.2f PSI) and dissolve/stir %.2f kg (%.1f lbs) %s (%s) in the baffled brick sump to pH 8.0-8.5.", tankLiters, tankGal, prof.tankBrand, tankElevFt, gravityHeadPSI, alkali.kgPerFiring, alkali.lbsPerFiring, alkali.name, alkali.formula),
 			fmt.Sprintf("3. Open Gravity Spray Valve & Pace Manual Pumping: Crack the downcomer valve to %.2f L/min (%.2f GPM) over the quench baffle & stoneware rings. Closed-loop refill requires %.1f min/hr on a treadle/hand pump (or %d × 20L jerrycans/hr) during the active salting window.", sprayFlowLPM, sprayFlowGPM, treadleMinPerHr, jerrycansPerHr),
-			"4. Monitor Draft, pH & Sump Level Hourly: Check flame draw at the kiln spyhole (gentle inward pull), dip a litmus pH strip every 45-60 min (keep pH 7.5-8.5), and top up evaporated water (~1-2 jerrycans/hr).",
+			fmt.Sprintf("4. Monitor Draft, pH & Sump Level Hourly: Check flame draw at the kiln spyhole (gentle inward pull), dip a litmus pH strip every 45-60 min (keep pH 7.5-8.5), and top up evaporated water (~%.1f × 20L jerrycans/hr).", evapJerrycansHr),
 			"5. Cool & Neutralize Before Disposal: Let sump water cool to <=140 F (60 C), settle ash, verify pH 6.5-8.5 with litmus strips, check brine density with the $10 hydrometer (dump when SG >= 1.105), and flush the spray rose clean.",
 		}
 	} else {
@@ -1661,6 +1713,20 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	}
 	if !draftFeasible {
 		warnings = append(warnings, fmt.Sprintf("PASSIVE DRAFT SHORTFALL: Required draft (%.3f inWC) exceeds natural chimney buoyancy (%.3f inWC) — reduce target kiln draft magnitude, widen the stoneware bed, select Steam-Jet Ejector draft, or toggle Zero Electricity OFF to add a local low-dP fan.", reqDraftInWC, availDraftInWC))
+	} else if draftMarginInWC < PassiveDraftTargetMarginInWC {
+		warnings = append(warnings, fmt.Sprintf("THIN PASSIVE DRAFT MARGIN (%+.3f inWC < %.3f inWC target wind/barometric margin): Available draft (%.3f inWC) barely clears required draft (%.3f inWC) — light cross-winds or cold-flue transients can stall draw; reduce target kiln draft magnitude, widen the stoneware bed, or add steam/fan assist.", draftMarginInWC, PassiveDraftTargetMarginInWC, availDraftInWC, reqDraftInWC))
+	}
+	if hasOverheadTank {
+		const usGalPerFt3 = 7.48051948
+		bedAreaFt2 := math.Pi * math.Pow(bedDiaIn/12.0, 2) / 4.0
+		stonewareAreaFt2Ft3 := ringSpecAreaM1 * 0.3048 // 185 m^-1 -> 56.39 ft^2/ft^3
+		minWetLbHrFt2 := MinWettingMassFluxLbHrFt2(MorrisJacksonStonewareMWRFt2Hr, StandardWaterDensityLbFt3, stonewareAreaFt2Ft3)
+		totalSprayLbHrFt2 := (sprayFlowGPM * 60.0 * (StandardWaterDensityLbFt3 / usGalPerFt3)) / math.Max(bedAreaFt2, 0.01)
+		netBedLbHrFt2 := (math.Max(0.0, sprayFlowGPM-evapGPM) * 60.0 * (StandardWaterDensityLbFt3 / usGalPerFt3)) / math.Max(bedAreaFt2, 0.01)
+		if totalSprayLbHrFt2 < minWetLbHrFt2 {
+			warnings = append(warnings, fmt.Sprintf("MASONRY BED MINIMUM WETTING WARNING: Gravity trickle %.2f L/min over the %.0f\" stoneware bed provides only %.0f lb/hr·ft² total liquid flux (%.0f lb/hr·ft² net post-quench), well below the %.0f lb/hr·ft² minimum wetting rate for 1\" stoneware rings (Morris & Jackson 1953 MWR=0.85 ft²/hr; EPA Eq. 1.24 @ 1.3 ft²/hr = %.0f lb/hr·ft²) — expect partial dry-spotting/channeling and lower actual HCl removal unless high-flow sump recirculation or periodic trickle redistribution is added.",
+				sprayFlowLPM, bedDiaIn, totalSprayLbHrFt2, netBedLbHrFt2, minWetLbHrFt2, MinWettingMassFluxLbHrFt2(EPAStandardRandomMWRFt2Hr, StandardWaterDensityLbFt3, 58.0)))
+		}
 	}
 	if boilerCorrosionNote != "" {
 		warnings = append(warnings, boilerCorrosionNote)

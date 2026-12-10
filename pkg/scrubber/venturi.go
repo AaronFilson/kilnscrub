@@ -306,21 +306,10 @@ func SizeVenturi(
 
 	liquidFlow := model.CubicMetersPerSec(lgRatio * qGas)
 
-	// Yung, Calvert & Barbarika (1977, EPA-600/2-77-172) droplet sizing & finite-throat model for
-	// hydrophobic organic wood-smoke soot (f = 0.25, rho = 1800 kg/m^3, Kleeman d_g = 0.30 um):
-	// Unless an active twin-fluid air-atomizing nozzle (d_d <= 35 um) supplies external atomization energy,
-	// passive throat hydraulic shear produces Nukiyama-Tanasawa droplets (~100-120 um at 65-70 m/s)
-	// whose collision sweep across finite throat length L_t scales with finite-throat acceleration beta_nt.
-	smokeDropM := float64(ntDroplet)
-	if dDropM > 0 && dDropM <= 35e-6 {
-		smokeDropM = dDropM
-	}
-	betaSmoke := VenturiDropletAccelFactor(throatLen, smokeDropM, vThroat, rhoG, rhoL, muG)
-	// Finite-throat effective lgRatio sweep (Yung-Calvert 1977 truncation of droplet sweep over L_t):
-	effSmokeLG := lgRatio * math.Max(0.25, math.Sqrt(betaSmoke))
-
-	// Cut diameters d_50: NaCl fume (2160 kg/m^3, f=0.50) in CutDiameterD50, mineral wood ash (2400 kg/m^3, f=0.50)
-	// in WoodAshCutDiameterD50, and hydrophobic wood-smoke soot (1800 kg/m^3, f=0.25) in WoodSmokeCutDiameterD50.
+	// Single consistent droplet-diameter and L/G basis across all three aerosol species and throat
+	// pressure drop: hydrophilic NaCl fume (2160 kg/m^3, f=0.50), mineral wood fly ash (2400 kg/m^3,
+	// f=0.50), and hydrophobic organic wood-smoke soot (1800 kg/m^3, f=0.25 per Yung, Barbarika &
+	// Calvert 1977, EPA-600/2-77-172; Kleeman et al. 1999 d_g = 0.30 um).
 	naclD50, err := CalvertCutDiameter(muG, dDropM, vThroat, float64(model.NaClParticleDensity), lgRatio, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
 	if err != nil {
 		return model.VenturiResult{}, fmt.Errorf("NaCl d50: %w", err)
@@ -329,7 +318,7 @@ func SizeVenturi(
 	if err != nil {
 		return model.VenturiResult{}, fmt.Errorf("wood ash d50: %w", err)
 	}
-	smokeD50, _ := CalvertCutDiameter(muG, smokeDropM, vThroat, WoodSmokeSootDensityKgM3, effSmokeLG, rhoL, HydrophobicCalvertFactor, DefaultMeanFreePathM)
+	smokeD50, _ := CalvertCutDiameter(muG, dDropM, vThroat, WoodSmokeSootDensityKgM3, lgRatio, rhoL, HydrophobicCalvertFactor, DefaultMeanFreePathM)
 
 	// Fractional collection efficiency curve across 0.1 - 2.0 um physical diameter.
 	diametersUm := []float64{
@@ -341,7 +330,7 @@ func SizeVenturi(
 		dM := float64(model.MicronsToMeters(dUm))
 		ashEff := CalvertEfficiency(dM, muG, dDropM, vThroat, float64(model.WoodAshParticleDensity), lgRatio, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
 		naclEff := CalvertEfficiency(dM, muG, dDropM, vThroat, float64(model.NaClParticleDensity), lgRatio, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
-		smokeEff := CalvertEfficiency(dM, muG, smokeDropM, vThroat, WoodSmokeSootDensityKgM3, effSmokeLG, rhoL, HydrophobicCalvertFactor, DefaultMeanFreePathM)
+		smokeEff := CalvertEfficiency(dM, muG, dDropM, vThroat, WoodSmokeSootDensityKgM3, lgRatio, rhoL, HydrophobicCalvertFactor, DefaultMeanFreePathM)
 		curve[i] = model.EfficiencyPoint{
 			ParticleDiameter:        model.Meters(dM),
 			ParticleDiameterMicrons: dUm,
@@ -362,7 +351,7 @@ func SizeVenturi(
 		return CalvertEfficiency(dp, muG, dDropM, vThroat, float64(model.NaClParticleDensity), lgRatio, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
 	})
 	overallWoodSmoke := logNormalOverallEfficiency(0.30e-6, 1.75, func(dp float64) float64 {
-		return CalvertEfficiency(dp, muG, smokeDropM, vThroat, WoodSmokeSootDensityKgM3, effSmokeLG, rhoL, HydrophobicCalvertFactor, DefaultMeanFreePathM)
+		return CalvertEfficiency(dp, muG, dDropM, vThroat, WoodSmokeSootDensityKgM3, lgRatio, rhoL, HydrophobicCalvertFactor, DefaultMeanFreePathM)
 	})
 
 	// Throat pressure drop: droplet momentum acceleration (beta * rho_L * v_t^2 * L/G)

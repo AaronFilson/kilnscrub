@@ -804,10 +804,11 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 			in.FuelType = model.FuelBiomassAgSalt
 		}
 	}
-	// Phase 8: Twin-fluid air-atomizing venturi nozzle produces 25 um SMD droplets,
-	// unlocking reduced 48 m/s throat velocity with d_50 <= 0.22 um parity and ~45% lower dP.
+	// Phase 8 trade-study option: co-current twin-fluid air-atomizing venturi nozzle at Spraying
+	// Systems Catalog 76B 1/2J air-to-liquid ratio (~8.9 SCFM/GPM, ALR ~ 0.080) produces ~80 um
+	// SMD droplets (Lorenzetto & Lefebvre 1977, AIAA J. 15(7):1006-1010; 25 um requires ALR >= 0.50).
 	if !p.IsLocalCeramic() && p.StageAlignment != StageAlignmentEductorDryFan && p.BlowerDriveOption == BlowerDriveCompressorAirAtomize {
-		in.VenturiDropletDiameter = model.MicronsToMeters(25.0)
+		in.VenturiDropletDiameter = model.MicronsToMeters(CatalogTwinFluidDropletMicrons)
 		if in.VenturiThroatVelocity > 48.0 {
 			in.VenturiThroatVelocity = 48.0
 		}
