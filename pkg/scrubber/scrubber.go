@@ -21,11 +21,14 @@ func NewDesigner() *Designer {
 
 // Combustion & kiln firing stoichiometry constants.
 const (
-	// Reference studio ceramic kiln peak firing heat load (~18,400 BTU/hr per cu.ft. at 2400 F).
-	refHeatLoadWattsPerCuFt = 5400.0
+	// Reference studio hard-brick ceramic kiln peak firing heat load (~18,425 BTU/hr per cu.ft. at 2400 F;
+	// Ward Burner Systems Cone 10 kiln sizing tables; soft brick = 4100 W/ft^3, ceramic fiber = 2930 W/ft^3
+	// via DesignInput.EffectiveHeatLoadWattsPerCuFt).
+	refHeatLoadWattsPerCuFt = model.RefHardBrickWattsPerCuFt
 
 	// Wood combustion (seasoned hardwood, ~15% moisture as-fired, dry formula C1 H1.44 O0.66):
-	// Dry unit MW = 24.022 g/mol C; as-fired (15% H2O) = 28.261 g/mol C; LHV_as_fired = 16.0 MJ/kg.
+	// Dry unit MW = 24.022 g/mol C; as-fired (15% H2O) = 28.261 g/mol C; LHV_as_fired = 16.0 MJ/kg
+	// (USDA Forest Products Laboratory Wood Handbook FPL-GTR-282 Ch. 19; Ragland et al. 1991, Bioresour. Technol. 37:161-168).
 	woodEnergyJPerMolC  = 16.0e6 * 0.028261 // ~452,176 J per mol carbon burned
 	woodStoichO2PerMolC = 1.03              // 1 + 1.44/4 - 0.66/2
 	woodCombH2OPerMolC  = 0.72              // 1.44 / 2
@@ -108,6 +111,13 @@ func FastFireThermalMultiplier(input model.DesignInput) float64 {
 	return mult
 }
 
+// ComputeInletFlueGas derives the kiln exit gas composition, molar flow, and thermophysical
+// state from firing volume, temperature, fuel type, excess air, firing speed, and salt rate.
+func ComputeInletFlueGas(input model.DesignInput) (model.GasComposition, error) {
+	gas, _, err := computeInletFlueGas(input)
+	return gas, err
+}
+
 // computeInletFlueGas derives kiln exit gas composition, molar flow, and thermophysical state
 // from firing volume, temperature, fuel type, excess air, firing speed, and salt introduction rate.
 func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []string, error) {
@@ -128,7 +138,8 @@ func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []strin
 		tempScale = 1.80
 	}
 	fastFireMult := FastFireThermalMultiplier(input)
-	thermalWatts := input.KilnVolumeCuFt * refHeatLoadWattsPerCuFt * tempScale * fastFireMult
+	heatLoadWCuFt := input.EffectiveHeatLoadWattsPerCuFt()
+	thermalWatts := input.KilnVolumeCuFt * heatLoadWCuFt * tempScale * fastFireMult
 	if fastFireMult > 1.05 {
 		warnings = append(warnings, fmt.Sprintf("FAST-FIRE THERMAL LOAD SCALING (%.1f-hr firing to %.0f F -> %.2fx burn rate = %.1f kW): Shortening firing duration requires %.2fx higher hourly fuel & combustion-gas throughput, increasing evaporative quench water demand and blower capacity proportionally.",
 			input.FiringDurationHours, input.PeakExitTempF, fastFireMult, thermalWatts/1000.0, fastFireMult))
@@ -186,11 +197,26 @@ func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []strin
 		return model.GasComposition{}, nil, fmt.Errorf("unsupported fuel type %q", fuel)
 	}
 
+	saltRate := input.EffectiveSaltRateLbsPerHr()
+	fHCl, fFume, fRetained := input.EffectiveChlorineSplit()
 	var nHCl float64
-	if input.SaltRateLbsPerHr > 0 {
-		nHCl = float64(model.LbsPerHrToKgPerSec(input.SaltRateLbsPerHr)) / naclMWKgPerMol
+	if saltRate > 0 {
+		totalSaltMolS := float64(model.LbsPerHrToKgPerSec(saltRate)) / naclMWKgPerMol
+		nHCl = totalSaltMolS * fHCl
+		if fHCl < 0.999 {
+			warnings = append(warnings, fmt.Sprintf("CHLORINE PARTITIONING ACTIVE (%.2f lbs/hr NaCl -> %.0f%% HCl gas / %.0f%% NaCl fume / %.0f%% kiln-retained): Stage 3 HCl inlet loading is %.0f%% of the stoichiometric upper bound while %.0f%% enters Stage 2 as condensable NaCl aerosol.",
+				saltRate, fHCl*100.0, fFume*100.0, fRetained*100.0, fHCl*100.0, fFume*100.0))
+		}
+		if fHCl < 0.50 {
+			warnings = append(warnings, fmt.Sprintf("ALKALI UNDER-STOCKING CAUTION (SaltToHClFraction=%.2f < 0.50): High kiln steam or damper reduction can hydrolyze more than %.0f%% of NaCl into HCl — stage >=75%%-100%% stoichiometric NaHCO3 reserve on site so sump pH never drops below 7.0!",
+				fHCl, fHCl*100.0))
+		}
+		if input.SaltChargeMassLbs > 0 && input.SaltChargeIntervalMin > 0 {
+			warnings = append(warnings, fmt.Sprintf("BATCH SALT CHARGING SCHEDULE (%.2f lbs NaCl every %.0f min = %.2f lbs/hr time-avg): Transient HCl concentration spikes 2-3x during the first 2-4 min after each salt packet — divide charges into smaller, more frequent scoops to limit peak stack HCl.",
+				input.SaltChargeMassLbs, input.SaltChargeIntervalMin, saltRate))
+		}
 		if fuel == model.FuelWood || fuel == model.FuelGas || fuel == model.FuelCoal || fuel == model.FuelPeat || fuel == model.FuelBiomassAg {
-			warnings = append(warnings, fmt.Sprintf("Non-salt fuel %q specified with salt_rate=%.2f lbs/hr; HCl loading is conservatively included in absorber sizing.", fuel, input.SaltRateLbsPerHr))
+			warnings = append(warnings, fmt.Sprintf("Non-salt fuel %q specified with salt_rate=%.2f lbs/hr; HCl loading is conservatively included in absorber sizing.", fuel, saltRate))
 		}
 	}
 
@@ -244,7 +270,7 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 	}
 
 	// Stage 1: 316L SS Adiabatic Spray Quench Tower.
-	quenchedGas, quenchRes, err := thermo.SolveAdiabaticQuench(inletGas, input.SprayWaterTempK, input.AmbientPressurePa)
+	quenchedGas, quenchRes, err := thermo.SolveAdiabaticQuenchWithMode(inletGas, input.SprayWaterTempK, input.AmbientPressurePa, input.QuenchSprayMode)
 	if err != nil {
 		return model.ScrubberDesign{}, fmt.Errorf("stage 1 quench: %w", err)
 	}
@@ -298,8 +324,14 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 	if packedRes.PercentOfFlood > 70.0 {
 		warnings = append(warnings, fmt.Sprintf("Packed-bed superficial velocity is %.1f%% of flooding (approaching 75%% upper design limit).", packedRes.PercentOfFlood))
 	}
-	if quenchRes.TotalSprayWaterGPM < 0.50 {
-		warnings = append(warnings, fmt.Sprintf("Total quench spray water (%.2f GPM) is near the 0.25 GPM minimum-flow interlock threshold.", quenchRes.TotalSprayWaterGPM))
+	if packedRes.ColumnToPackingRatio > 0 && packedRes.ColumnToPackingRatio < 15.0 {
+		warnings = append(warnings, fmt.Sprintf("COLUMN-TO-PACKING MALDISTRIBUTION WARNING (D/d_p = %.1f < 15, Perry's Sec. 14 / Strigle): %.1f\" column ID over %.2f\" packing risks wall-channeling liquid maldistribution (Onda +30%% maldistribution band raises salting-window HCl outlet from %.1f to %.1f ppm) — install a multi-point calibrated orifice spray distributor + wall wiper ring or step down to 5/8\" (16 mm) Pall rings.",
+			packedRes.ColumnToPackingRatio, packedRes.ColumnDiameter.Inches(), packedRes.PackingDiameter.Inches(),
+			packedRes.HClOutletCentralPPM, packedRes.HClOutletPlus30PPM))
+	}
+	if quenchRes.TotalSprayWaterGPM < quenchRes.SprayHardware.SoftwareTripGPM*1.25 {
+		warnings = append(warnings, fmt.Sprintf("Nominal quench spray water (%.2f GPM) has thin margin above the %.2f GPM software low-flow interlock (header max %.2f GPM, mode=%s).",
+			quenchRes.TotalSprayWaterGPM, quenchRes.SprayHardware.SoftwareTripGPM, quenchRes.SprayHardware.HeaderCapacityGPM, quenchRes.SprayHardware.SprayMode))
 	}
 	if packedRes.SO2InletPPM > 10.0 {
 		warnings = append(warnings, fmt.Sprintf("SULFUR / H2SO4 DEW POINT (%.0f ppm SO2 in -> %.0f ppm out, %.1f%% capture): ~1.5%% SO2->SO3 oxidation raises the sulfuric-acid dew point to ~%.0f F (vs 184 F water/HCl) — protect pre-quench flues with refractory masonry or ceramic coating and neutralize sulfite/bisulfite in an alkaline pH 7.5-8.5 sump.",
@@ -321,14 +353,22 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 
 	notes := []string{
 		fmt.Sprintf("Material boundary: Stage 1 Quench & Stage 2 Venturi fabricated in %s; Stage 3 Absorber in %s (protected by 200 F bypass interlock).", quenchRes.Material, packedRes.Material),
-		fmt.Sprintf("Quench cools %.0f F flue gas to %.1f F adiabatic saturation (evaporating %.2f GPM, spraying %.2f GPM at %.1fx overspray).",
-			input.PeakExitTempF, quenchRes.OutletTemp.Fahrenheit(), quenchRes.EvaporatedWaterGPM, quenchRes.TotalSprayWaterGPM, quenchRes.OversprayFactor),
-		fmt.Sprintf("Venturi achieves d50 = %.2f um (NaCl fume) / %.2f um (mineral ash) / %.2f um (hydrophobic wood-smoke soot, f=0.25 -> %.1f%% smoke PM2.5 capture) at %.1f inWC pressure drop.",
-			venturiRes.CutDiameterD50Microns, venturiRes.WoodAshCutDiameterD50Microns, venturiRes.WoodSmokeCutDiameterD50Microns, venturiRes.OverallWoodSmokePM25Efficiency*100.0, venturiRes.PressureDropInWC),
-		fmt.Sprintf("Packed bed operates at %.1f%% of Eckert flooding with %.2f%% HCl removal (%.2f kg/hr NaHCO3 at pH %.1f).",
-			packedRes.PercentOfFlood, packedRes.HClRemovalEfficiency*100.0, packedRes.NaHCO3ConsumptionKgPerHr, packedRes.SumpPH),
-		fmt.Sprintf("ID Blower delivers %.0f ACFM at %.2f inWC total static pressure (%.2f shaft HP -> %.2f HP NEMA motor).",
-			blowerRes.FlowACFM, blowerRes.TotalStaticPressureInWC, blowerRes.ShaftPowerHP, blowerRes.RecommendedMotorHP),
+		fmt.Sprintf("Quench cools %.0f F flue gas to %.1f F adiabatic saturation (evaporating %.2f GPM; mode=%s header %.2f GPM max, %.2f GPM floor, %.2f GPM software trip / %.2f GPM COTS switch).",
+			input.PeakExitTempF, quenchRes.OutletTemp.Fahrenheit(), quenchRes.EvaporatedWaterGPM,
+			quenchRes.SprayHardware.SprayMode, quenchRes.SprayHardware.HeaderCapacityGPM,
+			quenchRes.SprayHardware.FloorSprayGPM, quenchRes.SprayHardware.SoftwareTripGPM, quenchRes.SprayHardware.HardwareSwitchGPM),
+		fmt.Sprintf("Venturi (%s, d_32=%.1f um, L*=%.2f, beta=%.2f) achieves Yung-Calvert finite-throat d50 = %.2f um (NaCl fume: %.1f%% central [%.1f-%.1f%% PSD range]) / %.2f um (mineral ash: %.1f%%) / %.2f um (hydrophobic wood-smoke soot, f=0.25: %.1f%% [%.1f%% MOUDI lower bound]) at %.1f inWC pressure drop.",
+			venturiRes.AtomizationMode, venturiRes.DropletDiameter.Microns(), venturiRes.DimensionlessThroatLength, venturiRes.DropletAccelBeta,
+			venturiRes.CutDiameterD50Microns, venturiRes.OverallNaClFumeEfficiency*100.0, venturiRes.NaClCaptureLowEfficiency*100.0, venturiRes.NaClCaptureHighEfficiency*100.0,
+			venturiRes.WoodAshCutDiameterD50Microns, venturiRes.OverallWoodAshEfficiency*100.0,
+			venturiRes.WoodSmokeCutDiameterD50Microns, venturiRes.OverallWoodSmokePM25Efficiency*100.0, venturiRes.WoodSmokeCaptureKleemanLowEfficiency*100.0, venturiRes.PressureDropInWC),
+		fmt.Sprintf("Packed bed operates at %.1f%% of %s flooding (D/d_p=%.1f, Onda a_w/a_t=%.0f%%, basis=%s, HTU=%.2f m) with %.2f%% HCl removal (salting-window time-avg %.1f ppm out; Onda central/+30%% maldistribution band %.1f-%.1f ppm; Stage 2 alkaline throat pre-scrubs ~%.0f%% HCl [credited=%v]; %.2f kg/hr NaHCO3 at pH %.1f).",
+			packedRes.PercentOfFlood, packedRes.FloodingBasis, packedRes.ColumnToPackingRatio, packedRes.WettedAreaFraction*100.0,
+			packedRes.HTUBasis, float64(packedRes.HTU), packedRes.HClRemovalEfficiency*100.0, packedRes.HClOutletPPM,
+			packedRes.HClOutletCentralPPM, packedRes.HClOutletPlus30PPM, packedRes.UpstreamHClPreScrubEfficiency*100.0,
+			input.CreditUpstreamHClPreScrub, packedRes.NaHCO3ConsumptionKgPerHr, packedRes.SumpPH),
+		fmt.Sprintf("ID Blower delivers %.0f ACFM at %.2f inWC hot-gas static pressure (%.1f inWC standard air @ 0.075 lb/ft^3 per AMCA 210 / FE-1600; %.2f shaft HP -> %.2f HP NEMA motor).",
+			blowerRes.FlowACFM, blowerRes.TotalStaticPressureInWC, blowerRes.StandardAirStaticPressureInWC, blowerRes.ShaftPowerHP, blowerRes.RecommendedMotorHP),
 	}
 
 	return model.ScrubberDesign{

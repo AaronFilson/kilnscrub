@@ -83,30 +83,46 @@ Commands:
 }
 
 type sizingFlags struct {
-	kilnVol         *float64
-	peakTemp        *float64
-	saltRate        *float64
-	fuel            *string
-	fuelSulfurPct   *float64
-	ambientPressure *float64
-	throatVel       *float64
-	lgRatio         *float64
-	hclRemoval      *float64
-	draft           *float64
+	kilnVol                *float64
+	peakTemp               *float64
+	saltRate               *float64
+	fuel                   *string
+	fuelSulfurPct          *float64
+	ambientPressure        *float64
+	throatVel              *float64
+	lgRatio                *float64
+	hclRemoval             *float64
+	draft                  *float64
+	kilnConstruction       *string
+	heatLoadWattsCuFt      *float64
+	quenchSprayMode        *string
+	venturiAtomizationMode *string
+	absorberHTUBasis       *string
+	floodingCorrelation    *string
+	creditUpstreamHCl      *bool
+	chlorineHClFraction    *float64
 }
 
 func bindSizingFlags(fs *flag.FlagSet, defaults model.DesignInput) sizingFlags {
 	return sizingFlags{
-		kilnVol:         fs.Float64("kiln-volume", defaults.KilnVolumeCuFt, "Kiln interior volume (cu.ft.)"),
-		peakTemp:        fs.Float64("peak-temp", defaults.PeakExitTempF, "Peak kiln exit gas temperature (F)"),
-		saltRate:        fs.Float64("salt-rate", defaults.SaltRateLbsPerHr, "NaCl salt introduction rate (lbs/hr)"),
-		fuel:            fs.String("fuel", defaults.FuelType, "Fuel stoichiometry: wood_salt, wood, gas_salt, gas, coal_salt, coal, peat_salt, peat, biomass_ag_salt, biomass_ag"),
-		fuelSulfurPct:   fs.Float64("fuel-sulfur-pct", defaults.FuelSulfurPct, "Override fuel mass sulfur content % (e.g. 2.0 for coal, 0 = fuel default)"),
-		ambientPressure: fs.Float64("ambient-pressure", float64(defaults.AmbientPressurePa), "Ambient barometric pressure in Pa (e.g. 101325 sea level, 66800 Cusco 3400m)"),
-		throatVel:       fs.Float64("throat-vel", float64(defaults.VenturiThroatVelocity), "Venturi throat gas velocity (m/s)"),
-		lgRatio:         fs.Float64("lg", defaults.VenturiLGRatio, "Venturi liquid-to-gas volumetric ratio (m3/m3)"),
-		hclRemoval:      fs.Float64("hcl-removal", defaults.TargetHClRemoval, "Target fractional HCl removal efficiency in (0, 1)"),
-		draft:           fs.Float64("draft", defaults.TargetKilnDraftInWC, "Target kiln draft setpoint (inWC, negative = suction)"),
+		kilnVol:                fs.Float64("kiln-volume", defaults.KilnVolumeCuFt, "Kiln interior volume (cu.ft.)"),
+		peakTemp:               fs.Float64("peak-temp", defaults.PeakExitTempF, "Peak kiln exit gas temperature (F)"),
+		saltRate:               fs.Float64("salt-rate", defaults.SaltRateLbsPerHr, "NaCl salt introduction rate (lbs/hr)"),
+		fuel:                   fs.String("fuel", defaults.FuelType, "Fuel stoichiometry: wood_salt, wood, gas_salt, gas, coal_salt, coal, peat_salt, peat, biomass_ag_salt, biomass_ag"),
+		fuelSulfurPct:          fs.Float64("fuel-sulfur-pct", defaults.FuelSulfurPct, "Override fuel mass sulfur content % (e.g. 2.0 for coal, 0 = fuel default)"),
+		ambientPressure:        fs.Float64("ambient-pressure", float64(defaults.AmbientPressurePa), "Ambient barometric pressure in Pa (e.g. 101325 sea level, 66800 Cusco 3400m)"),
+		throatVel:              fs.Float64("throat-vel", float64(defaults.VenturiThroatVelocity), "Venturi throat gas velocity (m/s)"),
+		lgRatio:                fs.Float64("lg", defaults.VenturiLGRatio, "Venturi liquid-to-gas volumetric ratio (m3/m3)"),
+		hclRemoval:             fs.Float64("hcl-removal", defaults.TargetHClRemoval, "Target fractional HCl removal efficiency in (0, 1)"),
+		draft:                  fs.Float64("draft", defaults.TargetKilnDraftInWC, "Target kiln draft setpoint (inWC, negative = suction)"),
+		kilnConstruction:       fs.String("kiln-construction", defaults.KilnConstruction, "Kiln wall firing-rate basis: hard_brick (5400 W/ft3), soft_brick (4100 W/ft3), ceramic_fiber (2930 W/ft3)"),
+		heatLoadWattsCuFt:      fs.Float64("heat-load-w-cuft", defaults.CustomHeatLoadWattsPerCuFt, "Optional custom peak firing rate override in W/cu.ft. (0 = use kiln-construction)"),
+		quenchSprayMode:        fs.String("quench-spray-mode", defaults.QuenchSprayMode, "Stage 1 quench spray architecture: primary_plus_trim, fully_modulated, or fixed_open_loop"),
+		venturiAtomizationMode: fs.String("venturi-atomization-mode", defaults.VenturiAtomizationMode, "Stage 2 venturi atomization: fine_hydraulic_fog, passive_throat_shear, or twin_fluid_air"),
+		absorberHTUBasis:       fs.String("absorber-htu-basis", defaults.AbsorberHTUBasis, "Stage 3 absorber HTU correlation: onda_central, onda_plus30, or empirical_cornell"),
+		floodingCorrelation:    fs.String("flooding-correlation", defaults.FloodingCorrelation, "Stage 3 column flooding correlation: turton_leva or epa_eq_1_19"),
+		creditUpstreamHCl:      fs.Bool("credit-upstream-hcl", defaults.CreditUpstreamHClPreScrub, "Credit Stage 2 alkaline throat HCl pre-scrubbing when sizing Stage 3 bed height"),
+		chlorineHClFraction:    fs.Float64("chlorine-hcl-fraction", defaults.SaltToHClFraction, "Fraction of salt chlorine hydrolyzed to HCl gas (0 = 1.00 upper-bound default; e.g. 0.65-0.85)"),
 	}
 }
 
@@ -176,6 +192,30 @@ func (f sizingFlags) applyExplicit(base model.DesignInput, setFlags map[string]b
 	}
 	if setFlags["draft"] {
 		input.TargetKilnDraftInWC = *f.draft
+	}
+	if setFlags["kiln-construction"] {
+		input.KilnConstruction = strings.ToLower(strings.TrimSpace(*f.kilnConstruction))
+	}
+	if setFlags["heat-load-w-cuft"] {
+		input.CustomHeatLoadWattsPerCuFt = *f.heatLoadWattsCuFt
+	}
+	if setFlags["quench-spray-mode"] {
+		input.QuenchSprayMode = strings.ToLower(strings.TrimSpace(*f.quenchSprayMode))
+	}
+	if setFlags["venturi-atomization-mode"] {
+		input.VenturiAtomizationMode = strings.ToLower(strings.TrimSpace(*f.venturiAtomizationMode))
+	}
+	if setFlags["absorber-htu-basis"] {
+		input.AbsorberHTUBasis = strings.ToLower(strings.TrimSpace(*f.absorberHTUBasis))
+	}
+	if setFlags["flooding-correlation"] {
+		input.FloodingCorrelation = strings.ToLower(strings.TrimSpace(*f.floodingCorrelation))
+	}
+	if setFlags["credit-upstream-hcl"] {
+		input.CreditUpstreamHClPreScrub = *f.creditUpstreamHCl
+	}
+	if setFlags["chlorine-hcl-fraction"] {
+		input.SaltToHClFraction = *f.chlorineHClFraction
 	}
 	return input
 }
@@ -277,21 +317,25 @@ func printDesignSummary(w io.Writer, d model.ScrubberDesign) {
 	fmt.Fprintf(w, "  Tsat / Outlet / Dew Point : %.1f F (%.1f K) / %.1f F / %.1f F\n",
 		d.Quench.AdiabaticSatTemp.Fahrenheit(), d.Quench.AdiabaticSatTemp,
 		d.Quench.OutletTemp.Fahrenheit(), d.Quench.DewPoint.Fahrenheit())
-	fmt.Fprintf(w, "  Spray Water               : %.2f GPM evap | %.2f GPM total (%.1fx overspray, %d nozzles)\n",
-		d.Quench.EvaporatedWaterGPM, d.Quench.TotalSprayWaterGPM, d.Quench.OversprayFactor, d.Quench.NozzleCount)
+	sh := d.Quench.SprayHardware
+	fmt.Fprintf(w, "  Spray Water & Hardware    : %.2f GPM evap | mode=%s header %.2f GPM max (%.2f primary + %.2f trim; floor %.2fx, steady %.2fx, max %.2fx) | trips %.2f GPM sw / %.2f GPM hw\n",
+		d.Quench.EvaporatedWaterGPM, sh.SprayMode, sh.HeaderCapacityGPM, sh.PrimaryUnvalvedGPM, sh.TrimMaxGPM,
+		sh.FloorMultipleOfEvap, sh.SteadyMultipleOfEvap, sh.MaxMultipleOfEvap, sh.SoftwareTripGPM, sh.HardwareSwitchGPM)
 	fmt.Fprintf(w, "  Geometry & dP             : D=%.3f m (%.1f in) x H=%.3f m (%.2f ft) | dP=%.2f inWC (%.0f Pa)\n\n",
 		d.Quench.TowerDiameter, d.Quench.TowerDiameter.Inches(),
 		d.Quench.TowerHeight, d.Quench.TowerHeight.Feet(),
 		d.Quench.PressureDropInWC, d.Quench.PressureDrop)
 
 	fmt.Fprintf(w, "Stage 2 - Wet Venturi Scrubber (%s)\n", d.Venturi.Material)
-	fmt.Fprintf(w, "  Throat & Spray            : D_th=%.3f m (%.2f in) | v_th=%.1f m/s | L/G=%.4f (%.2f GPM)\n",
+	fmt.Fprintf(w, "  Throat & Spray            : D_th=%.3f m (%.2f in) | v_th=%.1f m/s | L/G=%.4f (%.2f GPM) | mode=%s (d_32=%.1f um, L*=%.2f)\n",
 		d.Venturi.ThroatDiameter, d.Venturi.ThroatDiameter.Inches(),
-		d.Venturi.ThroatVelocity, d.Venturi.LGRatio, d.Venturi.LiquidFlowGPM)
-	fmt.Fprintf(w, "  Calvert d50               : NaCl fume %.3f um | Wood ash %.3f um | Wood smoke (f=0.25) %.3f um\n",
+		d.Venturi.ThroatVelocity, d.Venturi.LGRatio, d.Venturi.LiquidFlowGPM,
+		d.Venturi.AtomizationMode, d.Venturi.DropletDiameter.Microns(), d.Venturi.DimensionlessThroatLength)
+	fmt.Fprintf(w, "  Yung-Calvert Finite d50   : NaCl fume %.3f um | Wood ash %.3f um | Wood smoke (f=0.25) %.3f um\n",
 		d.Venturi.CutDiameterD50Microns, d.Venturi.WoodAshCutDiameterD50Microns, d.Venturi.WoodSmokeCutDiameterD50Microns)
-	fmt.Fprintf(w, "  Overall Capture & dP      : NaCl %.1f%% | Wood ash %.1f%% | Wood smoke PM2.5 %.1f%% | dP=%.2f inWC (%.0f Pa)\n\n",
-		d.Venturi.OverallNaClFumeEfficiency*100.0, d.Venturi.OverallWoodAshEfficiency*100.0, d.Venturi.OverallWoodSmokePM25Efficiency*100.0,
+	fmt.Fprintf(w, "  Overall Capture & dP      : NaCl %.1f%% (%.1f-%.1f%% PSD) | Wood ash %.1f%% | Wood smoke PM2.5 %.1f%% (%.1f%% MOUDI low) | dP=%.2f inWC (%.0f Pa)\n\n",
+		d.Venturi.OverallNaClFumeEfficiency*100.0, d.Venturi.NaClCaptureLowEfficiency*100.0, d.Venturi.NaClCaptureHighEfficiency*100.0,
+		d.Venturi.OverallWoodAshEfficiency*100.0, d.Venturi.OverallWoodSmokePM25Efficiency*100.0, d.Venturi.WoodSmokeCaptureKleemanLowEfficiency*100.0,
 		d.Venturi.PressureDropInWC, d.Venturi.PressureDrop)
 
 	fmt.Fprintf(w, "Stage 3 - Packed-Bed HCl Absorber & Demister (%s)\n", d.PackedBed.Material)
@@ -299,17 +343,19 @@ func printDesignSummary(w io.Writer, d model.ScrubberDesign) {
 		d.PackedBed.ColumnDiameter, d.PackedBed.ColumnDiameter.Inches(),
 		d.PackedBed.ColumnHeight, d.PackedBed.ColumnHeight.Feet(),
 		d.PackedBed.PackingHeight, d.PackedBed.PackingSpec)
-	fmt.Fprintf(w, "  Hydraulics & HCl Removal  : %.1f%% of flood | HCl %.2f%% (%.0f -> %.1f ppm) | NaHCO3 %.2f kg/hr | Recirc %.2f GPM\n",
-		d.PackedBed.PercentOfFlood, d.PackedBed.HClRemovalEfficiency*100.0,
-		d.PackedBed.HClInletPPM, d.PackedBed.HClOutletPPM,
+	fmt.Fprintf(w, "  Hydraulics & HCl Removal  : %.1f%% of flood (%s, D/d_p=%.1f) | HCl %.2f%% (%.0f -> %.1f ppm salting-window avg; Onda central/+30%% maldistribution band %.1f-%.1f ppm, basis=%s, HTU=%.2f m, a_w/a_t=%.0f%%, Stage 2 pre-scrub ~%.0f%%) | NaHCO3 %.2f kg/hr | Recirc %.2f GPM\n",
+		d.PackedBed.PercentOfFlood, d.PackedBed.FloodingBasis, d.PackedBed.ColumnToPackingRatio,
+		d.PackedBed.HClRemovalEfficiency*100.0, d.PackedBed.HClInletPPM, d.PackedBed.HClOutletPPM,
+		d.PackedBed.HClOutletCentralPPM, d.PackedBed.HClOutletPlus30PPM, d.PackedBed.HTUBasis,
+		float64(d.PackedBed.HTU), d.PackedBed.WettedAreaFraction*100.0, d.PackedBed.UpstreamHClPreScrubEfficiency*100.0,
 		d.PackedBed.NaHCO3ConsumptionKgPerHr, d.PackedBed.RecirculationFlowGPM)
 	fmt.Fprintf(w, "  Pressure Drop             : Bed %.2f inWC + Demister %.2f inWC = %.2f inWC (%.0f Pa)\n\n",
 		d.PackedBed.BedPressureDrop.InWC(), d.PackedBed.DemisterPressureDrop.InWC(),
 		d.PackedBed.TotalPressureDropInWC, d.PackedBed.TotalPressureDrop)
 
 	fmt.Fprintf(w, "Stage 4 - Induced-Draft Blower (%s)\n", d.Blower.Material)
-	fmt.Fprintf(w, "  Duty Point                : %.1f ACFM @ %.2f inWC (%.0f Pa) | Kiln draft setpoint %.3f inWC\n",
-		d.Blower.FlowACFM, d.Blower.TotalStaticPressureInWC, d.Blower.TotalStaticPressure, d.Blower.TargetKilnDraftInWC)
+	fmt.Fprintf(w, "  Duty Point                : %.1f ACFM @ %.2f inWC hot gas (%.0f Pa; %.1f inWC standard air @ 0.075 lb/ft3) | Kiln draft setpoint %.3f inWC\n",
+		d.Blower.FlowACFM, d.Blower.TotalStaticPressureInWC, d.Blower.TotalStaticPressure, d.Blower.StandardAirStaticPressureInWC, d.Blower.TargetKilnDraftInWC)
 	fmt.Fprintf(w, "  dP Breakdown (inWC)       : Duct %.2f | Quench %.2f | Venturi %.2f | Bed %.2f | Demister %.2f | Draft %.2f\n",
 		d.Blower.Breakdown.DuctInWC, d.Blower.Breakdown.QuenchInWC, d.Blower.Breakdown.VenturiInWC,
 		d.Blower.Breakdown.PackedBedInWC, d.Blower.Breakdown.DemisterInWC, d.Blower.Breakdown.KilnDraftInWC)
@@ -654,6 +700,21 @@ func (f studioOptionFlags) applyExplicit(base studio.StudioProject, setFlags map
 
 func applySizingToProject(proj studio.StudioProject, sf sizingFlags, setFlags map[string]bool) studio.StudioProject {
 	proj.Input = sf.applyExplicit(proj.Input, setFlags)
+	if setFlags["quench-spray-mode"] {
+		proj.QuenchSprayMode = proj.Input.QuenchSprayMode
+	}
+	if setFlags["venturi-atomization-mode"] {
+		proj.VenturiAtomizationMode = proj.Input.VenturiAtomizationMode
+	}
+	if setFlags["absorber-htu-basis"] {
+		proj.AbsorberHTUBasis = proj.Input.AbsorberHTUBasis
+	}
+	if setFlags["flooding-correlation"] {
+		proj.FloodingCorrelation = proj.Input.FloodingCorrelation
+	}
+	if setFlags["credit-upstream-hcl"] {
+		proj.CreditUpstreamHClPreScrub = proj.Input.CreditUpstreamHClPreScrub
+	}
 	if setFlags["salt-rate"] {
 		if *sf.saltRate > 0 {
 			proj.VaporGlazeMode = studio.VaporGlazeSalt
@@ -1010,6 +1071,8 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	interval := fs.Duration("interval", defaults.LoopInterval, "Closed-loop control tick interval")
 	logInterval := fs.Duration("log-interval", 0, "Optional telemetry stdout log throttle interval (0 = log every tick; always logs state/interlock transitions)")
 	duration := fs.Duration("duration", 0, "Optional bounded run duration (0 = run until SIGINT/SIGTERM)")
+	latchFile := fs.String("latch-file", "", "Optional persistent JSON interlock latch file path (overrides control.latch_state_path)")
+	resetLatch := fs.Bool("reset", false, "Verify live sensors have cleared all hard faults, reset a persisted interlock latch, and exit")
 
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -1045,6 +1108,9 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if err != nil {
 		return err
 	}
+	if setFlags["latch-file"] {
+		dcfg.Control.LatchStatePath = strings.TrimSpace(*latchFile)
+	}
 
 	hal, closer, err := openControlHAL(dcfg)
 	if err != nil {
@@ -1055,6 +1121,19 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	}
 
 	cfg := dcfg.Control
+	if *resetLatch {
+		ctrl, err := control.NewController(cfg)
+		if err != nil {
+			return err
+		}
+		rd, readErr := hal.ReadSensors(ctx)
+		_ = ctrl.Step(rd, readErr, cfg.LoopInterval, time.Now())
+		if err := ctrl.ResetInterlock(); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "kilnscrub daemon interlock reset OK (latch_file=%q)\n", cfg.LatchStatePath)
+		return nil
+	}
 	var tickNum atomic.Uint64
 	var lastLog time.Time
 	var lastState string

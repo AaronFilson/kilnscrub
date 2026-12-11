@@ -382,3 +382,110 @@ func TestDesignJSONRoundTripAndHelpers(t *testing.T) {
 		t.Fatalf("BOM recomputed TotalCostUSD mismatch: got %v want 775", bom.TotalCostUSD)
 	}
 }
+
+func TestQuenchSprayModesAndFloorHierarchy(t *testing.T) {
+	modes := []string{
+		QuenchSprayPrimaryPlusTrim,
+		QuenchSprayFullyModulated,
+		QuenchSprayFixedOpenLoop,
+	}
+	evapRates := []float64{0.08, 0.25, 0.578, 1.154, 1.85}
+
+	for _, mode := range modes {
+		for _, evap := range evapRates {
+			spec := ComputeQuenchSpraySpec(evap, mode)
+			if spec.SprayMode != mode {
+				t.Fatalf("mode=%s evap=%.3f: got SprayMode=%q", mode, evap, spec.SprayMode)
+			}
+			minTrip := math.Max(0.10, 1.15*evap)
+			if spec.SoftwareTripGPM+1e-9 < minTrip {
+				t.Errorf("mode=%s evap=%.3f: SoftwareTripGPM=%.4f < 1.15*evap=%.4f", mode, evap, spec.SoftwareTripGPM, minTrip)
+			}
+			if !(spec.FloorSprayGPM > spec.HardwareSwitchGPM && spec.HardwareSwitchGPM > spec.SoftwareTripGPM) {
+				t.Errorf("mode=%s evap=%.3f: broken hierarchy floor=%.4f > hwSwitch=%.4f > swTrip=%.4f",
+					mode, evap, spec.FloorSprayGPM, spec.HardwareSwitchGPM, spec.SoftwareTripGPM)
+			}
+			if spec.HardwareSwitchResetGPM <= spec.HardwareSwitchGPM {
+				t.Errorf("mode=%s evap=%.3f: expected positive reset deadband above hwSwitch (reset=%.3f <= trip=%.3f)",
+					mode, evap, spec.HardwareSwitchResetGPM, spec.HardwareSwitchGPM)
+			}
+			if mode == QuenchSprayFullyModulated && spec.RecommendedMinOutput < 0.55-1e-9 {
+				t.Errorf("fully_modulated evap=%.3f: RecommendedMinOutput=%.3f < 0.55 hydraulic atomization floor",
+					evap, spec.RecommendedMinOutput)
+			}
+			if mode == QuenchSprayPrimaryPlusTrim && spec.PrimaryUnvalvedGPM <= spec.HardwareSwitchGPM {
+				t.Errorf("primary_plus_trim evap=%.3f: PrimaryUnvalvedGPM=%.3f must exceed HardwareSwitchGPM=%.3f",
+					evap, spec.PrimaryUnvalvedGPM, spec.HardwareSwitchGPM)
+			}
+		}
+	}
+
+	// ControlConfig.Validate must reject a floor below Safety.MinWaterFlow or < 1.15x DesignEvaporationGPM.
+	cfg := DefaultControlConfig()
+	cfg.DesignEvaporationGPM = 0.578
+	cfg.HeaderCapacityGPM = 1.445
+	cfg.PrimaryUnvalvedGPM = 0.0 // fully modulated header
+	cfg.QuenchPID.MinOutput = 0.35
+	cfg.Safety.MinWaterFlow = GPMToCubicMetersPerSec(0.665)
+	if err := cfg.Validate(); err == nil {
+		t.Fatalf("expected ControlConfig.Validate to reject floor flow (0.35*1.445=0.506 GPM) < Safety.MinWaterFlow (0.665 GPM)")
+	}
+	cfg.QuenchPID.MinOutput = 0.58 // 0.58 * 1.445 = 0.838 GPM > 0.665 GPM
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("expected valid ControlConfig with MinOutput=0.58, got: %v", err)
+	}
+}
+
+func TestSafetyLimitsBounded(t *testing.T) {
+	base := DefaultSafetyLimits()
+	if err := base.Validate(); err != nil {
+		t.Fatalf("DefaultSafetyLimits should validate: %v", err)
+	}
+
+	// +1 ULP / +1e-6 K IEEE-754 rounding tolerance on 200.0 F must validate (matching example JSON).
+	ulp := base
+	ulp.MaxQuenchOutletTemp = FahrenheitToKelvin(200.0) + 1e-6
+	if err := ulp.Validate(); err != nil {
+		t.Fatalf("expected +1e-6 K tolerance at 200.0 F to validate: %v", err)
+	}
+
+	// Exceeding 200.0 F CPVC equipment rating must fail.
+	overTemp := base
+	overTemp.MaxQuenchOutletTemp = FahrenheitToKelvin(201.0)
+	if err := overTemp.Validate(); err == nil {
+		t.Fatal("expected MaxQuenchOutletTemp=201 F (> 200 F CPVC ceiling) to fail validation")
+	}
+
+	// MinWaterFlow < 0.05 GPM must fail.
+	lowFlow := base
+	lowFlow.MinWaterFlow = GPMToCubicMetersPerSec(0.02)
+	if err := lowFlow.Validate(); err == nil {
+		t.Fatal("expected MinWaterFlow=0.02 GPM (< 0.05 GPM) to fail validation")
+	}
+
+	// SensorFaultTimeout > 5m must fail.
+	longTimeout := base
+	longTimeout.SensorFaultTimeout = 6 * time.Minute
+	if err := longTimeout.Validate(); err == nil {
+		t.Fatal("expected SensorFaultTimeout=6m (> 5m) to fail validation")
+	}
+
+	// MaxDraftMagnitudePa > 5.0 inWC must fail.
+	hugeDraft := base
+	hugeDraft.MaxDraftMagnitudePa = InWCToPascal(5.5)
+	if err := hugeDraft.Validate(); err == nil {
+		t.Fatal("expected MaxDraftMagnitudePa=5.5 inWC (> 5.0 inWC) to fail validation")
+	}
+
+	// Negative delay/transit timers must fail.
+	negDelay := base
+	negDelay.LossOfDraftDelay = -time.Second
+	if err := negDelay.Validate(); err == nil {
+		t.Fatal("expected negative LossOfDraftDelay to fail validation")
+	}
+	negTransit := base
+	negTransit.DamperOpenTransitTimeout = -time.Second
+	if err := negTransit.Validate(); err == nil {
+		t.Fatal("expected negative DamperOpenTransitTimeout to fail validation")
+	}
+}

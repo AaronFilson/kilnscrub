@@ -107,5 +107,20 @@ export function reconcileProject(proj) {
     if (next.input.fuel_type === "biomass_ag_salt") next.input.fuel_type = "biomass_ag";
   }
 
+  if (
+    next.build_path === "local_ceramic_masonry" ||
+    next.control_tier === "electromechanical_only"
+  ) {
+    if (next.quench_spray_mode && next.quench_spray_mode !== "fixed_open_loop") {
+      next.quench_spray_mode = "";
+    }
+    if (
+      next.input.quench_spray_mode &&
+      next.input.quench_spray_mode !== "fixed_open_loop"
+    ) {
+      next.input.quench_spray_mode = "";
+    }
+  }
+
   return next;
 }

@@ -51,11 +51,13 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
     cy.get('[data-venturi-layout="parallel_mini_venturis"]').should("be.disabled");
     cy.get("#in-deluxe-var-throat").should("be.disabled").and("not.be.checked");
 
-    // 2. Budget DIY Quick Profile enables No-Weld + 4" Uniseal + Air-Atomize + DIY Rings.
+    // 2. Budget DIY Quick Profile enables No-Weld + 4" Uniseal + Radial VFD + DIY Rings (excludes compressor_air_atomize).
     cy.get("#btn-apply-budget-combo").click();
     cy.waitForEvalOK();
     cy.get('[data-build-path="cots_no_weld"]').should("have.class", "active");
-    cy.get("#in-blower-drive").should("have.value", "compressor_air_atomize");
+    cy.get("#in-blower-drive")
+      .should("not.have.value", "compressor_air_atomize")
+      .and("have.value", "industrial_radial_vfd");
   });
 
   it("Tree B: Fuel Stoichiometry x Vapor Glaze modes (Coal, Peat, PKS, Wood, Gas)", () => {

@@ -88,6 +88,10 @@ type ModbusRegisterMap struct {
 	WaterFlowGPM        ModbusRegisterSpec `json:"water_flow_gpm"`
 	SumpPH              ModbusRegisterSpec `json:"sump_ph"`
 	BlowerSpeedFeedback ModbusRegisterSpec `json:"blower_speed_feedback"`
+	// Optional free-running uint16 scan counter on programmable slaves (CLICK PLC / Opta); leave nil on dumb Waveshare ADC cards.
+	Heartbeat *ModbusRegisterSpec `json:"heartbeat,omitempty"`
+	// Optional Belimo -S auxiliary damper proof-switch input register (decoded >= 0.5 -> open = true).
+	BypassDamperFeedback *ModbusRegisterSpec `json:"bypass_damper_feedback,omitempty"`
 
 	// Analog output holding registers (0..OutputScale maps to 0.0..1.0 / 0-100%).
 	// Optional BlowerVFDSlaveID / QuenchValveSlaveID override ModbusConfig.SlaveID when the VFD
@@ -246,6 +250,24 @@ func (m ModbusRegisterMap) validateWithDefaultSlave(defaultSlave uint8) error {
 	if err := m.BlowerSpeedFeedback.Validate("blower_speed_feedback"); err != nil {
 		return err
 	}
+	if m.Heartbeat != nil {
+		hbSpec := *m.Heartbeat
+		if hbSpec.Scale == 0 {
+			hbSpec.Scale = 1.0
+		}
+		if err := hbSpec.Validate("heartbeat"); err != nil {
+			return err
+		}
+	}
+	if m.BypassDamperFeedback != nil {
+		fbSpec := *m.BypassDamperFeedback
+		if fbSpec.Scale == 0 {
+			fbSpec.Scale = 1.0
+		}
+		if err := fbSpec.Validate("bypass_damper_feedback"); err != nil {
+			return err
+		}
+	}
 	if m.BlowerVFDSlaveID != 0 {
 		if err := validateSlaveID(m.BlowerVFDSlaveID); err != nil {
 			return fmt.Errorf("blower_vfd_slave_id: %w", err)
@@ -376,13 +398,31 @@ func (h *ModbusHAL) ReadSensors(ctx context.Context) (model.SensorReadings, erro
 	h.mu.RUnlock()
 
 	regMap := cfg.Registers
-	specs := [6]ModbusRegisterSpec{
+	specs := []ModbusRegisterSpec{
 		regMap.DraftPa,
 		regMap.QuenchInletTemp,
 		regMap.QuenchOutletTemp,
 		regMap.WaterFlowGPM,
 		regMap.SumpPH,
 		regMap.BlowerSpeedFeedback,
+	}
+	hbIdx := -1
+	if regMap.Heartbeat != nil {
+		hbSpec := *regMap.Heartbeat
+		if hbSpec.Scale == 0 {
+			hbSpec.Scale = 1.0
+		}
+		hbIdx = len(specs)
+		specs = append(specs, hbSpec)
+	}
+	damperFBIdx := -1
+	if regMap.BypassDamperFeedback != nil {
+		fbSpec := *regMap.BypassDamperFeedback
+		if fbSpec.Scale == 0 {
+			fbSpec.Scale = 1.0
+		}
+		damperFBIdx = len(specs)
+		specs = append(specs, fbSpec)
 	}
 
 	type busGroupKey struct {
@@ -405,7 +445,7 @@ func (h *ModbusHAL) ReadSensors(ctx context.Context) (model.SensorReadings, erro
 	// so single-slave configs execute 1 batched read while multi-drop RS-485 topologies (e.g.
 	// PLC card + VFD + inline pH transmitter + Type-K °C module) batch cleanly per slave.
 	var groupOrder []busGroupKey
-	groupIndices := make(map[busGroupKey][]int, 6)
+	groupIndices := make(map[busGroupKey][]int, len(specs))
 	for i, sp := range specs {
 		gk := resolveGroup(sp)
 		if _, exists := groupIndices[gk]; !exists {
@@ -414,7 +454,7 @@ func (h *ModbusHAL) ReadSensors(ctx context.Context) (model.SensorReadings, erro
 		groupIndices[gk] = append(groupIndices[gk], i)
 	}
 
-	var rawVals [6]uint16
+	rawVals := make([]uint16, len(specs))
 	for _, gk := range groupOrder {
 		idxs := groupIndices[gk]
 		readFn := h.client.ReadInputRegisters
@@ -467,6 +507,17 @@ func (h *ModbusHAL) ReadSensors(ctx context.Context) (model.SensorReadings, erro
 	sumpPH := regMap.SumpPH.Decode(rawVals[4])
 	blowerSpeed := regMap.BlowerSpeedFeedback.Decode(rawVals[5])
 
+	var hbPtr *uint16
+	if hbIdx >= 0 {
+		hbVal := rawVals[hbIdx]
+		hbPtr = &hbVal
+	}
+	var damperFBPtr *bool
+	if damperFBIdx >= 0 {
+		open := specs[damperFBIdx].Decode(rawVals[damperFBIdx]) >= 0.5
+		damperFBPtr = &open
+	}
+
 	return model.SensorReadings{
 		DraftPa:             draftPa,
 		DraftInWC:           draftPa.InWC(),
@@ -476,6 +527,8 @@ func (h *ModbusHAL) ReadSensors(ctx context.Context) (model.SensorReadings, erro
 		WaterFlowGPM:        waterFlowGPM,
 		SumpPH:              sumpPH,
 		BlowerSpeedFraction: blowerSpeed,
+		BypassDamperOpen:    damperFBPtr,
+		HeartbeatCounter:    hbPtr,
 		Timestamp:           clockFn(),
 	}, nil
 }

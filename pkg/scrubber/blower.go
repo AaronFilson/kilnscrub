@@ -20,7 +20,40 @@ const (
 	ductMinorLossSumK      = 2.5     // Entrance + 2x 90-deg elbows + exit transition
 	ductTargetVelMS        = 12.0    // Target hot flue duct velocity [m/s]
 	ductMinDiamM           = 0.1524  // 6 inch minimum flue duct [m]
+
+	// AMCA Standard 210 / ASHRAE 51 and Aerovent / Twin City Fan Engineering Letter FE-1600
+	// standard-air rating constants for catalog centrifugal fan selection.
+	AMCAStandardAirDensityKgM3 = 1.201385 // 0.075 lbm/ft^3 standard dry air at 70 F, 29.92 inHg [kg/m^3] (AMCA 210 / FE-1600)
+	AMCAStandardAtmosphereInWC = 407.0    // Standard sea-level barometric pressure in inches water column [inWC] (FE-1600 Examples 5 & 6)
 )
+
+// StandardAirStaticPressure converts an actual fan static-pressure duty (actualSP) handling gas
+// with density ratio gasDensityRatio = rho_gas / rho_std and signed fan-inlet static gauge
+// pressure inletSP (negative under ID suction, e.g. -20 inWC; 0 when suction expansion is omitted)
+// at barometric pressure atm (same pressure units as inletSP, e.g. 407 inWC or 101325 Pa) into
+// the equivalent AMCA 210 standard-air static pressure required when selecting from manufacturer
+// fan tables (Aerovent / Twin City Fan FE-1600, Examples 2, 5, and 6):
+//
+//	DR_inlet = DR_gas * ((atm + inletSP) / atm)
+//	SP_std   = actualSP / DR_inlet
+func StandardAirStaticPressure(actualSP, gasDensityRatio, inletSP, atm float64) (inletDensityRatio, stdSP float64) {
+	if gasDensityRatio <= 0 || actualSP <= 0 {
+		return 0, 0
+	}
+	suctionFactor := 1.0
+	if atm > 0 {
+		if atm+inletSP <= 0 {
+			return 0, 0
+		}
+		suctionFactor = (atm + inletSP) / atm
+	}
+	inletDensityRatio = gasDensityRatio * suctionFactor
+	if inletDensityRatio <= 0 {
+		return 0, 0
+	}
+	stdSP = actualSP / inletDensityRatio
+	return inletDensityRatio, stdSP
+}
 
 var standardMotorHPs = []float64{
 	0.25, 0.33, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0, 7.5,
@@ -129,10 +162,16 @@ func SizeBlower(
 		pAmb = 101325.0
 	}
 	suctionDrop := float64(ductDP + quench.PressureDrop + venturi.PressureDrop + packedBed.TotalPressureDrop + kilnDraftDrawPa)
-	pIn := math.Max(pAmb-suctionDrop, 0.5*pAmb)
+	if suctionDrop >= 0.5*pAmb {
+		return model.BlowerResult{}, fmt.Errorf("unphysical suction pressure drop %.0f Pa (>= 50%% of barometric pressure %.0f Pa); single-stage centrifugal ID blower regime exceeded", suctionDrop, pAmb)
+	}
+	pIn := pAmb - suctionDrop
 	densityRatio := pIn / pAmb
 	rhoOp := float64(outletGas.Density) * densityRatio
 	qOp := model.CubicMetersPerSec(float64(outletGas.VolumetricFlow) / densityRatio)
+	drGasStd := float64(outletGas.Density) / AMCAStandardAirDensityKgM3
+	drInletStd, stdSPPaVal := StandardAirStaticPressure(float64(totalSP), drGasStd, -(pAmb - pIn), pAmb)
+	stdSPPa := model.Pascal(stdSPPaVal)
 
 	eta := blowerStaticEfficiency
 	shaftPowerW := model.Watts((float64(qOp) * float64(totalSP)) / eta)
@@ -206,22 +245,26 @@ func SizeBlower(
 	}
 
 	return model.BlowerResult{
-		Breakdown:               breakdown,
-		TargetKilnDraftInWC:     input.TargetKilnDraftInWC, // Signed negative draft echo
-		TotalStaticPressure:     totalSP,
-		TotalStaticPressureInWC: totalSP.InWC(),
-		Flow:                    qOp,
-		FlowACFM:                qOp.CFM(),
-		Efficiency:              eta,
-		ShaftPower:              shaftPowerW,
-		ShaftPowerHP:            shaftHP,
-		ColdStartupShaftPowerHP: math.Round(coldShaftHP*100.0) / 100.0,
-		RecommendedMotorHP:      motorHP,
-		WheelDiameter:           model.Meters(wheelDiam),
-		OperatingRPM:            rpm,
-		OperatingPoint:          opPoint,
-		FanCurve:                fanCurve,
-		SystemCurve:             sysCurve,
-		Material:                blowerMaterialSpec,
+		Breakdown:                     breakdown,
+		TargetKilnDraftInWC:           input.TargetKilnDraftInWC, // Signed negative draft echo
+		TotalStaticPressure:           totalSP,
+		TotalStaticPressureInWC:       totalSP.InWC(),
+		InletGasDensityKgM3:           rhoOp,
+		InletDensityRatio:             drInletStd,
+		StandardAirStaticPressure:     stdSPPa,
+		StandardAirStaticPressureInWC: stdSPPa.InWC(),
+		Flow:                          qOp,
+		FlowACFM:                      qOp.CFM(),
+		Efficiency:                    eta,
+		ShaftPower:                    shaftPowerW,
+		ShaftPowerHP:                  shaftHP,
+		ColdStartupShaftPowerHP:       math.Round(coldShaftHP*100.0) / 100.0,
+		RecommendedMotorHP:            motorHP,
+		WheelDiameter:                 model.Meters(wheelDiam),
+		OperatingRPM:                  rpm,
+		OperatingPoint:                opPoint,
+		FanCurve:                      fanCurve,
+		SystemCurve:                   sysCurve,
+		Material:                      blowerMaterialSpec,
 	}, nil
 }

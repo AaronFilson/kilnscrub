@@ -206,7 +206,7 @@ Per **NEC 400.12**, flexible extension cords are strictly prohibited for permane
    - Carries `240VAC` `#10 AWG` THWN-2 feeder from studio subpanel to through-door disconnect, and `#12/4` shielded VFD motor cable (`U/V/W/PE`) from VFD to the Stage 4 blower motor peckerhead (finish the last `18"`–`24"` at the motor with a slack loop of `LFNC-B` for vibration decoupling!).
    - Also carries the dedicated `120VAC` recirculation pump circuit (GFCI protected, `14/3` or `#12 AWG` THWN-2).
 2. **Conduit B — Hardwired `24 VDC` NFPA 86 Safety Loop (`1/2"` Sch 80 PVC / LFNC-B):**
-   - Carries `18 AWG` stranded MTW/THWN conductors for the **de-energize-to-trip safety string**: `E-Stop (NC)` → `200°F` Manual-Reset Snap-Disc (`NC` at quench exit) → `0.25 GPM` Mechanical Paddle Flow Switch (`NC` on quench header) → `K_SAFE` latching coil → `Belimo NFB24-SR` spring-return fail-open bypass damper + VFD hardwired `STO/DI1`.
+   - Carries `18 AWG` stranded MTW/THWN conductors for the **de-energize-to-trip safety string**: `E-Stop (NC)` → `200°F` Manual-Reset Snap-Disc (`NC` at quench exit) → Scaled `>= 1.15× Evap` Gems `FS-380` Brass/316SS Flow Switch (`0.75 GPM` on `24 cu.ft.`, `NC` on quench header) → `K_SAFE` latching coil → `Belimo NFB24-SR-S` spring-return fail-open bypass damper + VFD hardwired `STO/DI1`.
    - Physically separated **`>= 6 inches` (`150 mm`)** from Conduit A along all parallel runs.
 3. **Conduit C — Low-Voltage Instrumentation & RS-485 Modbus (`1/2"` Sch 80 PVC / LFNC-B):**
    - Carries `Belden 3105A` (`22 AWG` shielded twisted pair + `120Ω` terminators at both bus ends) for RS-485 Modbus RTU, shielded `20 AWG` twisted pairs for `4–20 mA` transmitters (Dwyer `±2 inWC` draft, isolated sump pH, Hall flowmeter), Type-K thermocouple extension wire (yellow/red ANSI color code — never splice with copper!), and 3-wire shielded Pt100 RTD cable.
@@ -281,12 +281,12 @@ Assemble the pump station in this exact hydraulic order using **Schedule 80 CPVC
      │
      ├─► [1" Discharge Isolation Ball Valve (V2)] -> [1" Sch 80 CPVC 3-BRANCH HEADER]
              │
-             ├── Branch 1 (Stage 1 Quench):   3/4" CPVC / 60-80 PSI Quench Booster -> 50-Mesh Fine Strainer -> Unvalved Primary Nozzle + >=35%-Floor PID Trim Branch (1.16 GPM)
-             │                                -> Hardwired 0.25 GPM Mechanical Paddle Flow Switch (NFPA 86!)
+             ├── Branch 1 (Stage 1 Quench):   3/4" CPVC / 60-80 PSI Quench Booster -> 50-Mesh Fine Strainer -> Unvalved Primary Nozzle (1.35x evap = 0.78 GPM) + Fail-OPEN 4-20 mA Trim Branch (up to 1.15x evap = 0.66 GPM; 1.44 GPM max header)
+             │                                -> Hardwired 0.75 GPM Gems FS-380 Brass/316SS Flow Switch (NFPA 86; 0.66 GPM software trip)
              │                                -> Convoluted PTFE/SS Hose -> Stage 1 Spray Header (>=60 psig constant atomization)
-             │                                (*Note: Keep primary Stage 1 quench nozzle at constant >=60 PSI so droplets stay
+             │                                (*Note: Keep primary Stage 1 quench nozzle unvalved at constant >=60 PSI so droplets stay
              │                                 <=200 um across turndown — a 15-20 PSI recirc pump alone produces coarse >500 um
-             │                                 drops! Locking PID trim >=35% prevents modulation from self-tripping the 0.25 GPM switch.)
+             │                                 drops, and unvalved 0.78 GPM primary flow stays strictly above the 0.75 GPM FS-380 switch!)
              │
              ├── Branch 2 (Stage 2 Venturi):  3/4" CPVC -> Throttle Valve + Rotameter (2.30 GPM)
              │                                -> Braided EPDM Hose -> Opposed Venturi Throat Ports
@@ -343,7 +343,7 @@ Scrubber sump liquor runs at **`183.9°F`** during firing — **`44°F` above th
        └─► [POTW-Approved Pretreatment Drain or Evaporation/Haul Tank — NEVER Septic!]
 ```
 
-- **Dump Cadence & Salt Conservation:** Using closed-loop alkaline recirculation over a `3.0-hr` salting window (`+21.6 g/L` TDS per firing in a `40-gal` working sump), reuse the neutralized sump for **`4–6` firings** and dump strictly when cooled liquor reaches **`SG >= 1.105`** (`150 g/L` TDS on a `$12` brine hydrometer) or Zone 1 ash sludge exceeds `3–4"`. *(For `Na₂CO₃` soda-glaze firings with `0` salt, `SG 1.105` does not apply and sump pH rises to `10–11.5` — neutralize downward to `pH 6.5–8.5` with food-grade citric acid or vinegar, never baking soda.)*
+- **Dump Cadence & Salt Conservation:** Using closed-loop alkaline recirculation over a `3.0-hr` salting window (`+21.6 g/L` TDS per firing in a `40-gal` working sump), reuse the neutralized sump for **`3–6` firings** and dump strictly when cooled liquor reaches **`SG >= 1.100`** (`150 g/L` TDS on a `$12` brine hydrometer at `68°F` / `20°C`) or Zone 1 ash sludge exceeds `3–4"`. *(For `Na₂CO₃` soda-glaze firings with `0` salt, `SG 1.100` does not apply and sump pH rises to `10–11.5` — neutralize downward to `pH 6.5–8.5` with food-grade citric acid or vinegar, never baking soda.)*
 - **Strict No-Septic & Dissolved Heavy-Metal Chloride POTW Rule:** **NEVER discharge salt, coal, or glaze scrubber brine to a residential septic system** (high sodium chloride destroys anaerobic biology and disperses drainfield clay!). Notice also that a `100 µm` felt sock traps suspended ash/silica (`40 CFR 403.5(b)(3)`) but removes **`0%` of dissolved heavy-metal chlorides** (`Cu, Cr, Co, Pb, Cd, Zn, Ba`) volatilized during salt/glaze firing — obtain local municipal POTW pretreatment clearance and assay sump liquor/sludge whenever heavy-metal colorants or frits are fired.
 
 ---
@@ -539,7 +539,7 @@ Complete **every test in sequence with the kiln COLD** prior to initial lighting
 
 - [ ] **Test 1 — `200°F` Manual-Reset Snap-Disc Thermal Trip:** Apply a calibrated hot-air gun or boiling-water bath to the independent quench-exit snap-disc sensor (`200°F ± 5°F`).
   - *Pass Criterion:* `K_SAFE` drops immediately, **Belimo spring-return bypass damper drives 100% OPEN in `< 20 s`**, VFD halts via hardwired `STO/DI1`, 24VDC strobe/horn activates, and system **stays latched OFF** after cooling until deliberate human press of **Manual Reset PB**!
-- [ ] **Test 2 — `0.25 GPM` Quench Low-Flow Trip:** Gradually throttle the Stage 1 quench ball valve until flow drops below **`0.25 GPM`**.
+- [ ] **Test 2 — Scaled `>= 1.15× Evap` (`0.75 GPM` on `24 cu.ft.`) Quench Low-Flow Trip:** Gradually throttle the Stage 1 quench isolation ball valve until flow drops below the hardware switch threshold (**`0.75 GPM`** on `24 cu.ft.`).
   - *Pass Criterion:* Mechanical paddle flow switch opens `K_SAFE` within `<= 2 s`, bypass damper springs **100% OPEN**, VFD stops immediately, alarm latches until flow restored + Manual Reset pressed.
 - [ ] **Test 3 — Emergency Stop (E-Stop) Trip:** Depress the NEMA 4X red E-Stop mushroom button while blower and pump are running.
   - *Pass Criterion:* Instantaneous drop of `K_SAFE`, bypass damper springs **100% OPEN**, VFD stops; twisting E-Stop out does **not** restart equipment until Manual Reset PB is pressed.

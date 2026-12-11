@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"math"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/AaronFilson/kilnscrub/pkg/model"
+	"github.com/AaronFilson/kilnscrub/pkg/scrubber"
+	"github.com/AaronFilson/kilnscrub/pkg/thermo"
 )
 
 func nominalReadings(now time.Time) model.SensorReadings {
@@ -440,23 +444,26 @@ func TestClosedLoopWoodStokingHeatSpikeRejection(t *testing.T) {
 	if peakTempK >= cfg.Safety.MaxQuenchOutletTemp {
 		t.Fatalf("quench outlet temp exceeded 200 F limit during stoking spike: peak=%.2f F", peakTempK.Fahrenheit())
 	}
-	// Verify both actuators responded in the direct-acting direction (increased).
-	if spikeCmd.QuenchSprayValve <= baseCmd.QuenchSprayValve+0.10 {
-		t.Fatalf("expected spray valve to increase substantially during heat spike: base=%.3f, spike=%.3f",
+	// Verify both actuators responded in the direct-acting direction (increased) while keeping
+	// quench spray comfortably above 2400 F adiabatic evaporation demand (0.578 GPM).
+	if spikeCmd.QuenchSprayValve <= baseCmd.QuenchSprayValve+0.05 {
+		t.Fatalf("expected spray valve to increase during heat spike: base=%.3f, spike=%.3f",
 			baseCmd.QuenchSprayValve, spikeCmd.QuenchSprayValve)
+	}
+	if spikeReadings.WaterFlowGPM < 1.0 {
+		t.Fatalf("expected spray water flow >= 1.0 GPM (>1.7x 0.578 GPM evaporation), got %.3f GPM", spikeReadings.WaterFlowGPM)
 	}
 	if spikeCmd.BlowerVFD <= baseCmd.BlowerVFD+0.10 {
 		t.Fatalf("expected blower VFD to increase substantially during stoking puff: base=%.3f, spike=%.3f",
 			baseCmd.BlowerVFD, spikeCmd.BlowerVFD)
 	}
-	// Verify closed-loop regulation settled close to setpoints under sustained stoking disturbance.
-	tempErrK := math.Abs(float64(spikeReadings.QuenchOutletTemp - cfg.QuenchSetpoint))
-	if tempErrK > 2.0 {
-		t.Fatalf("quench temp did not settle near 188 F setpoint: got %.2f F (err=%.2f K)",
-			spikeReadings.QuenchOutletTemp.Fahrenheit(), tempErrK)
+	// On the First-Law adiabatic quench plant, excess spray settles at T_sat(2400 F) ~ 183.9 F.
+	if math.Abs(spikeReadings.QuenchOutletTemp.Fahrenheit()-183.9) > 1.5 {
+		t.Fatalf("quench temp did not settle near 183.9 F adiabatic saturation: got %.2f F",
+			spikeReadings.QuenchOutletTemp.Fahrenheit())
 	}
 	if spikeCmd.QuenchSprayValve >= 0.99 {
-		t.Fatalf("expected spray valve to remain unsaturated under 2400 F stoking load at 188 F setpoint, got %.3f", spikeCmd.QuenchSprayValve)
+		t.Fatalf("expected spray valve to remain unsaturated under 2400 F stoking load, got %.3f", spikeCmd.QuenchSprayValve)
 	}
 	draftErrPa := math.Abs(float64(ctrl.Status().FilteredDraftPa - cfg.TargetDraftPa))
 	if draftErrPa > 1.5 {
@@ -464,11 +471,11 @@ func TestClosedLoopWoodStokingHeatSpikeRejection(t *testing.T) {
 			ctrl.Status().FilteredDraftPa, cfg.TargetDraftPa, draftErrPa)
 	}
 
-	// Phase 3: Clear stoking spike and verify recovery back to nominal without runaway.
+	// Phase 3: Clear stoking spike and verify recovery back to 1800 F T_sat (~177.5 F) without runaway.
 	hal.ClearHeatSpike()
 	_, _, postReadings, _ := runSteps(150)
-	if math.Abs(float64(postReadings.QuenchOutletTemp-cfg.QuenchSetpoint)) > 2.0 {
-		t.Fatalf("quench temp failed to recover after spike cleared: got %.2f F", postReadings.QuenchOutletTemp.Fahrenheit())
+	if math.Abs(postReadings.QuenchOutletTemp.Fahrenheit()-177.5) > 2.0 {
+		t.Fatalf("quench temp failed to recover to ~177.5 F T_sat after spike cleared: got %.2f F", postReadings.QuenchOutletTemp.Fahrenheit())
 	}
 	if math.Abs(float64(ctrl.Status().FilteredDraftPa-cfg.TargetDraftPa)) > 1.5 {
 		t.Fatalf("draft failed to recover after spike cleared: got %.2f Pa", ctrl.Status().FilteredDraftPa)
@@ -1029,5 +1036,577 @@ func TestStokeHoldFreezesVFDWhileKeepingQuenchAndSafetyActive(t *testing.T) {
 	tripCmd := ctrl.Step(rOverTemp, nil, dt, now)
 	if !tripCmd.BypassDamperOpen || tripCmd.TripReason != model.TripHighQuenchTemp || tripCmd.BlowerVFD != 0.0 {
 		t.Fatalf("200 F thermal safety trip MUST remain active during StokeHold, got %+v", tripCmd)
+	}
+}
+
+func TestSimQuenchMatchesEnergyBalance(t *testing.T) {
+	refIn := model.DefaultSaltKilnInput()
+	inletGas, err := scrubber.ComputeInletFlueGas(refIn)
+	if err != nil {
+		t.Fatalf("ComputeInletFlueGas: %v", err)
+	}
+	_, satRes, err := thermo.SolveAdiabaticQuench(inletGas, refIn.SprayWaterTempK, refIn.AmbientPressurePa)
+	if err != nil {
+		t.Fatalf("SolveAdiabaticQuench: %v", err)
+	}
+	satGPM := satRes.EvaporatedWaterGPM
+
+	for _, tc := range []struct {
+		name      string
+		frac      float64
+		wantTempF float64
+	}{
+		{"100pct_saturation_demand", 1.00, 183.9},
+		{"99pct_saturation_demand", 0.99, 196.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			simCfg := DefaultSimHALConfig()
+			simCfg.NominalInletTemp = model.FahrenheitToKelvin(2400.0)
+			simCfg.KilnInput = &refIn
+			simCfg.MaxWaterFlowGPM = 2.0
+			valveCmd := (satGPM * tc.frac) / simCfg.MaxWaterFlowGPM
+
+			hal := NewSimHAL(simCfg)
+			hal.SetManualStepping(true)
+			ctx := context.Background()
+
+			for i := 0; i < 400; i++ {
+				if err := hal.ApplyCommands(ctx, model.ActuatorCommands{
+					BlowerVFD:        0.5,
+					QuenchSprayValve: valveCmd,
+				}); err != nil {
+					t.Fatalf("ApplyCommands: %v", err)
+				}
+				hal.Step(100 * time.Millisecond)
+			}
+			rd, err := hal.ReadSensors(ctx)
+			if err != nil {
+				t.Fatalf("ReadSensors: %v", err)
+			}
+			gotF := rd.QuenchOutletTemp.Fahrenheit()
+			if math.Abs(gotF-tc.wantTempF) > 1.0 {
+				t.Errorf("%s: simulated QuenchOutletTemp = %.2f F, want %.1f +/- 1.0 F", tc.name, gotF, tc.wantTempF)
+			}
+		})
+	}
+}
+
+func TestQuenchSprayHeldAboveEvaporation(t *testing.T) {
+	cfg := model.DefaultControlConfig()
+	ctrl, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController: %v", err)
+	}
+	dt := 100 * time.Millisecond
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+
+	var lastCmd model.ActuatorCommands
+	for i := 0; i < 9000; i++ { // 15 minutes at 183.9 F adiabatic saturation
+		now = now.Add(dt)
+		r := nominalReadings(now)
+		r.QuenchOutletTemp = model.FahrenheitToKelvin(183.9)
+		lastCmd = ctrl.Step(r, nil, dt, now)
+	}
+	if lastCmd.BypassDamperOpen {
+		t.Fatalf("unexpected interlock trip during 15 min hold at 183.9 F: %+v", lastCmd)
+	}
+	if lastCmd.QuenchSprayValve < 0.45 || lastCmd.QuenchSprayValve <= cfg.QuenchPID.MinOutput {
+		t.Errorf("after 15 min at 183.9 F, QuenchSprayValve = %.4f, want >= 0.45 (> MinOutput %.2f)",
+			lastCmd.QuenchSprayValve, cfg.QuenchPID.MinOutput)
+	}
+}
+
+func TestQuenchRespondsBeforeTripOnRamp(t *testing.T) {
+	for _, rampFPerSec := range []float64{0.25, 1.0} {
+		cfg := model.DefaultControlConfig()
+		ctrl, err := NewController(cfg)
+		if err != nil {
+			t.Fatalf("NewController: %v", err)
+		}
+		dt := 100 * time.Millisecond
+		now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+
+		// Hold 15 minutes at 183.9 F first.
+		for i := 0; i < 9000; i++ {
+			now = now.Add(dt)
+			r := nominalReadings(now)
+			r.QuenchOutletTemp = model.FahrenheitToKelvin(183.9)
+			_ = ctrl.Step(r, nil, dt, now)
+		}
+
+		// Ramp upward at +rampFPerSec toward 200.0 F.
+		tempF := 183.9
+		reachedMax := false
+		var reachedAtTempF float64
+		for tempF < 199.9 {
+			now = now.Add(dt)
+			tempF += rampFPerSec * dt.Seconds()
+			if tempF >= 200.0 {
+				break
+			}
+			r := nominalReadings(now)
+			r.QuenchOutletTemp = model.FahrenheitToKelvin(tempF)
+			cmd := ctrl.Step(r, nil, dt, now)
+			if cmd.BypassDamperOpen {
+				t.Fatalf("ramp +%.2f F/s: tripped unexpectedly at %.2f F (< 200 F)", rampFPerSec, tempF)
+			}
+			if cmd.QuenchSprayValve >= cfg.QuenchPID.MaxOutput-1e-6 {
+				reachedMax = true
+				reachedAtTempF = tempF
+				break
+			}
+		}
+		if !reachedMax {
+			t.Errorf("ramp +%.2f F/s: QuenchSprayValve did not reach MaxOutput (%.2f) before 200 F",
+				rampFPerSec, cfg.QuenchPID.MaxOutput)
+		} else if reachedAtTempF >= 200.0 {
+			t.Errorf("ramp +%.2f F/s: reached MaxOutput too late at %.2f F >= 200 F", rampFPerSec, reachedAtTempF)
+		}
+	}
+}
+
+func TestQuenchStepResponseAfterLongHold(t *testing.T) {
+	for _, holdMinutes := range []int{15, 60} {
+		cfg := model.DefaultControlConfig()
+		ctrl, err := NewController(cfg)
+		if err != nil {
+			t.Fatalf("NewController: %v", err)
+		}
+		dt := 100 * time.Millisecond
+		now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+
+		var holdCmd model.ActuatorCommands
+		ticks := holdMinutes * 60 * 10
+		for i := 0; i < ticks; i++ {
+			now = now.Add(dt)
+			r := nominalReadings(now)
+			r.QuenchOutletTemp = model.FahrenheitToKelvin(183.9)
+			holdCmd = ctrl.Step(r, nil, dt, now)
+		}
+
+		// Step immediately to 195.0 F; command MUST rise on the very first tick.
+		now = now.Add(dt)
+		rStep := nominalReadings(now)
+		rStep.QuenchOutletTemp = model.FahrenheitToKelvin(195.0)
+		stepCmd := ctrl.Step(rStep, nil, dt, now)
+		if stepCmd.BypassDamperOpen {
+			t.Fatalf("%d-min hold: unexpected trip at 195.0 F", holdMinutes)
+		}
+		if stepCmd.QuenchSprayValve <= holdCmd.QuenchSprayValve+0.10 {
+			t.Errorf("%d-min hold: first-step spray response %.4f did not rise cleanly above steady hold %.4f",
+				holdMinutes, stepCmd.QuenchSprayValve, holdCmd.QuenchSprayValve)
+		}
+	}
+}
+
+func TestQuenchLawMutantsFail(t *testing.T) {
+	// Default QuenchPID must set Kd = 0 for slow 15-60 s electric proportional actuators.
+	defCfg := model.DefaultControlConfig()
+	if defCfg.QuenchPID.Kd != 0 {
+		t.Fatalf("expected DefaultControlConfig().QuenchPID.Kd == 0, got %v", defCfg.QuenchPID.Kd)
+	}
+
+	// Simulate a slow 25 s electric modulating valve on a 24 cu.ft. wood/salt kiln under a +380 F
+	// stoking surge where P-only control with weak proportional gain (no integral + no feedforward)
+	// fails to lift spray above the rising evaporation demand and trips >= 200 F, whereas the
+	// default P+I + flow-margin feedforward controller holds QuenchOutletTemp < 200 F.
+	refIn := model.DefaultSaltKilnInput()
+	runSurge := func(useDefaultLaw bool) (tripped bool, peakTempF float64) {
+		simCfg := DefaultSimHALConfig()
+		simCfg.KilnInput = &refIn
+		simCfg.NominalInletTemp = model.FahrenheitToKelvin(2400.0)
+		simCfg.PrimaryUnvalvedFlowGPM = 0.0
+		simCfg.MaxWaterFlowGPM = 1.45
+		simCfg.NominalWaterFlowGPM = 0.80
+		simCfg.ValveTimeConst = 25 * time.Second
+		simCfg.QuenchTimeConst = 3 * time.Second
+
+		cfg := model.DefaultControlConfig()
+		cfg.QuenchPID.MinOutput = 0.48 // 0.48 * 1.45 = 0.696 GPM > 0.665 GPM trip, < 0.72 GPM surge evap!
+		cfg.HeaderCapacityGPM = 1.45
+		cfg.PrimaryUnvalvedGPM = 0.0
+		cfg.DesignEvaporationGPM = 0.578
+		cfg.DesignInletTempK = model.FahrenheitToKelvin(2400.0)
+		cfg.Safety.MinWaterFlow = model.GPMToCubicMetersPerSec(0.665)
+
+		if !useDefaultLaw {
+			// P-only mutant without integral action and without feedforward design metadata:
+			// stays pinned at 0.48 floor while T_out == T_sat, then only adds Kp*(T-188) as T climbs,
+			// which with Kp=0.015 and a 25 s electric actuator cannot catch the 0.70+ GPM surge before 200 F!
+			cfg.QuenchPID.Kp = 0.015
+			cfg.QuenchPID.Ki = 0.0
+			cfg.QuenchPID.Kd = 0.0
+			cfg.DesignEvaporationGPM = 0
+			cfg.DesignInletTempK = 0
+			cfg.HeaderCapacityGPM = 0
+		}
+
+		hal := NewSimHAL(simCfg)
+		hal.SetManualStepping(true)
+		ctrl, err := NewController(cfg)
+		if err != nil {
+			t.Fatalf("NewController: %v", err)
+		}
+		ctx := context.Background()
+		dt := 100 * time.Millisecond
+
+		// 30 s steady pre-surge at 2200 F cruising fire, then a 25 s wood-stoking flashover ramp up to 2680 F (+480 F).
+		simCfg.NominalInletTemp = model.FahrenheitToKelvin(2200.0)
+		hal = NewSimHAL(simCfg)
+		hal.SetManualStepping(true)
+
+		for i := 0; i < 300; i++ {
+			st, _ := ctrl.Tick(ctx, hal, dt)
+			if st.InterlockActive {
+				return true, st.Readings.QuenchOutletTemp.Fahrenheit()
+			}
+			hal.Step(dt)
+		}
+		for i := 0; i < 900; i++ { // 90 s stoking surge (ramps +480 F over first 25 s, holds 65 s)
+			rampFrac := math.Min(1.0, float64(i)/250.0)
+			hal.InjectHeatSpike(model.Kelvin((480.0*rampFrac)/1.8), 0, 2*time.Minute)
+			st, _ := ctrl.Tick(ctx, hal, dt)
+			tf := st.Readings.QuenchOutletTemp.Fahrenheit()
+			if tf > peakTempF {
+				peakTempF = tf
+			}
+			if st.InterlockActive {
+				return true, peakTempF
+			}
+			hal.Step(dt)
+		}
+		return false, peakTempF
+	}
+
+	defTripped, defPeakF := runSurge(true)
+	if defTripped || defPeakF >= 200.0 {
+		t.Fatalf("expected P+I + flow-margin feedforward law to survive 25s-actuator surge below 200 F, got tripped=%v peak=%.2f F",
+			defTripped, defPeakF)
+	}
+	mutantTripped, mutantPeakF := runSurge(false)
+	if !mutantTripped {
+		t.Fatalf("expected weak P-only mutant without feedforward/integral to trip >= 200 F on 25s-actuator surge (peak=%.2f F)",
+			mutantPeakF)
+	}
+
+	// Also verify pure Ki > 0 vs Ki == 0 mutant (same Kp=0.012, no feedforward metadata) starting in the
+	// narrow incipient-dryout band (~99.2% evap -> ~194 F > 188 F setpoint, < 200 F trip) followed by a gentle
+	// +45 F drift: P+I integrates (T_out - 188 F) up to 100% spray and re-saturates at 183.9 F, while P-only
+	// suffers steady-state droop and trips >= 200 F.
+	runPureIntegralCheck := func(ki float64) (tripped bool) {
+		simCfg := DefaultSimHALConfig()
+		simCfg.KilnInput = &refIn
+		simCfg.NominalInletTemp = model.FahrenheitToKelvin(2400.0)
+		simCfg.MaxWaterFlowGPM = 0.715
+		simCfg.NominalWaterFlowGPM = 0.575
+		simCfg.ValveTimeConst = 15 * time.Second
+		simCfg.QuenchTimeConst = 4 * time.Second
+
+		cfg := model.DefaultControlConfig()
+		cfg.QuenchPID.Kp = 0.010
+		cfg.QuenchPID.Ki = ki
+		cfg.QuenchPID.Kd = 0.0
+		cfg.QuenchPID.MinOutput = 0.72 // defaultBias = 0.804 -> 0.575 GPM; at 200 F P-only gives 0.871*0.715 = 0.623 GPM
+		cfg.Safety.MinWaterFlow = model.GPMToCubicMetersPerSec(0.45)
+
+		hal := NewSimHAL(simCfg)
+		hal.SetManualStepping(true)
+		ctrl, err := NewController(cfg)
+		if err != nil {
+			t.Fatalf("NewController: %v", err)
+		}
+		ctx := context.Background()
+		dt := 100 * time.Millisecond
+		for i := 0; i < 1500; i++ { // 150 s gentle drift up to +75 F (evap ~0.635 GPM: > 0.623 GPM P-only @ 200 F, < 0.715 GPM P+I max)
+			rampFrac := math.Min(1.0, float64(i)/1200.0)
+			hal.InjectHeatSpike(model.Kelvin((75.0*rampFrac)/1.8), 0, 5*time.Minute)
+			st, _ := ctrl.Tick(ctx, hal, dt)
+			if st.InterlockActive {
+				return true
+			}
+			hal.Step(dt)
+		}
+		return false
+	}
+	if runPureIntegralCheck(0.06) {
+		t.Fatalf("expected P+I (Ki=0.06) to eliminate steady-state quench droop and survive staged surge")
+	}
+	if !runPureIntegralCheck(0.0) {
+		t.Fatalf("expected P-only mutant (Ki=0) with Kp=0.04 to suffer steady-state droop >= 200 F and trip")
+	}
+}
+
+func TestFlowDeficitDetectedBeforeTemperature(t *testing.T) {
+	cfg := model.DefaultControlConfig()
+	cfg.DesignEvaporationGPM = 0.578
+	cfg.DesignInletTempK = model.FahrenheitToKelvin(2400.0)
+	cfg.HeaderCapacityGPM = 1.445
+	cfg.PrimaryUnvalvedGPM = 0.780
+	cfg.Safety.MinWaterFlow = model.GPMToCubicMetersPerSec(0.665)
+
+	ctrlBase, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController base: %v", err)
+	}
+	ctrlDeficit, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController deficit: %v", err)
+	}
+
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	dt := 100 * time.Millisecond
+
+	// Baseline healthy reading at T_out = 183.9 F (below 188 F setpoint) and 1.15 GPM (> 1.25 * 0.578 = 0.7225 GPM).
+	rHealthy := nominalReadings(now)
+	rHealthy.QuenchInletTemp = model.FahrenheitToKelvin(2400.0)
+	rHealthy.QuenchOutletTemp = model.FahrenheitToKelvin(183.9)
+	rHealthy.WaterFlow = model.GPMToCubicMetersPerSec(1.15)
+	rHealthy.WaterFlowGPM = 1.15
+	baseCmd := ctrlBase.Step(rHealthy, nil, dt, now)
+	if ctrlBase.Status().State != StateNormal {
+		t.Fatalf("expected StateNormal at healthy 1.15 GPM, got %+v", ctrlBase.Status())
+	}
+
+	// Flow sags to 0.69 GPM: strictly ABOVE 0.665 GPM hard trip, and QuenchOutletTemp is STILL 183.9 F
+	// (saturated two-phase plateau before dryout!), yet < 1.25 * 0.578 = 0.7225 GPM margin threshold.
+	rSag := rHealthy
+	rSag.WaterFlow = model.GPMToCubicMetersPerSec(0.69)
+	rSag.WaterFlowGPM = 0.69
+	sagCmd := ctrlDeficit.Step(rSag, nil, dt, now)
+	sagSt := ctrlDeficit.Status()
+
+	if sagSt.InterlockActive || sagCmd.BypassDamperOpen {
+		t.Fatalf("expected no hard trip at 0.69 GPM (> 0.665 GPM), got %+v", sagSt)
+	}
+	if sagSt.State != StateWarning || sagSt.WarningReason != model.WarnLowSprayMargin {
+		t.Fatalf("expected tick-1 StateWarning w/ LOW_SPRAY_MARGIN before temperature rises, got state=%s reason=%q",
+			sagSt.State, sagSt.WarningReason)
+	}
+	if sagCmd.QuenchSprayValve <= baseCmd.QuenchSprayValve+0.05 {
+		t.Fatalf("expected tick-1 feedforward valve boost on flow sag while T_out=183.9 F: sag=%.4f vs base=%.4f",
+			sagCmd.QuenchSprayValve, baseCmd.QuenchSprayValve)
+	}
+
+	// Also verify inlet flue temperature surge above DesignInletTemp raises LOW_SPRAY_MARGIN on tick 1 even at T_out=183.9 F!
+	ctrlInlet, _ := NewController(cfg)
+	rSurge := rHealthy
+	rSurge.QuenchInletTemp = model.FahrenheitToKelvin(2550.0)
+	surgeCmd := ctrlInlet.Step(rSurge, nil, dt, now)
+	surgeSt := ctrlInlet.Status()
+	if surgeSt.State != StateWarning || surgeSt.WarningReason != model.WarnLowSprayMargin {
+		t.Fatalf("expected tick-1 LOW_SPRAY_MARGIN warning on inlet flue surge > DesignInletTemp, got state=%s reason=%q",
+			surgeSt.State, surgeSt.WarningReason)
+	}
+	if surgeCmd.QuenchSprayValve <= baseCmd.QuenchSprayValve {
+		t.Fatalf("expected feedforward boost on inlet surge while T_out=183.9 F: surge=%.4f vs base=%.4f",
+			surgeCmd.QuenchSprayValve, baseCmd.QuenchSprayValve)
+	}
+}
+
+func TestLatchSurvivesRestartAndCorruptFailsSafe(t *testing.T) {
+	latchPath := filepath.Join(t.TempDir(), "state", "interlock_latch.json")
+	cfg := model.DefaultControlConfig()
+	cfg.LatchStatePath = latchPath
+
+	// 1. First controller instance trips on >= 200 F thermal excursion and persists latch atomically.
+	ctrl1, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController 1: %v", err)
+	}
+	now := time.Date(2026, 12, 11, 13, 0, 0, 0, time.UTC)
+	dt := 100 * time.Millisecond
+	rHot := nominalReadings(now)
+	rHot.QuenchOutletTemp = model.FahrenheitToKelvin(204.0)
+	cmd1 := ctrl1.Step(rHot, nil, dt, now)
+	if !cmd1.BypassDamperOpen || cmd1.TripReason != model.TripHighQuenchTemp {
+		t.Fatalf("expected ctrl1 trip HIGH_QUENCH_OUTLET_TEMP, got %+v", cmd1)
+	}
+
+	// 2. Simulated systemd / power-cycle restart: new Controller against same latchPath with healthy 183.9 F sensors
+	// MUST remain TRIPPED (BlowerVFD=0, QuenchSprayValve=MaxOutput, BypassDamperOpen=true) until explicit Reset!
+	ctrl2, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController 2: %v", err)
+	}
+	if !ctrl2.Status().InterlockActive || ctrl2.Status().State != StateTripped {
+		t.Fatalf("expected ctrl2 pre-tick status restored as StateTripped, got %+v", ctrl2.Status())
+	}
+	now = now.Add(5 * time.Second)
+	rCool := nominalReadings(now)
+	rCool.QuenchOutletTemp = model.FahrenheitToKelvin(183.9)
+	cmd2 := ctrl2.Step(rCool, nil, dt, now)
+	if !cmd2.BypassDamperOpen || cmd2.BlowerVFD != 0 || cmd2.TripReason != model.TripHighQuenchTemp {
+		t.Fatalf("expected restored latch to hold bypass OPEN on restart despite cool sensors, got %+v", cmd2)
+	}
+
+	// 3. Explicit operator ResetInterlock() clears latch and persists unlatched state to disk.
+	if err := ctrl2.ResetInterlock(); err != nil {
+		t.Fatalf("ResetInterlock on ctrl2 after cooling failed: %v", err)
+	}
+	ctrl3, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController 3: %v", err)
+	}
+	if ctrl3.Status().InterlockActive || ctrl3.Status().State != StateNormal {
+		t.Fatalf("expected ctrl3 to start StateNormal after persisted reset, got %+v", ctrl3.Status())
+	}
+
+	// 4. Corrupt / truncated latch file MUST fail SAFE into TRIPPED (TripLatchCorrupt), never open/normal!
+	if err := os.WriteFile(latchPath, []byte("{corrupt-truncated-json"), 0o640); err != nil {
+		t.Fatalf("write corrupt latch file: %v", err)
+	}
+	ctrl4, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController 4: %v", err)
+	}
+	now = now.Add(time.Second)
+	cmd4 := ctrl4.Step(nominalReadings(now), nil, dt, now)
+	if !cmd4.BypassDamperOpen || cmd4.TripReason != model.TripLatchCorrupt {
+		t.Fatalf("expected corrupt latch file to fail SAFE into TripLatchCorrupt, got %+v", cmd4)
+	}
+}
+
+func TestLossOfDraftAlarmsKeepingBlowerFull(t *testing.T) {
+	cfg := model.DefaultControlConfig()
+	ctrl, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController: %v", err)
+	}
+	now := time.Date(2026, 12, 11, 14, 0, 0, 0, time.UTC)
+	dt := 100 * time.Millisecond
+
+	// Simulate clogged wet stage / positive firebox pressure (+15 Pa, well inside 248.8 Pa EXCESSIVE_DRAFT limit)
+	// so draft PID drives BlowerVFD to 100% (1.0) while filteredDraft stays >= 0 Pa.
+	stepPositiveDraft := func(seconds int) model.ControlStatus {
+		for i := 0; i < seconds*10; i++ {
+			now = now.Add(dt)
+			r := nominalReadings(now)
+			r.DraftPa = 15.0
+			r.DraftInWC = r.DraftPa.InWC()
+			_ = ctrl.Step(r, nil, dt, now)
+		}
+		return ctrl.Status()
+	}
+
+	// At 10 s (< 15 s delay): blower reaches 100%, no LOSS_OF_DRAFT warning yet, zero bypass trip.
+	st10 := stepPositiveDraft(10)
+	if st10.InterlockActive || st10.Commands.BypassDamperOpen {
+		t.Fatalf("unexpected bypass trip during positive draft at 10 s: %+v", st10)
+	}
+	if st10.WarningReason == model.WarnLossOfDraft {
+		t.Fatalf("expected no LOSS_OF_DRAFT warning before 15 s delay, got %+v", st10)
+	}
+
+	// Advance another 8 s (18 s total >= 15 s delay): MUST raise StateWarning (LOSS_OF_DRAFT)
+	// while KEEPING BlowerVFD == 1.0 and BypassDamperOpen == false (never stopping ID fan on positive pressure!).
+	st18 := stepPositiveDraft(8)
+	if st18.InterlockActive || st18.Commands.BypassDamperOpen {
+		t.Fatalf("CRITICAL PROCESS-SAFETY VIOLATION: positive kiln pressure must NEVER trip/stop ID blower: %+v", st18)
+	}
+	if st18.State != StateWarning || st18.WarningReason != model.WarnLossOfDraft {
+		t.Fatalf("expected StateWarning w/ LOSS_OF_DRAFT after >=15 s at 100%% VFD, got state=%s warn=%q",
+			st18.State, st18.WarningReason)
+	}
+	if st18.Commands.BlowerVFD < 0.99 {
+		t.Fatalf("expected BlowerVFD held at ~1.0 during LOSS_OF_DRAFT, got %.3f", st18.Commands.BlowerVFD)
+	}
+
+	// Recover negative draft (-12.45 Pa) -> warning clears back to StateNormal.
+	for i := 0; i < 30; i++ {
+		now = now.Add(dt)
+		_ = ctrl.Step(nominalReadings(now), nil, dt, now)
+	}
+	if ctrl.Status().State != StateNormal {
+		t.Fatalf("expected LOSS_OF_DRAFT warning to clear once negative draft recovers, got %+v", ctrl.Status())
+	}
+
+	// During StokeHold (with VFD frozen at 1.0), LOSS_OF_DRAFT delay extends from 15 s to 60 s.
+	// First drive VFD to 1.0 for 5 s, then engage StokeHold.
+	_ = stepPositiveDraft(5)
+	ctrl.SetStokeHold(true)
+	st35 := stepPositiveDraft(30) // ~35 s total < 60 s StokeHold allowance
+	if st35.WarningReason == model.WarnLossOfDraft {
+		t.Fatalf("expected StokeHold to suppress LOSS_OF_DRAFT until 60 s, got warning at ~35 s: %+v", st35)
+	}
+	st68 := stepPositiveDraft(33) // > 60 s even in StokeHold
+	if st68.State != StateWarning || st68.WarningReason != model.WarnLossOfDraft || st68.InterlockActive {
+		t.Fatalf("expected LOSS_OF_DRAFT warning (non-tripping) after >60 s in StokeHold, got %+v", st68)
+	}
+}
+
+func TestDamperFeedbackMismatch(t *testing.T) {
+	cfg := model.DefaultControlConfig()
+	ctrl, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController: %v", err)
+	}
+	now := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
+	dt := time.Second
+
+	// 1. Normal run (wantOpen = false), but Belimo -S proof switch reports open = true (motorized closing takes ~150 s).
+	// Must NOT trip at 170 s (< 180 s grace), and MUST trip BYPASS_DAMPER_FAULT after 180 s!
+	openTrue := true
+	openFalse := false
+	for sec := 1; sec <= 170; sec++ {
+		now = now.Add(dt)
+		r := nominalReadings(now)
+		r.BypassDamperOpen = &openTrue
+		cmd := ctrl.Step(r, nil, dt, now)
+		if cmd.BypassDamperOpen {
+			t.Fatalf("damper close transit false-tripped at %d s (< 180 s grace): %+v", sec, cmd)
+		}
+	}
+	for sec := 171; sec <= 185; sec++ {
+		now = now.Add(dt)
+		r := nominalReadings(now)
+		r.BypassDamperOpen = &openTrue
+		_ = ctrl.Step(r, nil, dt, now)
+	}
+	if !ctrl.Status().InterlockActive || ctrl.Status().Commands.TripReason != model.TripDamperFault {
+		t.Fatalf("expected TripDamperFault after >180 s unclosed bypass damper, got %+v", ctrl.Status())
+	}
+
+	// 2. Separate controller trips on water loss (wantOpen = true), but damper jams closed (open = false).
+	// Within 20 s (< 30 s spring-return grace), TripReason remains QUENCH_WATER_LOSS; after >30 s,
+	// even if water flow recovers, stuck-closed damper escalates to BYPASS_DAMPER_FAULT and blocks Reset!
+	ctrl2, _ := NewController(cfg)
+	now = now.Add(time.Second)
+	rLowWater := nominalReadings(now)
+	rLowWater.WaterFlow = model.GPMToCubicMetersPerSec(0.10)
+	rLowWater.WaterFlowGPM = 0.10
+	rLowWater.BypassDamperOpen = &openFalse
+	_ = ctrl2.Step(rLowWater, nil, dt, now)
+
+	// Restore water immediately, while damper remains stuck closed (open = false).
+	for sec := 1; sec <= 20; sec++ {
+		now = now.Add(dt)
+		r := nominalReadings(now)
+		r.BypassDamperOpen = &openFalse
+		_ = ctrl2.Step(r, nil, dt, now)
+	}
+	if ctrl2.Status().Commands.TripReason != model.TripWaterLoss {
+		t.Fatalf("expected TripWaterLoss during 20 s spring-return transit (< 30 s), got %s", ctrl2.Status().Commands.TripReason)
+	}
+	for sec := 21; sec <= 35; sec++ {
+		now = now.Add(dt)
+		r := nominalReadings(now)
+		r.BypassDamperOpen = &openFalse
+		_ = ctrl2.Step(r, nil, dt, now)
+	}
+	if ctrl2.Status().Commands.TripReason != model.TripDamperFault {
+		t.Fatalf("expected escalation to TripDamperFault when damper stays jammed closed >30 s, got %s",
+			ctrl2.Status().Commands.TripReason)
+	}
+	if err := ctrl2.ResetInterlock(); err == nil {
+		t.Fatal("expected ResetInterlock to be blocked while bypass damper proof switch reports jammed closed")
+	}
+
+	// Once damper finally reaches open = true, active fault clears and ResetInterlock succeeds!
+	now = now.Add(dt)
+	rOpened := nominalReadings(now)
+	rOpened.BypassDamperOpen = &openTrue
+	_ = ctrl2.Step(rOpened, nil, dt, now)
+	if err := ctrl2.ResetInterlock(); err != nil {
+		t.Fatalf("expected ResetInterlock to succeed once damper reached expected open position: %v", err)
 	}
 }

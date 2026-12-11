@@ -113,10 +113,11 @@ describe("Live kilnscrub Binary E2E Decision-Tree Walkthrough", () => {
       stage_alignment: "inline_id_blower",
       packed_bed_layout: "parallel_manifold",
       parallel_pipe_size_in: 4,
-      blower_drive_option: "compressor_air_atomize",
+      blower_drive_option: "industrial_radial_vfd",
       packing_media_option: "diy_ceramic_rings",
       compact_footprint: true,
     });
+    assert.notEqual(cur.blower_drive_option, "compressor_air_atomize");
     await evalOK(cur, "Budget DIY combo");
 
     // 2. Off-Grid ON -> OFF (regression guard for Bug A voltage recovery!) -> ON
@@ -170,6 +171,40 @@ describe("Live kilnscrub Binary E2E Decision-Tree Walkthrough", () => {
     assert.equal(cur.local_afterburner, false);
     assert.equal(cur.available_voltage, 240);
     await evalOK(cur, "Back to No-Weld COTS");
+
+    // Verify Part 2 physics & hardware selectors (kiln_construction, quench_spray_mode,
+    // venturi_atomization_mode, absorber_htu_basis, flooding_correlation) evaluate & reconcile cleanly.
+    const evPart2 = await evalOK(
+      {
+        ...cur,
+        vapor_glaze_mode: "salt",
+        quench_spray_mode: "fully_modulated",
+        venturi_atomization_mode: "passive_throat_shear",
+        absorber_htu_basis: "onda_plus30",
+        flooding_correlation: "epa_eq_1_19",
+        credit_upstream_hcl_prescrub: true,
+        input: {
+          ...cur.input,
+          kiln_construction: "soft_brick",
+          salt_rate_lbs_per_hr: 2.0,
+        },
+      },
+      "Part 2 selectors (soft_brick + fully_modulated + passive_throat_shear + onda_plus30 + epa_eq_1_19)"
+    );
+    assert.equal(evPart2.design.quench.spray_hardware.spray_mode, "fully_modulated");
+    assert.equal(evPart2.design.packed_bed.htu_basis, "onda_plus30");
+    assert.equal(evPart2.design.packed_bed.flooding_basis, "epa_eq_1_19");
+    assert.ok(evPart2.design.blower.standard_air_static_pressure_in_wc > evPart2.design.blower.total_static_pressure_in_wc);
+
+    // Switching to electromechanical_only clears modulated quench_spray_mode to fixed_open_loop automatically.
+    const recElectro = reconcileProject({
+      ...cur,
+      control_tier: "electromechanical_only",
+      quench_spray_mode: "fully_modulated",
+    });
+    assert.equal(recElectro.quench_spray_mode, "");
+    const evElectro = await evalOK(recElectro, "Electromechanical fixed_open_loop auto-reconcile");
+    assert.equal(evElectro.design.quench.spray_hardware.spray_mode, "fixed_open_loop");
 
     // Verify Chimney-Top Spray Special-Case Informative toggle round-trip (non-destructive).
     const evChimney = await evalOK(
@@ -267,11 +302,12 @@ describe("Live kilnscrub Binary E2E Decision-Tree Walkthrough", () => {
     });
     assert.equal(clearRes.status, 200);
     await waitForControlStatus(
-      (st) => st.readings.water_flow_gpm >= 0.25 && st.readings.quench_outlet_temp_k < 366.0,
+      (st) => st.readings.water_flow_gpm >= 0.70 && st.readings.quench_outlet_temp_k < 366.0,
       "fault clear recovery"
     );
 
     const resetOK = await fetch(`${baseURL}/api/control/reset`, { method: "POST" });
     assert.equal(resetOK.status, 200);
+    await waitForControlStatus((st) => st.interlock_active === false, "interlock reset");
   });
 });

@@ -43,9 +43,9 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 		d.Quench.TowerDiameter.Millimeters(), d.Quench.TowerHeight.Millimeters(),
 		d.Input.PeakExitTempF, d.Quench.OutletTemp.Fahrenheit())
 	if a.Eductor.Enabled {
-		fmt.Fprintf(&b, "| Stage 2: Downflow Eductor | %.0f\" Tee -> %.2f\" throat -> %.0f\" 90° sweep | %.0f mm -> %.1f mm -> %.0f mm | Dry motive %.0f CFM, mixed %.1f F |\n",
-			a.Eductor.CyclonicSweepElbowIn, d.Venturi.ThroatDiameter.Inches(), a.Eductor.CyclonicSweepElbowIn,
-			a.Eductor.CyclonicSweepElbowIn*25.4, d.Venturi.ThroatDiameter.Millimeters(), a.Eductor.CyclonicSweepElbowIn*25.4,
+		fmt.Fprintf(&b, "| Stage 2: Downflow Eductor | %.0f\" Tee (%.2f\" jet) -> %.2f\" throat -> %.0f\" 90° sweep | %.0f mm (%.1f mm jet) -> %.1f mm -> %.0f mm | Dry motive %.0f CFM, mixed %.1f F |\n",
+			a.Eductor.CyclonicSweepElbowIn, a.Eductor.MotiveNozzleDiameterIn, a.Eductor.MixingThroatDiameterIn, a.Eductor.CyclonicSweepElbowIn,
+			a.Eductor.CyclonicSweepElbowIn*25.4, a.Eductor.MotiveNozzleDiameterIn*25.4, a.Eductor.MixingThroatDiameterIn*25.4, a.Eductor.CyclonicSweepElbowIn*25.4,
 			a.Eductor.MotiveAirCFM, a.Eductor.MixedTempF)
 	} else if a.ParallelVenturi.Enabled {
 		fmt.Fprintf(&b, "| Stage 2: Parallel Mini-Venturis | %d × (%.0f\" -> %.2f\" -> %.0f\") | %d × (%.0f -> %.1f -> %.0f mm) | Plugging risk: %s, %.1f inWC dP |\n",
@@ -76,8 +76,8 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 		fmt.Fprintf(&b, "| Stage 4: Dry Motive Fan & Stack | %.2g HP dry fan, %.0f CFM @ %.1f inWC | Clean ambient air (zero acid contact) | +%.2f inWC bed pressure; min stack %.0f ft |\n",
 			a.Eductor.DryFanMotorHP, a.Eductor.MotiveAirCFM, a.Eductor.DryFanStaticInWC, a.Eductor.PositivePressureInWC, u.Plume.MinStackHeightFt)
 	} else {
-		fmt.Fprintf(&b, "| Stage 4: %s | %.2g HP (%dV), %.0f ACFM @ %.1f inWC | $%.0f (%+.0f USD vs baseline) | Feasible=%v; min stack %.0f ft |\n",
-			a.BlowerDrive.Label, a.BlowerDrive.MotorHP, a.BlowerDrive.Voltage, d.Blower.FlowACFM, a.BlowerDrive.RequiredStaticInWC,
+		fmt.Fprintf(&b, "| Stage 4: %s | %.2g HP (%dV), %.0f ACFM @ %.1f inWC hot gas (%.1f inWC standard air) | $%.0f (%+.0f USD vs baseline) | Feasible=%v; min stack %.0f ft |\n",
+			a.BlowerDrive.Label, a.BlowerDrive.MotorHP, a.BlowerDrive.Voltage, d.Blower.FlowACFM, a.BlowerDrive.RequiredStaticInWC, d.Blower.StandardAirStaticPressureInWC,
 			a.BlowerDrive.FanCostUSD, a.BlowerDrive.CostDeltaUSD, a.BlowerDrive.Feasible, u.Plume.MinStackHeightFt)
 	}
 	fpNote := fmt.Sprintf("Estimated COTS total: **$%.2f**", c.EstimatedTotalUSD)
@@ -162,8 +162,14 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	fmt.Fprintf(&b, "1. Mount the **%s** vertically on a level steel or masonry pad with a bottom drain leading into the sump.\n", c.QuenchVessel.Name)
 	fmt.Fprintf(&b, "2. **NFPA 211 High-Heat Flue Clearances:** Connect the %.1f\" (%.0f mm) hot inlet flue from the kiln bagwall/damper slot to the **top** of the quench tower so flue gas flows **co-currently downward** with the spray mist. Seal hot dry flue joints strictly with **`>= 2300 F` ceramic fiber gaskets / refractory mortar** (never RTV silicone or PTFE). Maintain **>= 36\" clearance to unprotected combustibles** (NFPA 211), never run a high-heat flue through a combustible wall/partition, and include an **NFPA 91 cleanout/access hatch** at the flue elbow for ash removal.\n",
 		d.Envelope.DuctDiameter.Inches(), d.Envelope.DuctDiameter.Millimeters())
-	fmt.Fprintf(&b, "3. Install **%d × %s** evenly spaced near the top spray header (`%.2f GPM` total spray). Aim cones cleanly down the centerline so droplets atomize before hitting the walls — supply at **60–100 psig** (or twin-fluid air-atomizing) to keep droplet size `<= 200 um`.\n",
-		maxInt(d.Quench.NozzleCount, 2), c.SprayNozzle.Name, d.Quench.TotalSprayWaterGPM)
+	sh := d.Quench.SprayHardware
+	if sh.HeaderCapacityGPM <= 0 {
+		sh = model.ComputeQuenchSpraySpec(d.Quench.EvaporatedWaterGPM, d.Input.QuenchSprayMode)
+	}
+	fmt.Fprintf(&b, "3. Install **%d × %s** on the Stage 1 quench header (`%s` mode: `%.2f GPM` max capacity = `%.2f GPM` unvalved primary @ `>= 60 PSI` + `%.2f GPM` `%s`; floor `%.2f GPM` [`%.2fx` evap], steady `%.2f GPM` [`%.2fx`], max `%.2fx`). Aim cones cleanly down the centerline so droplets atomize `<= 200 um` before hitting walls.\n",
+		maxInt(sh.PrimaryNozzleCount+sh.TrimNozzleCount, 2), c.SprayNozzle.Name, sh.SprayMode,
+		sh.HeaderCapacityGPM, sh.PrimaryUnvalvedGPM, sh.TrimMaxGPM, sh.ValveCharacteristic,
+		sh.FloorSprayGPM, sh.FloorMultipleOfEvap, sh.SteadySprayGPM, sh.SteadyMultipleOfEvap, sh.MaxMultipleOfEvap)
 	if p.VaporGlazeMode == VaporGlazeSalt && p.CorrosionTier != CorrosionTierHeavyC276FRP {
 		b.WriteString("4. **Standard 316L Salt Protection:** Plumb the quench spray manifold from the **alkaline NaHCO3 recirculation pump** (pH 8.0–8.5) rather than unbuffered acidic tap water, with a clean-water backup line for emergency cooling.\n")
 	}
@@ -171,8 +177,9 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 
 	if a.Eductor.Enabled {
 		b.WriteString("### Step 2 — Stage 2: Dry-Fan Vertical-Downflow Static Venturi Eductor & 90° Cyclonic Sweep\n")
-		fmt.Fprintf(&b, "1. Route the Stage 1 quench exit out and down into the side branch of a **%.0f\" flanged Tee**. Mount the clean dry-air radial motive fan (**%.2g HP, %.0f CFM @ %.1f inWC**) directly above/beside pushing dry ambient air straight **DOWN** into the top of the vertical static venturi throat.\n",
-			a.Eductor.CyclonicSweepElbowIn, a.Eductor.DryFanMotorHP, a.Eductor.MotiveAirCFM, a.Eductor.DryFanStaticInWC)
+		fmt.Fprintf(&b, "1. Route the Stage 1 quench exit out and down into the side branch of a **%.0f\" flanged Tee**. Mount the clean dry-air radial motive fan (**%.2g HP, %.0f CFM @ %.1f inWC**) directly above/beside pushing dry ambient air straight **DOWN** through a **%.2f\" motive jet nozzle** into the **%.2f\" vertical mixing throat**.\n",
+			a.Eductor.CyclonicSweepElbowIn, a.Eductor.DryFanMotorHP, a.Eductor.MotiveAirCFM, a.Eductor.DryFanStaticInWC,
+			a.Eductor.MotiveNozzleDiameterIn, a.Eductor.MixingThroatDiameterIn)
 		fmt.Fprintf(&b, "2. Mount 2 opposed spray injection ports at the vertical throat entry (`%.2f GPM` liquid flow). Mixing ambient motive air cools the Stage 3 inlet from `%.0f F` down to **`%.1f F`** (`+%.1f F` extra thermal margin below the 200 F CPVC limit).\n",
 			d.Venturi.LiquidFlowGPM, d.Quench.OutletTemp.Fahrenheit(), a.Eductor.MixedTempF, a.Eductor.ThermalMarginGainF)
 		fmt.Fprintf(&b, "3. Attach a **%.0f\" long-radius 90° sweep elbow** directly beneath the vertical diffuser with a `1.5\"` bottom liquid drain loop (`>= 6\"` water seal leg into the sump) so centrifugal force spins out heavy droplets before gas enters the Stage 3 bottom plenum.\n",
@@ -260,12 +267,18 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 		fmt.Fprintf(&b, "3. Connect a vertical discharge stack rising at least **%.0f ft** above grade (predicted sound: **%.1f dBA at %.0f ft**; wear hearing protection per OSHA 29 CFR 1910.95 near an unsilenced blower or add an acoustic silencer).\n",
 			u.Plume.MinStackHeightFt, u.Noise.PropertyLineDBA, u.Noise.PropertyLineFt)
 	}
+	guideHClCaveat := fmt.Sprintf(" *(salting-window time-avg; Onda 1968 central/+30%% maldistribution band `%.1f–%.1f ppm`, Stage 2 alkaline throat pre-scrubs `~%.0f%%`)*",
+		d.PackedBed.HClOutletCentralPPM, d.PackedBed.HClOutletPlus30PPM, d.PackedBed.UpstreamHClPreScrubEfficiency*100.0)
+	hclPelClause := "above the `5 ppm` **OSHA 29 CFR 1910.1000** ceiling PEL — NEVER discharge indoors!"
+	if d.PackedBed.HClOutletPPM <= 5.0 {
+		hclPelClause = "within the `5 ppm` **OSHA 29 CFR 1910.1000** ceiling PEL as a salting-window time-average, though batch salt-packet bursts and +30%% maldistribution can exceed `5 ppm` — NEVER discharge indoors!"
+	}
 	if (p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0) && d.PackedBed.SO2OutletPPM > 5.0 {
-		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl + SO2 Setbacks:** Stack exhaust contains **~%.1f ppm HCl** and **~%.0f ppm SO2** (both exceed **OSHA 29 CFR 1910.1000** `5 ppm` limits — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
-			d.PackedBed.HClOutletPPM, d.PackedBed.SO2OutletPPM, u.Plume.MinStackHeightFt)
+		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl + SO2 Setbacks:** Stack exhaust contains **~%.1f ppm HCl**%s and **~%.0f ppm SO2** (%s). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
+			d.PackedBed.HClOutletPPM, guideHClCaveat, d.PackedBed.SO2OutletPPM, hclPelClause, u.Plume.MinStackHeightFt)
 	} else if p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0 {
-		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl Setbacks:** Salt-firing stack exhaust contains **~%.1f ppm HCl** (above the `5 ppm` **OSHA 29 CFR 1910.1000** ceiling PEL — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
-			d.PackedBed.HClOutletPPM, u.Plume.MinStackHeightFt)
+		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl Setbacks:** Salt-firing stack exhaust contains **~%.1f ppm HCl**%s (%s). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
+			d.PackedBed.HClOutletPPM, guideHClCaveat, hclPelClause, u.Plume.MinStackHeightFt)
 	} else if d.PackedBed.SO2OutletPPM > 5.0 {
 		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous SO2 Setbacks:** Solid-fuel stack exhaust contains **~%.0f ppm SO2** (above the `5 ppm` **OSHA 29 CFR 1910.1000** TWA PEL — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
 			d.PackedBed.SO2OutletPPM, u.Plume.MinStackHeightFt)
@@ -287,7 +300,7 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	if p.ControlTier == ControlTierElectromechanicalOnly {
 		b.WriteString("2. **Electromechanical Safety & Manual Control Panel (`electromechanical_only`):** Zero software required — wire the 24 VDC spring-return actuator and blower Run-Enable/contactor directly through the **latching manual-reset safety relay** driven by:\n")
 		b.WriteString("   - **Hardwired thermal limit:** Independent `200 F (93.3 C)` manual-reset bimetallic snap-disc thermostat on the quench outlet transition\n")
-		b.WriteString("   - **Low-flow switch:** Mechanical paddle quench spray flow switch (`< 0.25 GPM`)\n")
+		fmt.Fprintf(&b, "   - **Low-flow switch:** Brass/316SS mechanical quench spray flow switch (`< %.2f GPM`, reset `%.2f GPM`)\n", sh.HardwareSwitchGPM, sh.HardwareSwitchResetGPM)
 		if usesVFD {
 			b.WriteString("   - **E-Stop & Manual Draft Dial:** NEMA 4X twist-to-release E-Stop (NC) + analog Dwyer Magnehelic draft gauge + manual VFD frequency knob\n")
 		} else {
@@ -296,7 +309,7 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	} else {
 		b.WriteString("2. **Independent Hardwired 24 VDC Safety Loop (De-Energize to Trip — Overrides Software/Pi):** Wire the 24 VDC spring-return actuator and VFD Run-Enable/STO through a **latching manual-reset safety relay** driven by normally-closed hardwired field switches:\n")
 		b.WriteString("   - **Primary hardwired thermal limit:** Independent `200 F (93.3 C)` manual-reset bimetallic snap-disc thermostat on the quench outlet transition (aligned with the `200 F / 93.3 C` software RTD cutoff)\n")
-		b.WriteString("   - **Low-flow switch:** Mechanical paddle quench spray flow switch (`< 0.25 GPM`)\n")
+		fmt.Fprintf(&b, "   - **Low-flow interlocks:** Brass/316SS Gems FS-380 mechanical backup switch (`< %.2f GPM`) + inline Hall/vortex flow transmitter (`< %.2f GPM` software trip = `1.15x` design evaporation)\n", sh.HardwareSwitchGPM, sh.SoftwareTripGPM)
 		b.WriteString("   - **E-Stop & Exhaust Proving (NFPA 86):** NEMA 4X twist-to-release E-Stop (NC) + optional blower running/airflow proving interlock for gas-fired kilns\n")
 		b.WriteString("   - **Power loss or Modbus software trip (`200 F` / `> 5 s` fault):** Keep `bypass_coil_deenergize_to_trip: true` (default) on fail-safe PLC/relay coils so any power loss, RS-485 disconnect, or OS freeze releases the spring-return damper **OPEN**\n")
 	}
@@ -330,7 +343,7 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	}
 	fmt.Fprintf(&b, "- [ ] **Draft Sensor Zero & Calibration:** With blower OFF, zero the `+/-2 inWC` draft gauge/transmitter; start blower and confirm smooth tracking at `%.2f inWC` gentle kiln suction.\n",
 		d.Input.TargetKilnDraftInWC)
-	b.WriteString("- [ ] **Fail-Safe Bypass Trip Drill (Water Loss):** Close the quench water valve until flow drops below `0.25 GPM` — confirm hardwired safety relay latches and spring-return bypass damper snaps **OPEN** within 3 seconds.\n")
+	fmt.Fprintf(&b, "- [ ] **Fail-Safe Bypass Trip Drill (Water Loss):** Throttle the quench water isolation valve until flow drops below `%.2f GPM` (`%.2f GPM` software trip) — confirm hardwired safety relay latches and spring-return bypass damper snaps **OPEN**.\n", sh.HardwareSwitchGPM, sh.SoftwareTripGPM)
 	if p.ControlTier == ControlTierElectromechanicalOnly {
 		b.WriteString("- [ ] **Fail-Safe Bypass Trip Drill (200 F Hardwired Limit / Power Loss):** Pull 24 VDC control power and test the `200 F` hardwired snap-disc — confirm bypass damper springs **OPEN** immediately and blower contactor drops out.\n")
 	} else {
@@ -668,10 +681,14 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 	b.WriteString("- [ ] **Inspect Ash Strainer & Nozzles:** Clean the 50-mesh pump Y-strainer basket and confirm quench + venturi nozzles spray evenly.\n")
 	fmt.Fprintf(&b, "- [ ] **Verify Utilities & IPC 608 Backflow Protection:** Confirm `%s` breaker and NEC 430.102 sight disconnect are ON, and potable water supply (`>= %.2f GPM`) feeds through an **IPC 608 Air Gap (`>= 1\"`) or certified ASSE 1013 RPZ backflow preventer**.\n",
 		u.Electrical.CircuitLabel, u.Water.RequiredGPM)
+	sh := d.Quench.SprayHardware
+	if sh.HeaderCapacityGPM <= 0 {
+		sh = model.ComputeQuenchSpraySpec(d.Quench.EvaporatedWaterGPM, d.Input.QuenchSprayMode)
+	}
 	if p.ControlTier == ControlTierElectromechanicalOnly {
-		b.WriteString("- [ ] **Mandatory Bypass Trip Test:** Toggle the flow switch (`< 0.25 GPM`) and verify the **hardwired `200 F` snap-disc safety relay** — confirm the spring-return hot-gas bypass damper snaps **OPEN** cleanly, then press manual Reset.\n")
+		fmt.Fprintf(&b, "- [ ] **Mandatory Bypass Trip Test:** Toggle the mechanical flow switch (`< %.2f GPM`) and verify the **hardwired `200 F` snap-disc safety relay** — confirm the spring-return hot-gas bypass damper snaps **OPEN** cleanly, then press manual Reset.\n", sh.HardwareSwitchGPM)
 	} else {
-		b.WriteString("- [ ] **Mandatory Bypass Trip Test:** Toggle the flow switch (`< 0.25 GPM`) and verify the **hardwired `200 F` snap-disc safety relay** (and aligned `200 F` software cutoff) — confirm the spring-return hot-gas bypass damper snaps **OPEN** cleanly, then press manual Reset.\n")
+		fmt.Fprintf(&b, "- [ ] **Mandatory Bypass Trip Test:** Toggle the flow interlock (`< %.2f GPM` COTS switch / `< %.2f GPM` software trip) and verify the **hardwired `200 F` snap-disc safety relay** (and aligned `200 F` software cutoff) — confirm the spring-return hot-gas bypass damper snaps **OPEN** cleanly, then press manual Reset.\n", sh.HardwareSwitchGPM, sh.SoftwareTripGPM)
 	}
 	if usesVFD {
 		b.WriteString("- [ ] **Start Wet Stages BEFORE Lighting Kiln:** Start recirculation pump -> open quench spray -> start blower at low VFD speed (20–25 Hz).\n\n")
@@ -707,8 +724,8 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 		b.WriteString("- [ ] **Soda Spray / Introduction (`0 ppm HCl`):** Spray dissolved soda ash / baking soda solution smoothly in small bursts; watch for normal brief steam surges without any acid fume.\n")
 	}
 	if p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0 {
-		fmt.Fprintf(&b, "- [ ] **Outdoor Stack & Neighbor Check (Salt Mode):** Confirm elevated outdoor stack (~%.0f F, ~%.1f ppm residual HCl — strictly outdoor per OSHA 29 CFR 1910.1000 & IMC 510) disperses cleanly above eaves; property-line noise should remain near **%.1f dBA**.\n\n",
-			u.Plume.ExhaustTempF, d.PackedBed.HClOutletPPM, u.Noise.PropertyLineDBA)
+		fmt.Fprintf(&b, "- [ ] **Outdoor Stack & Neighbor Check (Salt Mode):** Confirm elevated outdoor stack (~%.0f F, ~%.1f ppm salting-window avg residual HCl [Onda 1968 central/+30%% maldistribution band %.1f–%.1f ppm] — strictly outdoor per OSHA 29 CFR 1910.1000 & IMC 510) disperses cleanly above eaves; property-line noise should remain near **%.1f dBA**.\n\n",
+			u.Plume.ExhaustTempF, d.PackedBed.HClOutletPPM, d.PackedBed.HClOutletCentralPPM, d.PackedBed.HClOutletPlus30PPM, u.Noise.PropertyLineDBA)
 	} else if d.PackedBed.SO2OutletPPM > 5.0 {
 		fmt.Fprintf(&b, "- [ ] **Outdoor Stack & Neighbor Check (Sulfur/SO2 Mode):** Confirm elevated outdoor stack (~%.0f F, ~%.0f ppm residual SO2 — strictly outdoor per OSHA 29 CFR 1910.1000 & IMC 510) disperses cleanly above eaves; property-line noise should remain near **%.1f dBA**.\n\n",
 			u.Plume.ExhaustTempF, d.PackedBed.SO2OutletPPM, u.Noise.PropertyLineDBA)
@@ -720,8 +737,8 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 	// 3. Emergency / Fault Response.
 	b.WriteString("## 3. If the Safety Interlock Trips Mid-Firing\n\n")
 	b.WriteString("1. **Do NOT panic or seal the kiln:** The spring-return bypass damper is designed to fail **OPEN**, safely venting hot flue gas up the NFPA 211 auxiliary bypass chimney while protecting the plastic scrubber stages.\n")
-	b.WriteString("2. **Check the trip reason:** Most trips are either a kinked supply line / clogged strainer (`QUENCH_WATER_LOSS < 0.25 GPM`) or temporary nozzle fouling (`200 F` hardwired snap-disc / `HIGH_QUENCH_OUTLET_TEMP >= 200 F`).\n")
-	b.WriteString("3. **Restore water & cooling first:** Confirm quench spray flow is back above `0.50 GPM` and outlet temp is `< 185 F` before resetting the hardwired safety relay and clicking **Reset Interlock**.\n\n")
+	fmt.Fprintf(&b, "2. **Check the trip reason:** Most trips are either a kinked supply line / clogged strainer (`QUENCH_WATER_LOSS < %.2f GPM` software / `< %.2f GPM` switch) or temporary nozzle fouling (`200 F` hardwired snap-disc / `HIGH_QUENCH_OUTLET_TEMP >= 200 F`).\n", sh.SoftwareTripGPM, sh.HardwareSwitchGPM)
+	fmt.Fprintf(&b, "3. **Restore water & cooling first:** Confirm quench spray flow is back above `%.2f GPM` and outlet temp is `< 185 F` before resetting the hardwired safety relay and clicking **Reset Interlock**.\n\n", sh.FloorSprayGPM)
 
 	// 4. Post-Firing Cooldown, Recirculation Reuse & Neutralized Drain Disposal.
 	b.WriteString("## 4. Post-Firing Cooldown, Sump Reuse & Neutralized Dump Triggers\n\n")

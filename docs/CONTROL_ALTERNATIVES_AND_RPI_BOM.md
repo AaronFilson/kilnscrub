@@ -62,7 +62,7 @@
 - **How it works:** **Zero microprocessors, zero firmware, zero Modbus.**
   - The potter sets blower suction manually using the **VFD front-panel potentiometer** while glancing at a mechanical **Dwyer Magnehelic (`-1.0 to +0.2 inWC`)** dial gauge (`~$95`) mounted next to the kiln damper.
   - Quench water runs continuously at fixed design pressure (`1.16 GPM` via needle valve + rotameter, or fixed recirculating alkaline spray).
-  - Protection is 100% hardwired 24VDC/24VAC electromechanical: **E-Stop (NC) → `200°F` Snap-Disc High-Limit Switch (NC) → Mechanical Paddle Flow Switch `0.25 GPM` (NC) → Latching Safety Relay (manual reset) → Belimo Spring-Return Bypass Damper + VFD Run-Enable**.
+  - Protection is 100% hardwired 24VDC/24VAC electromechanical: **E-Stop (NC) → `200°F` Snap-Disc High-Limit Switch (NC) → Gems `FS-380` Flow Switch `>= 1.15× Evap` (`0.75 GPM` on `24 cu.ft.`, NC) → Latching Safety Relay (manual reset) → Belimo `NFB24-SR-S` Spring-Return Bypass Damper + VFD Run-Enable**.
 - **Pros:**
   - **Lowest cost (`~$350–$500` controls excluding VFD/damper)** and **zero software failure modes**.
   - Trivially inspectable and repairable with a `$20` multimeter by any electrician or studio potter.
@@ -113,12 +113,12 @@ All prices below reflect realistic 2025–2026 US single-unit distributor estima
 | **11** | Process Sensors | **Type-K Mineral-Insulated Flue Thermocouple + Ceramic/Inconel Sheath** | AutomationDirect `THMK-H06L06-01` (Inconel 600 / Alumina protection tube) | Rated `>= 2300–2500°F` for Stage 1 quench inlet flue gas | 1 | $72 | $72 |
 | **12** | Process Sensors | **Pt100 3-Wire RTD + 316L/PTFE-Coated Thermowell** | AutomationDirect `RTD1-S04-01` + `316L` / PTFE thermowell | Fast-response quench exit temp measurement (`184°F` nom., `188°F` PID SP) | 1 | $68 | $68 |
 | **13** | Process Sensors | **`±2 inWC` Differential Pressure Transmitter (`4–20 mA`)** | Dwyer `616KD` / `MSX` Magnesense Bidirectional (`±2 inWC`, `4–20 mA`) | Measures gentle `-0.05 inWC` kiln firebox draft (mount with condensation trap!) | 1 | $155 | $155 |
-| **14** | Process Sensors | **Water Flow Sensor / Paddlewheel Flow Switch (`0.25 GPM` Trip)** | Gems `FS-380P` (PP/316SS inline) + Hall flowmeter (`0.1–3 GPM`) | Dual role: discrete NC contact for hardwired safety loop + analog/pulse to Modbus | 1 | $115 | $115 |
+| **14** | Process Sensors | **Quench Trim Valve + Flowmeter + Scaled Flow Switch (`0.75 GPM` Trip on `24 cu.ft.`)** | 316SS `4–20 mA` spring-return **fail-OPEN** linear proportional valve + inline Hall/vortex flowmeter + Gems `FS-380` (`>= 1.15× evap` brass/316SS; replaces `150°F`-limited `FS-380P` on `184°F` recirc!) | Dual role: discrete NC contact for hardwired safety loop (`floor 0.78 > switch 0.75 > sw 0.66 GPM`) + analog/pulse to Modbus + fail-OPEN trim | 1 | $435 | $435 |
 | **15** | Process Sensors | **Industrial Submersion pH Electrode + Isolated `4–20 mA` Transmitter** | Atlas Scientific `ENV-40-pH` + Isolated `4–20 mA` Carrier *(or Sensorex `S200C`)* | Monitors sump `pH 6.5–8.5` (galvanic isolation mandatory to avoid sump ground loops!) | 1 | $165 | $165 |
 | **16** | **Hardwired Safety Loop** | **Independent `200°F` Snap-Disc High-Limit Thermostat (Manual-Reset NC)** | Honeywell / White-Rodgers `3L05-200` / Klixon (`200°F` open-on-rise, **Manual Reset**) | **Independent NFPA 86 primary thermal limit** mounted in Stage 1→2 transition (CPVC protection!) | 1 | $35 | $35 |
 | **17** | **Hardwired Safety Loop** | **24 VDC Force-Guided Safety Relay Module (Dual-Channel / Latching)** | AutomationDirect `SR22-24` / Pilz `PNOZ` / Finder `7S` + Manual Reset PB | De-energize-to-trip latching safety relay; requires deliberate human **Reset** button press | 1 | $125 | $125 |
 | **18** | **Hardwired Safety Loop** | **NEMA 4X Twist-to-Release E-Stop Mushroom Button + Reset PB + Piezo Strobe** | AutomationDirect `GCX3226` (NC E-stop) + `GCX3100` (NO Reset) + 24V Strobe/Horn | Immediate manual safe shutdown & visible/audible trip annunciation | 1 | $68 | $68 |
-| **19** | **Fail-Safe Damper** | **Spring-Return Fail-Open Bypass Damper Actuator (24 VAC/DC)** | **Belimo `NFB24-SR`** (`90 in-lb`, heavy 8"–12" steel damper) *(or **`TF24`** `18 in-lb` for 6" damper)* | Mechanical spring drives hot-gas bypass **OPEN** in `< 20 s` on ANY power loss or safety trip | 1 | $365 | $365 |
+| **19** | **Fail-Safe Damper** | **Spring-Return Fail-Open Bypass Damper Actuator w/ Aux Proof Switch (24 VAC/DC)** | **Belimo `NFB24-SR-S`** (`90 in-lb` + built-in SPDT auxiliary position switch, heavy 8"–12" steel damper) *(or **`TF24-S`** for 6" damper)* | Mechanical spring drives hot-gas bypass **OPEN** in `< 20 s` on ANY power loss or safety trip; SPDT proof switch reports actual blade position | 1 | $365 | $365 |
 | **20** | **Motor Drive & NEC** | **2 HP 240V 1-Ph Input → 3-Ph Output Modbus VFD (`18.5 A` VT in)** | **AutomationDirect `GS21-22P0`** (IP20, mount inside NEMA 4X panel) *(or washdown **`GS21X-22P0`** `~$540`)* | Built-in RS-485 Modbus RTU (`Slave ID 2`) + hardwired Safe-Torque-Off / DI1 Run-Enable! | 1 | $310 | $310 |
 | **21** | **Motor Drive & NEC** | **NEC 430.102 Lockable NEMA 4X Local Disconnect Switch (30A, 240V)** | Square D `DU221RB` / AutomationDirect `H221NRB` (30A 2-Pole NEMA 4X/3R) | Required **in sight (`<= 50 ft`)** of VFD & blower motor; padlockable for LOTO | 1 | $95 | $95 |
 | **22** | **Motor Drive & NEC** | **30A 2-Pole HF-Rated GFCI Breaker + 3% Input Line Reactor + Shielded VFD Cable** | Square D `QO230GFI` (HF-compatible) + `LR2-22P0` Reactor + 12/4 Shielded VFD Cable (25 ft) | Satisfies **NEC 430.122 (`125% × 18.5A = 23.1A → 30A`)** & prevents **NEC 210.8(F)** VFD GFCI nuisance trips | 1 | $245 | $245 |
@@ -134,9 +134,9 @@ All prices below reflect realistic 2025–2026 US single-unit distributor estima
 | *Washdown Upgrade (`GS21X-22P0` standalone NEMA 4X VFD outside control box)* | Replaces Item 20 (`+$230`), reduces heat inside Pi NEMA 4X panel | **$2,731** |
 
 > **Raspberry Pi Reliability Hardening (Mandatory for Production Firing):**
-> 1. Enable **Read-Only Root Filesystem (`OverlayFS`)** (`sudo raspi-config` → Performance Options → Overlay File System) with logs written to a small separate partition or RAM tmpfs synced periodically to LAN/NAS, preventing microSD corruption on sudden power loss.
+> 1. Enable **Read-Only Root Filesystem (`OverlayFS`)** (`sudo raspi-config` → Performance Options → Overlay File System), **while mounting `/var/lib/kilnscrub` on a dedicated persistent `ext4` partition (`StateDirectory=kilnscrub`)** so `kilnscrub daemon`'s atomic safety-interlock latch file (`/var/lib/kilnscrub/interlock_latch.json`) survives power cycles and reboots without microSD root corruption!
 > 2. Enable the **BCM hardware watchdog** (`dtparam=watchdog=on` in `/boot/firmware/config.txt` + `RuntimeWatchdogSec=10s` in `/etc/systemd/system.conf`) so a kernel hang reboots automatically within 10 s.
-> 3. Run `kilnscrub daemon` as a `systemd` service with `Restart=always` and `RestartSec=2`.
+> 3. Run `kilnscrub daemon` as a `systemd` service with `Restart=always` and `RestartSec=2` (clearing a persisted latch on a headless unit uses `sudo kilnscrub daemon --reset --config /etc/kilnscrub/daemon.json` once physical faults clear).
 
 ---
 
@@ -145,16 +145,16 @@ All prices below reflect realistic 2025–2026 US single-unit distributor estima
 ### 3.1 Core Fail-Safe Principle (**De-Energize to Trip**)
 
 Every element in the safety chain is wired **Normally-Closed (NC) / Active-High-Healthy**:
-- **Normal Healthy Operation:** `24 VDC` passes through **E-Stop (NC)** → **`200°F` Snap-Disc High-Limit (NC)** → **Low-Flow Switch `>= 0.25 GPM` (NC)** → **Safety Relay Latching Coil (`K_SAFE`)**. When the operator presses **Manual Reset (`PB_RST`)**, `K_SAFE` latches **ENERGIZED**:
-  - `K_SAFE` Contact 1 (`NO`) supplies `24 VDC` to the **Belimo Spring-Return Bypass Damper**, holding the bypass damper **CLOSED** against its internal mechanical spring.
+- **Normal Healthy Operation:** `24 VDC` passes through **E-Stop (NC)** → **`200°F` Snap-Disc High-Limit (NC)** → **Scaled Gems `FS-380` Low-Flow Switch `>= 1.15× Evap` (`0.75 GPM` on `24 cu.ft.`, NC)** → **Safety Relay Latching Coil (`K_SAFE`)**. When the operator presses **Manual Reset (`PB_RST`)**, `K_SAFE` latches **ENERGIZED**:
+  - `K_SAFE` Contact 1 (`NO`) supplies `24 VDC` to the **Belimo `NFB24-SR-S` Spring-Return Bypass Damper**, holding the bypass damper **CLOSED** against its internal mechanical spring.
   - `K_SAFE` Contact 2 (`NO`) closes the **VFD Hardwired Run-Enable / Safe-Torque-Off (`DI1` / `STO`)**, permitting the Raspberry Pi to modulate VFD speed via Modbus RTU.
-- **ANY Fault Condition (`>= 200°F`, Water Flow `< 0.25 GPM`, E-Stop Pressed, Wire Break, OR Total 24VDC/240VAC Power Loss):**
+- **ANY Fault Condition (`>= 200°F`, Water Flow `< 1.15× Evap` [`0.75 GPM` hw / `0.66 GPM` sw], E-Stop Pressed, Wire Break, OR Total 24VDC/240VAC Power Loss):**
   - The series safety string opens → **`K_SAFE` DE-ENERGIZES IMMEDIATELY** (and stays latched OFF even if temperature cools later, until deliberate human press of `PB_RST`!).
   - `K_SAFE` Contact 1 cuts `24 VDC` to the Belimo actuator → **internal mechanical spring drives the hot-gas bypass damper 100% OPEN** (zero power needed!).
   - `K_SAFE` Contact 2 opens **VFD Run-Enable / STO** → **blower halts immediately** regardless of what the Raspberry Pi or Modbus bus commands!
   - `K_SAFE` Contact 3 (`NC` auxiliary) powers the **24 VDC Alarm Horn/Strobe** (or battery-backed buzzer) and signals the Raspberry Pi digital input that a hardware trip occurred.
 - **Software Supervision Layer (Secondary Defense-in-Depth):**
-  - A **Pi-Supervised Relay (`K_PI_OK`, wired de-energize-to-trip)** can optionally sit in series with `K_SAFE`'s damper/VFD contacts (or trigger the safety relay drop-out): if `kilnscrub daemon` detects `QuenchOutletTemp >= 200°F`, `WaterFlow < 0.25 GPM`, `|Draft| > 1.0 inWC` (`> 2.5 inWC` during active **Stoke Hold**), or `Modbus sensor fault > 5 s`, it drops `K_PI_OK` AND commands VFD = `0%` over RS-485.
+  - A **Pi-Supervised Relay (`K_PI_OK`, wired de-energize-to-trip)** can optionally sit in series with `K_SAFE`'s damper/VFD contacts (or trigger the safety relay drop-out): if `kilnscrub daemon` detects `QuenchOutletTemp >= 200°F`, `WaterFlow < 1.15× Evap` (`0.66 GPM`), `|Draft| > 1.0 inWC` (`> 2.5 inWC` during active **Stoke Hold**), `DAMPER_FAULT` (Belimo `-S` proof-switch mismatch after `30 s` open / `180 s` close transit), or `Modbus sensor/heartbeat fault > 5 s`, it drops `K_PI_OK` AND commands VFD = `0%` over RS-485. *(Note: Sustained positive kiln pressure `filteredDraft >= 0 Pa` at `100%` VFD raises a `LOSS_OF_DRAFT` alarm while **keeping** `BlowerVFD = 100%` and Stage 1 quench active — never tripping the ID fan off on positive firebox pressure.)*
   - **Crucially:** Even if the Raspberry Pi crashes completely, freezes, loses its SD card, or has a bug commanding `VFD = 100%` and `Damper = CLOSED`, the **independent hardwired `K_SAFE` loop still opens the bypass damper and kills the VFD** on `>= 200°F`, water loss, E-stop, or power loss!
 
 ### 3.2 Mermaid Architecture & Safety Override Diagram
@@ -178,7 +178,7 @@ flowchart LR
         PSU["Mean Well NDR-120-24 (24VDC)"]
         ESTOP["E-Stop Mushroom (NC)"]
         SNAP["200°F Snap-Disc High-Limit (NC, Manual Reset)"]
-        FLOW["Paddle Water Flow Switch >=0.25 GPM (NC)"]
+        FLOW["Gems FS-380 Flow Switch >=1.15x Evap (0.75 GPM NC)"]
         RST["Manual Reset PB (NO)"]
         KSAFE["Latching Safety Relay K_SAFE (De-Energize to Trip)"]
         PSU --> ESTOP --> SNAP --> FLOW --> KSAFE
@@ -233,7 +233,7 @@ flowchart LR
 ====================================================================================================
   HARDWIRED INDEPENDENT 24VDC SAFETY LOOP (NFPA 86 — ZERO SOFTWARE IN THIS PATH!)
 ====================================================================================================
-  +24V (F1) ──[E-Stop NC]──[200°F Snap-Disc NC]──[Flow >=0.25 GPM NC]──┬──[K_SAFE Coil]── 0V
+  +24V (F1) ──[E-Stop NC]──[200°F Snap-Disc NC]──[Flow >=1.15x Evap NC]──┬──[K_SAFE Coil]── 0V
                (Panel)      (Quench Exit Wall)    (Quench Manifold)    │       │
                                                                        ├─[K_SAFE Seal-In NO]
                                                                        └─[PB_RESET Momentary NO]
@@ -281,5 +281,5 @@ flowchart LR
 3. **Draft Transmitter Condensation Trap:** Mount the Dwyer `±2 inWC` transmitter *above* the kiln flue tap with a sloped `1/4"` stainless impulse tube + small vertical condensate/ash drip leg so `2400°F` radiant heat and moisture never reach the silicon pressure diaphragm.
 4. **Gravity Emergency Quench Tank (3–5 Min Holdup):** Pair the hardwired safety loop with an elevated `5-gal` gravity water tank + **Normally-Open (NO) 24VDC brass/SS solenoid valve** powered by `K_SAFE`. During a sudden power failure or pump trip, the NO solenoid opens instantly by gravity while the Belimo spring-return bypass damper finishes its `10–20 s` travel to 100% open — preventing any momentary `2400°F` thermal slug from reaching Stage 3 CPVC/PP.
 5. **Multi-Slave RS-485 Framing, EMI Retries & Wood-Kiln Stoke Hold (`modbus_hal.go`, `controller.go`):**
-   - **Per-Node Slave IDs & Parity:** Set `"parity": "N"` (`8N1`), `"E"` (`8E1`, Modbus V1.02 standard), `"O"` (`8O1`), or `"N2"` (`8N2`), `"max_retries": 1` (retries single-frame EMI CRC spikes without masking persistent bus loss), and per-register `"slave_id"`, `"use_holding"`, `"temp_unit"` (`"F"`/`"C"`/`"K"`), `"blower_vfd_slave_id": 2`, `"quench_valve_slave_id"`, and `"coil_slave_id"` when polling Slave 1 (field I/O) and Slave 2 (`GS21` VFD) on the same twisted pair.
-   - **Wood-Stoking / Door-Open VFD Hold (`POST /api/control/stoke-hold`):** Engaging Stoke Hold before opening a wood firebox door or salt port freezes `BlowerVFD` speed and resets the draft PID integrator (preventing `100%` VFD windup or nuisance `EXCESSIVE_DRAFT` trips on `+1.0 to +2.5 inWC` stoke puffs) while keeping Stage 1 quench spray modulation (`min_output: 0.35`) and `>= 200°F` / `< 0.25 GPM` / sensor-fault hard trips 100% active.
+   - **Per-Node Slave IDs, Parity & Optional PLC Heartbeat:** Set `"parity": "N"` (`8N1`), `"E"` (`8E1`, Modbus V1.02 standard), `"O"` (`8O1`), or `"N2"` (`8N2`), `"max_retries": 1` (retries single-frame EMI CRC spikes without masking persistent bus loss), and per-register `"slave_id"`, `"use_holding"`, `"temp_unit"` (`"F"`/`"C"`/`"K"`), `"blower_vfd_slave_id": 2`, `"quench_valve_slave_id"`, and `"coil_slave_id"` when polling Slave 1 (field I/O) and Slave 2 (`GS21` VFD) on the same twisted pair. When polling a programmable slave such as **Option (d) AutomationDirect CLICK PLC** or **Option (b) Arduino Opta**, configure optional `"heartbeat"` on a free-running `uint16` scan counter register (`val != lastVal` wraparound-safe within `sensor_fault_timeout_ns`) to catch a frozen PLC scan whose Modbus UART stack still answers with stale ADC cache; leave `"heartbeat"` omitted (`nil`) on **Option (a) dumb Waveshare RS-485 ADC modules**, which have no user CPU to increment a counter.
+   - **Wood-Stoking / Door-Open VFD Hold (`POST /api/control/stoke-hold`):** Engaging Stoke Hold before opening a wood firebox door or salt port freezes `BlowerVFD` speed and resets the draft PID integrator (preventing `100%` VFD windup or nuisance `EXCESSIVE_DRAFT` trips on `+1.0 to +2.5 inWC` stoke puffs, and extending `LOSS_OF_DRAFT` alarm delay from `15 s` to `60 s`) while keeping Stage 1 quench spray modulation (`floor > switch > sw_trip`) and `>= 200°F` / `< 1.15× evap` / sensor-fault hard trips 100% active.

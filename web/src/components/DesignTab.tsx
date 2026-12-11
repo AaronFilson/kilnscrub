@@ -147,7 +147,7 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
           ? `Stage 4 Exhaust Chimney (${fmt(frugal.chimney_height_m, 1)} m / ${fmt(frugal.chimney_height_ft, 0)} ft): Discharges clean scrubbed vapor outdoors above roof eaves (${fmt(frugal.available_draft_inwc, 2)} inWC available vs ${fmt(frugal.required_draft_inwc, 2)} inWC needed).`
           : arch.eductor.enabled
             ? `Stage 4 Dry Motive Fan (${activeMotorHP} HP): Supplies ${fmt(arch.eductor.motive_air_cfm, 0)} CFM dry ambient air @ ${fmt(activeStaticInWC, 1)} inWC into the downflow eductor (${fmt(arch.eductor.total_mixed_acfm, 0)} ACFM mixed flow through Stage 3).`
-            : `Stage 4 Induced-Draft Blower (${activeMotorHP} HP): Pulls ${fmt(design.blower.flow_acfm, 0)} ACFM across all stages (${fmt(activeStaticInWC, 1)} inWC) to keep steady kiln draft.`;
+            : `Stage 4 Induced-Draft Blower (${activeMotorHP} HP): Pulls ${fmt(design.blower.flow_acfm, 0)} ACFM across all stages (${fmt(activeStaticInWC, 1)} inWC actual${design.blower.standard_air_static_pressure_in_wc ? ` · ${fmt(design.blower.standard_air_static_pressure_in_wc, 1)} inWC AMCA std air` : ""}) to keep steady kiln draft.`;
       default:
         return "Click any stage button above to zoom in and see what that section does, or drag the 3D model to explore.";
     }
@@ -497,7 +497,7 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
               ? `SO₂ ${fmt(frugal?.so2_removal_pct, 1)}% (${fmt(frugal?.so2_inlet_ppm, 0)} ppm in)`
               : (design.packed_bed.so2_inlet_ppm ?? 0) > 0
                 ? `SO₂ ${fmt((design.packed_bed.so2_removal_efficiency ?? 0) * 100, 1)}% (${fmt(design.packed_bed.so2_inlet_ppm, 0)} ppm in)`
-                : `${fmt(design.packed_bed.hcl_outlet_ppm, 1)} ppm out · ${fmt(cots.actual_percent_of_flood, 0)}% flood`}
+                : `${fmt(design.packed_bed.hcl_outlet_ppm, 1)} ppm out${(design.packed_bed.hcl_outlet_plus30_ppm ?? 0) > 0 ? ` (+30%: ${fmt(design.packed_bed.hcl_outlet_plus30_ppm, 1)})` : ""} · ${fmt(cots.actual_percent_of_flood, 0)}% flood`}
           </div>
         </div>
 

@@ -350,7 +350,11 @@ export function ControlTab({
               {isTripped
                 ? "INTERLOCK TRIPPED — BYPASS DAMPER OPEN"
                 : status?.state === "WARNING"
-                  ? "WARNING — CHECK SUMP pH / READINGS"
+                  ? `WARNING — ${
+                      (status.warning_reasons?.length
+                        ? status.warning_reasons.join(" · ")
+                        : status.warning_reason) || "CHECK SUMP pH / READINGS"
+                    }`
                   : "CLOSED-LOOP CONTROL NORMAL"}
             </strong>
             <span className={`pill ${connState === "live" ? "ok" : "warn"}`}>
@@ -372,7 +376,7 @@ export function ControlTab({
               className={`btn ${stokeHoldActive ? "btn-primary" : ""}`}
               disabled={busy || !enabled || isTripped}
               onClick={handleToggleStokeHold}
-              title="Freeze Blower VFD speed during wood stoking or door opening while keeping Stage 1 quench PID and 200°F / 0.25 GPM trips active"
+              title={`Freeze Blower VFD speed during wood stoking or door opening while keeping Stage 1 quench PID and 200°F / ${fmt(minFlowGPM, 2)} GPM trips active`}
             >
               {stokeHoldActive ? "End Stoke Hold (Resume Draft PID)" : "Stoke / Door-Open VFD Hold"}
             </button>
@@ -390,7 +394,15 @@ export function ControlTab({
         <div style={{ fontSize: 12.5, color: "#e2e8f0" }}>
           {isTripped
             ? `Trip Reason: ${status?.commands.trip_reason || "INTERLOCK_ACTIVE"} · Blower VFD 0%, Spray Valve 100%, Bypass Damper OPEN. Clear active fault before pressing Reset Interlock.`
-            : `Aligned hardwired + software CPVC cutoff: ${fmt(maxTempF, 0)}°F · Min quench flow: ${fmt(minFlowGPM, 2)} GPM · De-energize-to-trip fail-safe polarity active.`}
+            : status?.state === "WARNING" &&
+                (status.warning_reasons?.includes("LOSS_OF_DRAFT") ||
+                  status.warning_reason === "LOSS_OF_DRAFT")
+              ? `Loss-of-Draft Alarm (${
+                  (status.warning_reasons?.length
+                    ? status.warning_reasons.join(" · ")
+                    : status.warning_reason) || "LOSS_OF_DRAFT"
+                }): Positive kiln pressure keeps ID Blower VFD running (${fmt((status.commands.blower_vfd ?? 0) * 100, 0)}%) — fan never trips off on positive kiln pressure.`
+              : `Aligned hardwired + software CPVC cutoff: ${fmt(maxTempF, 0)}°F · Min quench flow: ${fmt(minFlowGPM, 2)} GPM · De-energize-to-trip fail-safe polarity active.`}
         </div>
         {errorMsg && (
           <div style={{ marginTop: 6, color: "#fca5a5", fontSize: 12 }}>
@@ -538,7 +550,7 @@ export function ControlTab({
           ) : (
             <p style={{ fontSize: 12.5, color: "var(--text-muted)", margin: 0 }}>
               Fault injection is disabled in physical Modbus RTU mode. Perform physical fail-safe
-              drills using the hardwired 200°F snap-disc, 0.25 GPM paddle switch, and E-Stop.
+              drills using the hardwired 200°F snap-disc, {fmt(minFlowGPM, 2)} GPM Gems FS-380 flow switch, and E-Stop.
             </p>
           )}
         </div>

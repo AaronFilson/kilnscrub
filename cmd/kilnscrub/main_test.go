@@ -603,7 +603,7 @@ func TestRunGuideStdoutAndOutDirAndProject(t *testing.T) {
 			"compact=true",
 			"controls=electromechanical_only",
 			"Recirculation",
-			"SG >= 1.105",
+			"SG >= 1.100",
 			"Shop Plan",
 			"9 parts",
 			"15 lb",
@@ -631,7 +631,7 @@ func TestRunGuideStdoutAndOutDirAndProject(t *testing.T) {
 			"--bed-layout", "parallel_manifold",
 			"--parallel-pipe-in", "4",
 			"--packing-media", "diy_ceramic_rings",
-			"--compressor-scfm", "15",
+			"--compressor-scfm", "30",
 			"--controls", "electromechanical_only",
 		}, &stdout, &stderr)
 		if err != nil {
@@ -647,7 +647,7 @@ func TestRunGuideStdoutAndOutDirAndProject(t *testing.T) {
 			"Packing Media",
 			"diy_ceramic_rings",
 			"Shop Compressor (Eductor vs Air-Atomize)",
-			"15.0 SCFM avail",
+			"30.0 SCFM avail",
 			"Eductor:",
 			"Air-Atomize:",
 			"feasible=true",
@@ -1804,5 +1804,61 @@ func TestCLIParitySulfurAltitudeGuideAndLocalExport(t *testing.T) {
 	}
 	if !strings.Contains(errBuf.String(), "skips welded sheet-metal STL/DXF") {
 		t.Fatalf("expected local_ceramic_masonry export notice on stderr, got %q", errBuf.String())
+	}
+}
+
+func TestCLIDesignPrintsStandardAirAndHClCaveat(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if err := run(context.Background(), []string{"design"}, &stdout, &stderr); err != nil {
+		t.Fatalf("kilnscrub design failed: %v (stderr=%s)", err, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "33.8 inWC") || !strings.Contains(strings.ToLower(out), "standard air") {
+		t.Errorf("CLI design summary missing 33.8 inWC standard-air blower rating:\n%s", out)
+	}
+	lower := strings.ToLower(out)
+	if !strings.Contains(lower, "onda") || !strings.Contains(lower, "maldistribution") || !strings.Contains(lower, "salting-window") {
+		t.Errorf("CLI design summary missing Stage 3 Onda maldistribution band / salting-window label:\n%s", out)
+	}
+}
+
+func TestCLIDaemonResetClearsPersistedLatch(t *testing.T) {
+	latchPath := filepath.Join(t.TempDir(), "interlock_latch.json")
+	seedPayload := `{"version":1,"latched":true,"trip_reason":"HIGH_QUENCH_OUTLET_TEMP","updated_at":"2026-12-11T00:00:00Z"}`
+	if err := os.WriteFile(latchPath, []byte(seedPayload), 0o640); err != nil {
+		t.Fatalf("seed latch file: %v", err)
+	}
+
+	// 1. Running daemon without --reset restores the persisted latch and stays TRIPPED.
+	var outRun, errRun bytes.Buffer
+	if err := run(context.Background(), []string{
+		"daemon", "--hal", "sim", "--duration", "120ms", "--latch-file", latchPath,
+	}, &outRun, &errRun); err != nil {
+		t.Fatalf("daemon run with persisted latch failed: %v (stderr=%s)", err, errRun.String())
+	}
+	if !strings.Contains(outRun.String(), "state=TRIPPED") {
+		t.Fatalf("expected daemon startup to restore persisted TRIPPED latch, got:\n%s", outRun.String())
+	}
+
+	// 2. Running daemon --reset verifies live healthy sensors and clears the persisted latch file.
+	var outReset, errReset bytes.Buffer
+	if err := run(context.Background(), []string{
+		"daemon", "--hal", "sim", "--latch-file", latchPath, "--reset",
+	}, &outReset, &errReset); err != nil {
+		t.Fatalf("daemon --reset failed: %v (stderr=%s)", err, errReset.String())
+	}
+	if !strings.Contains(outReset.String(), "interlock reset OK") {
+		t.Fatalf("unexpected --reset output: %s", outReset.String())
+	}
+
+	// 3. Subsequent daemon run starts in NORMAL state.
+	var outAfter, errAfter bytes.Buffer
+	if err := run(context.Background(), []string{
+		"daemon", "--hal", "sim", "--duration", "120ms", "--latch-file", latchPath,
+	}, &outAfter, &errAfter); err != nil {
+		t.Fatalf("daemon run after --reset failed: %v", err)
+	}
+	if !strings.Contains(outAfter.String(), "state=NORMAL") {
+		t.Fatalf("expected NORMAL state after daemon --reset, got:\n%s", outAfter.String())
 	}
 }

@@ -5,7 +5,24 @@ import (
 	"math"
 
 	"github.com/AaronFilson/kilnscrub/pkg/model"
+	"github.com/AaronFilson/kilnscrub/pkg/scrubber"
 )
+
+// Kiln firing thermal/evaporative load factors integrating water-smoking -> bisque -> high-fire
+// soak schedules (F. L. Olsen, The Kiln Book, 4th Ed., 2010; D. Rhodes, Kilns, 3rd Ed.).
+const (
+	StandardKilnFiringLoadFactor = 0.62 // Time-averaged thermal/evaporative load over a 10-16 hr Cone 6-11 cycle
+	FastFireKilnFiringLoadFactor = 0.72 // Time-averaged thermal/evaporative load over a <= 4 hr fast-fire wood cycle
+)
+
+// EffectiveFiringLoadFactor returns the time-averaged thermal and evaporative load fraction
+// across the full firing duration for input.
+func EffectiveFiringLoadFactor(input model.DesignInput) float64 {
+	if scrubber.FastFireThermalMultiplier(input) > 1.5 {
+		return FastFireKilnFiringLoadFactor
+	}
+	return StandardKilnFiringLoadFactor
+}
 
 // RecirculationPlan models closed-loop aqueous sump chemistry across a firing,
 // water conservation vs once-through scrubbing, bulk 15-lb/50-lb baking soda sizing
@@ -70,7 +87,7 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 	p := project.Normalize()
 	const (
 		dumpTDSLimitGL      = 150.0 // g/L safe operating ceiling (well below 360 g/L NaCl saturation)
-		dumpSpecificGravity = 1.105 // ~14% brine SG measurable with a $12 brine/salinity hydrometer
+		dumpSpecificGravity = 1.100 // 150 g/L NaCl at 20 C: rho_20 = 1.0978 g/cm^3 -> SG_20/20 = 1.100 (CRC Handbook 104th Ed.; 1.105 is 157.5 g/L)
 		hclMWKgPerMol       = 0.03646094
 		naclMWGPerMol       = 58.4428
 		nahco3MWGPerMol     = 84.0066
@@ -126,10 +143,22 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 
 	// Dissolved-solids TDS increase per firing [g/L]:
 	//   HCl + NaHCO3 -> NaCl(aq) + H2O + CO2(g)
+	//   Condensable NaCl fume partitioned in the kiln (fFume) and captured in Stage 2 -> NaCl(aq)
 	//   SO2 + 2 NaHCO3 -> Na2SO3(aq) + H2O + 2 CO2(g)
 	// Plus 15% unreacted NaHCO3 buffer and soluble wood/coal/peat ash salts.
 	const na2so3MWGPerMol = 126.043
-	naclGrams := nHClRemovedMolS * 3600.0 * saltingHrs * naclMWGPerMol
+	saltRateLbsHr := design.Input.EffectiveSaltRateLbsPerHr()
+	fHCl, fFume, _ := design.Input.EffectiveChlorineSplit()
+	capturedFumeMolS := 0.0
+	if saltRateLbsHr > 0 && fFume > 0 {
+		totalSaltMolS := float64(model.LbsPerHrToKgPerSec(saltRateLbsHr)) / 0.0584428
+		fumeEff := design.Venturi.OverallNaClFumeEfficiency
+		if fumeEff <= 0 {
+			fumeEff = 0.70
+		}
+		capturedFumeMolS = totalSaltMolS * fFume * fumeEff
+	}
+	naclGrams := (nHClRemovedMolS + capturedFumeMolS) * 3600.0 * saltingHrs * naclMWGPerMol
 	na2so3Grams := nSO2RemovedMolS * 3600.0 * so2ActiveHrs * na2so3MWGPerMol
 	stoichNaHCO3Grams := (nHClRemovedMolS*3600.0*saltingHrs + 2.0*nSO2RemovedMolS*3600.0*so2ActiveHrs) * nahco3MWGPerMol
 	excessNaHCO3Grams := math.Max(0.0, nahco3Kg*1000.0-stoichNaHCO3Grams)
@@ -147,7 +176,7 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 
 	endTDSGL := round1((naclGrams + na2so3Grams + excessNaHCO3Grams + solubleAshGrams) / math.Max(sumpLiters, 1.0))
 
-	// Firings before full dump: governed by TDS ceiling (150 g/L / SG 1.105) AND ash-sludge hygiene limit.
+	// Firings before full dump: governed by TDS ceiling (150 g/L / SG 1.100) AND ash-sludge hygiene limit.
 	maxHygieneFirings := 10
 	if isDirtySolid {
 		maxHygieneFirings = 4
@@ -176,8 +205,9 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 	if onceThroughGPM <= evapGPM*1.5 {
 		onceThroughGPM = math.Max(quenchSprayGPM+venturiGPM, evapGPM*3.5)
 	}
-	onceThroughGal := round1(onceThroughGPM * 60.0 * firingHrs)
-	evapMakeupGal := evapGPM * 60.0 * firingHrs
+	loadFactor := EffectiveFiringLoadFactor(design.Input)
+	onceThroughGal := round1(onceThroughGPM * 60.0 * firingHrs * loadFactor)
+	evapMakeupGal := evapGPM * 60.0 * firingHrs * loadFactor
 	if p.IsDeluxe() && (p.DeluxeStage1HeatRecovery || p.DeluxeCondensingReclaimer) {
 		eco := computeDeluxeEcoPhysics(p, design)
 		evapMakeupGal = evapMakeupGal * (1.0 - eco.waterSavedFrac)
@@ -232,6 +262,9 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 			"Sump pH stays < 7.0 after stirring in scheduled baking soda top-up (alkalinity buffer exhausted)",
 			"Settled wood-ash / silica sludge depth exceeds 3–4\" in the baffled settling compartment",
 		}
+		if saltRateLbsHr > 0 && fHCl < 0.50 {
+			dumpTriggers = append(dumpTriggers, fmt.Sprintf("ALKALI RESERVE CAUTION (SaltToHClFraction=%.0f%% < 50%%): Stage >=75%%–100%% stoichiometric NaHCO3 reserve bags on site because kiln moisture swings can hydrolyze more salt into HCl than assumed!", fHCl*100.0))
+		}
 	} else if p.VaporGlazeMode == VaporGlazeSoda {
 		dumpTriggers = []string{
 			"CAUSTIC SODA-KILN SUMP CHECK (pH > 9.5–11.5): Unreacted Na2CO3/NaOH vapor carryover drives sump pH strongly alkaline — neutralize down to pH 6.5–8.5 with food-grade citric acid or white vinegar (do NOT add baking soda to a caustic sump!)",
@@ -240,7 +273,7 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 		}
 	} else {
 		dumpTriggers = []string{
-			"ZERO-SALT WOOD/GAS SLUDGE & TAR TRIGGER (Note: Brine hydrometer SG 1.105 does NOT apply at 0 salt!): Dump/clean when settled charcoal/ash mud exceeds 3\" or dark pyroligneous tar discolors & foams the sump",
+			"ZERO-SALT WOOD/GAS SLUDGE & TAR TRIGGER (Note: Brine hydrometer SG 1.100 does NOT apply at 0 salt!): Dump/clean when settled charcoal/ash mud exceeds 3\" or dark pyroligneous tar discolors & foams the sump",
 			"Pyroligneous Wood-Acid pH Drop (< 7.0): Hardwood acetic/formic acid vapors + 15% CO2 acidify unbuffered water to pH ~3.8 — buffer with ~0.5–1.0 kg leached hardwood ash or 0.5 lb baking soda to hold pH 7.5–8.5",
 		}
 	}
