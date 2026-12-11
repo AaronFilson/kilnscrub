@@ -603,7 +603,7 @@ func TestRunGuideStdoutAndOutDirAndProject(t *testing.T) {
 			"compact=true",
 			"controls=electromechanical_only",
 			"Recirculation",
-			"SG >= 1.105",
+			"SG >= 1.100",
 			"Shop Plan",
 			"9 parts",
 			"15 lb",
@@ -1813,11 +1813,52 @@ func TestCLIDesignPrintsStandardAirAndHClCaveat(t *testing.T) {
 		t.Fatalf("kilnscrub design failed: %v (stderr=%s)", err, stderr.String())
 	}
 	out := stdout.String()
-	if !strings.Contains(out, "33.4 inWC") || !strings.Contains(strings.ToLower(out), "standard air") {
-		t.Errorf("CLI design summary missing 33.4 inWC standard-air blower rating:\n%s", out)
+	if !strings.Contains(out, "33.8 inWC") || !strings.Contains(strings.ToLower(out), "standard air") {
+		t.Errorf("CLI design summary missing 33.8 inWC standard-air blower rating:\n%s", out)
 	}
 	lower := strings.ToLower(out)
-	if !strings.Contains(lower, "onda") && !strings.Contains(lower, "maldistribution") {
-		t.Errorf("CLI design summary missing Stage 3 Onda/maldistribution HTU caveat:\n%s", out)
+	if !strings.Contains(lower, "onda") || !strings.Contains(lower, "maldistribution") || !strings.Contains(lower, "salting-window") {
+		t.Errorf("CLI design summary missing Stage 3 Onda maldistribution band / salting-window label:\n%s", out)
+	}
+}
+
+func TestCLIDaemonResetClearsPersistedLatch(t *testing.T) {
+	latchPath := filepath.Join(t.TempDir(), "interlock_latch.json")
+	seedPayload := `{"version":1,"latched":true,"trip_reason":"HIGH_QUENCH_OUTLET_TEMP","updated_at":"2026-12-11T00:00:00Z"}`
+	if err := os.WriteFile(latchPath, []byte(seedPayload), 0o640); err != nil {
+		t.Fatalf("seed latch file: %v", err)
+	}
+
+	// 1. Running daemon without --reset restores the persisted latch and stays TRIPPED.
+	var outRun, errRun bytes.Buffer
+	if err := run(context.Background(), []string{
+		"daemon", "--hal", "sim", "--duration", "120ms", "--latch-file", latchPath,
+	}, &outRun, &errRun); err != nil {
+		t.Fatalf("daemon run with persisted latch failed: %v (stderr=%s)", err, errRun.String())
+	}
+	if !strings.Contains(outRun.String(), "state=TRIPPED") {
+		t.Fatalf("expected daemon startup to restore persisted TRIPPED latch, got:\n%s", outRun.String())
+	}
+
+	// 2. Running daemon --reset verifies live healthy sensors and clears the persisted latch file.
+	var outReset, errReset bytes.Buffer
+	if err := run(context.Background(), []string{
+		"daemon", "--hal", "sim", "--latch-file", latchPath, "--reset",
+	}, &outReset, &errReset); err != nil {
+		t.Fatalf("daemon --reset failed: %v (stderr=%s)", err, errReset.String())
+	}
+	if !strings.Contains(outReset.String(), "interlock reset OK") {
+		t.Fatalf("unexpected --reset output: %s", outReset.String())
+	}
+
+	// 3. Subsequent daemon run starts in NORMAL state.
+	var outAfter, errAfter bytes.Buffer
+	if err := run(context.Background(), []string{
+		"daemon", "--hal", "sim", "--duration", "120ms", "--latch-file", latchPath,
+	}, &outAfter, &errAfter); err != nil {
+		t.Fatalf("daemon run after --reset failed: %v", err)
+	}
+	if !strings.Contains(outAfter.String(), "state=NORMAL") {
+		t.Fatalf("expected NORMAL state after daemon --reset, got:\n%s", outAfter.String())
 	}
 }

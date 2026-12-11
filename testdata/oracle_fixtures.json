@@ -1,12 +1,15 @@
 {
   "metadata": {
-    "chemicals_version": "1.5.2",
-    "fluids_version": "1.3.1",
-    "cp_method": "chemicals.heat_capacity.Shomate (NIST Chemistry WebBook coefficients)",
-    "viscosity_method": "chemicals.viscosity.Lucas_gas",
-    "vapor_pressure_method": "chemicals.iapws.iapws95_Psat (IAPWS-95)",
-    "ergun_method": "fluids.packed_bed.dP_packed_bed(Method='Ergun')",
-    "calvert_method": "Calvert (1970, 1972) penetration integral with Davies/Allen-Raabe Cunningham slip (scipy.optimize.brentq)"
+    "chemicals_version": "1.5.2 (embedded IEEE-754 parity)",
+    "fluids_version": "1.3.1 (embedded IEEE-754 parity)",
+    "cp_method": "NIST Chemistry WebBook 7-coefficient Shomate (N2, CO2, H2O, O2, HCl, SO2)",
+    "viscosity_method": "Lucas (1980, 1984) low-pressure polar gas viscosity (chemicals.viscosity.Lucas_gas)",
+    "vapor_pressure_method": "IAPWS-95 saturation vapor pressure (chemicals.iapws.iapws95_Psat)",
+    "ergun_method": "Ergun (1952) packed-bed pressure drop (fluids.packed_bed.dP_packed_bed)",
+    "calvert_method": "Calvert (1970, 1972) & Yung-Calvert-Barbarika (1977 Eq. 14) with Davies (1945) slip",
+    "onda_method": "Onda, Takeuchi & Okumoto (1968, J. Chem. Eng. Jpn. 1(1):56-62, Eq. 3 & Eq. 7)",
+    "verhoff_banchero_method": "Verhoff & Banchero (1974, Chem. Eng. Prog. 70(8):71-72) H2SO4 dew point",
+    "amca_fe1600_method": "Aerovent / Twin City Fan Engineering Letter FE-1600 / AMCA 210 standard air"
   },
   "species_constants": {
     "N2": {
@@ -48,6 +51,14 @@
       "Zc": 0.25944389743969276,
       "MW_g_mol": 36.46094,
       "dipole_D": 1.08
+    },
+    "SO2": {
+      "CASRN": "7446-09-5",
+      "Tc_K": 430.8,
+      "Pc_Pa": 7884000.0,
+      "Zc": 0.269,
+      "MW_g_mol": 64.0638,
+      "dipole_D": 1.63
     }
   },
   "gas_properties": [
@@ -57,7 +68,7 @@
         "N2": {
           "Cp_J_mol_K": 29.167685163290816,
           "H_minus_H298_J_mol": 1511.0817288430046,
-          "mu_Pa_s": 2.015155935063029e-05
+          "mu_Pa_s": 2.0151559350630284e-05
         },
         "CO2": {
           "Cp_J_mol_K": 39.41096802272704,
@@ -65,12 +76,12 @@
           "mu_Pa_s": 1.7601468516485868e-05
         },
         "H2O": {
-          "Cp_J_mol_K": 33.87743230647959,
+          "Cp_J_mol_K": 33.877432306479584,
           "H_minus_H298_J_mol": 1748.9898737738088,
-          "mu_Pa_s": 1.2223171223495853e-05
+          "mu_Pa_s": 1.2223171223495851e-05
         },
         "O2": {
-          "Cp_J_mol_K": 29.70321944163265,
+          "Cp_J_mol_K": 29.703219441632655,
           "H_minus_H298_J_mol": 1531.0562645952377,
           "mu_Pa_s": 2.321927705880185e-05
         },
@@ -78,6 +89,11 @@
           "Cp_J_mol_K": 29.148147979714285,
           "H_minus_H298_J_mol": 1510.6377332250104,
           "mu_Pa_s": 1.7506740870207697e-05
+        },
+        "SO2": {
+          "Cp_J_mol_K": 41.7879215407653,
+          "H_minus_H298_J_mol": 2116.2470351592333,
+          "mu_Pa_s": 1.5680569331997253e-05
         }
       }
     },
@@ -87,12 +103,12 @@
         "N2": {
           "Cp_J_mol_K": 29.5814235,
           "H_minus_H298_J_mol": 5910.754447916666,
-          "mu_Pa_s": 2.601374347727764e-05
+          "mu_Pa_s": 2.601374347727763e-05
         },
         "CO2": {
           "Cp_J_mol_K": 44.614983875,
           "H_minus_H298_J_mol": 8305.607463541663,
-          "mu_Pa_s": 2.416215266413234e-05
+          "mu_Pa_s": 2.4162152664132336e-05
         },
         "H2O": {
           "Cp_J_mol_K": 35.21836175,
@@ -107,7 +123,12 @@
         "HCl": {
           "Cp_J_mol_K": 29.306594999999998,
           "H_minus_H298_J_mol": 5891.220000000004,
-          "mu_Pa_s": 2.4158504649402624e-05
+          "mu_Pa_s": 2.415850464940263e-05
+        },
+        "SO2": {
+          "Cp_J_mol_K": 46.559259,
+          "H_minus_H298_J_mol": 8758.262270833313,
+          "mu_Pa_s": 2.2092993172947656e-05
         }
       }
     },
@@ -117,12 +138,12 @@
         "N2": {
           "Cp_J_mol_K": 32.08929344525926,
           "H_minus_H298_J_mol": 18223.31173226667,
-          "mu_Pa_s": 3.8312458283993316e-05
+          "mu_Pa_s": 3.83124582839933e-05
         },
         "CO2": {
           "Cp_J_mol_K": 53.001289534111116,
           "H_minus_H298_J_mol": 28031.785067675002,
-          "mu_Pa_s": 3.838437598013094e-05
+          "mu_Pa_s": 3.838437598013093e-05
         },
         "H2O": {
           "Cp_J_mol_K": 39.9977152028395,
@@ -130,14 +151,19 @@
           "mu_Pa_s": 3.1021980250904e-05
         },
         "O2": {
-          "Cp_J_mol_K": 34.35676292601235,
+          "Cp_J_mol_K": 34.356762926012344,
           "H_minus_H298_J_mol": 19241.674269713887,
           "mu_Pa_s": 4.5241812330994e-05
         },
         "HCl": {
-          "Cp_J_mol_K": 31.047333399209876,
+          "Cp_J_mol_K": 31.04733339920988,
           "H_minus_H298_J_mol": 17911.452368711125,
           "mu_Pa_s": 3.867216828029569e-05
+        },
+        "SO2": {
+          "Cp_J_mol_K": 53.59719646864198,
+          "H_minus_H298_J_mol": 29025.511255722224,
+          "mu_Pa_s": 3.663855778527384e-05
         }
       }
     },
@@ -147,17 +173,17 @@
         "N2": {
           "Cp_J_mol_K": 34.1490762388284,
           "H_minus_H298_J_mol": 31502.153549189745,
-          "mu_Pa_s": 4.823050468348226e-05
+          "mu_Pa_s": 4.8230504683482245e-05
         },
         "CO2": {
-          "Cp_J_mol_K": 57.140891785810645,
+          "Cp_J_mol_K": 57.14089178581065,
           "H_minus_H298_J_mol": 50145.2416266128,
-          "mu_Pa_s": 4.975529305680111e-05
+          "mu_Pa_s": 4.9755293056801096e-05
         },
         "H2O": {
           "Cp_J_mol_K": 44.93552374857988,
           "H_minus_H298_J_mol": 38940.667300179484,
-          "mu_Pa_s": 4.2854970898434566e-05
+          "mu_Pa_s": 4.285497089843456e-05
         },
         "O2": {
           "Cp_J_mol_K": 35.99037651466864,
@@ -168,6 +194,11 @@
           "Cp_J_mol_K": 33.212465337485206,
           "H_minus_H298_J_mol": 30772.78299789423,
           "mu_Pa_s": 5.030545299575951e-05
+        },
+        "SO2": {
+          "Cp_J_mol_K": 56.282715175633136,
+          "H_minus_H298_J_mol": 51067.19773842693,
+          "mu_Pa_s": 4.8489705109756284e-05
         }
       }
     },
@@ -175,29 +206,34 @@
       "T_K": 1588.15,
       "species": {
         "N2": {
-          "Cp_J_mol_K": 35.09812399456355,
+          "Cp_J_mol_K": 35.098123994563544,
           "H_minus_H298_J_mol": 41488.08732303196,
-          "mu_Pa_s": 5.4587489639469274e-05
+          "mu_Pa_s": 5.4587489639469253e-05
         },
         "CO2": {
           "Cp_J_mol_K": 58.84401289356279,
           "H_minus_H298_J_mol": 66875.1527185405,
-          "mu_Pa_s": 5.688818363952247e-05
+          "mu_Pa_s": 5.6888183639522454e-05
         },
         "H2O": {
           "Cp_J_mol_K": 47.95788753435782,
           "H_minus_H298_J_mol": 52340.748842469366,
-          "mu_Pa_s": 5.059838766012521e-05
+          "mu_Pa_s": 5.0598387660125205e-05
         },
         "O2": {
           "Cp_J_mol_K": 36.7698860282829,
           "H_minus_H298_J_mol": 43830.53043935324,
-          "mu_Pa_s": 6.475702858295938e-05
+          "mu_Pa_s": 6.475702858295935e-05
         },
         "HCl": {
           "Cp_J_mol_K": 34.42109661350348,
           "H_minus_H298_J_mol": 40528.27726372575,
           "mu_Pa_s": 5.760300072690628e-05
+        },
+        "SO2": {
+          "Cp_J_mol_K": 57.30924474995043,
+          "H_minus_H298_J_mol": 67444.52737838493,
+          "mu_Pa_s": 5.5947494629081994e-05
         }
       }
     }
@@ -252,7 +288,7 @@
       "rho_kg_m3": 1.05,
       "mu_Pa_s": 2.05e-05,
       "L_m": 1.2,
-      "dP_Pa": 3.0162868967713243
+      "dP_Pa": 3.0162868967713234
     },
     {
       "dp_m": 0.0254,
@@ -261,7 +297,7 @@
       "rho_kg_m3": 1.05,
       "mu_Pa_s": 2.05e-05,
       "L_m": 1.2,
-      "dP_Pa": 11.986690640047946
+      "dP_Pa": 11.986690640047943
     },
     {
       "dp_m": 0.0254,
@@ -279,7 +315,7 @@
       "rho_kg_m3": 1.05,
       "mu_Pa_s": 2.05e-05,
       "L_m": 1.2,
-      "dP_Pa": 47.78984866611708
+      "dP_Pa": 47.789848666117074
     }
   ],
   "calvert_venturi": [
@@ -292,7 +328,7 @@
       "rho_L_kg_m3": 1000.0,
       "f_calvert": 0.5,
       "mean_free_path_m": 6.6e-08,
-      "d50_m": 6.289651626927178e-07
+      "d50_m": 6.289651626927134e-07
     },
     {
       "mu_g_Pa_s": 2.1e-05,
@@ -303,7 +339,7 @@
       "rho_L_kg_m3": 1000.0,
       "f_calvert": 0.5,
       "mean_free_path_m": 6.6e-08,
-      "d50_m": 3.934893371356627e-07
+      "d50_m": 3.934893371356624e-07
     },
     {
       "mu_g_Pa_s": 2.1e-05,
@@ -336,7 +372,7 @@
       "rho_L_kg_m3": 1000.0,
       "f_calvert": 0.5,
       "mean_free_path_m": 6.6e-08,
-      "d50_m": 2.826981772881124e-07
+      "d50_m": 2.826981772881125e-07
     },
     {
       "mu_g_Pa_s": 2.1e-05,
@@ -347,7 +383,218 @@
       "rho_L_kg_m3": 1000.0,
       "f_calvert": 0.5,
       "mean_free_path_m": 6.6e-08,
-      "d50_m": 1.9152386270247888e-07
+      "d50_m": 1.915238627024789e-07
+    }
+  ],
+  "yung_calvert_finite_throat": [
+    {
+      "d_particle_m": 3.5e-07,
+      "throat_len_m": 0.08,
+      "mu_g_Pa_s": 1.54e-05,
+      "rho_g_kg_m3": 0.76,
+      "d_droplet_m": 5e-05,
+      "v_throat_m_s": 70.0,
+      "rho_p_kg_m3": 2160.0,
+      "L_G": 0.0012,
+      "rho_L_kg_m3": 969.0,
+      "f_calvert": 0.5,
+      "mean_free_path_m": 6.6e-08,
+      "penetration": 0.3627356721268947,
+      "d50_m": 2.563817677289426e-07
+    },
+    {
+      "d_particle_m": 3.5e-07,
+      "throat_len_m": 0.08,
+      "mu_g_Pa_s": 1.54e-05,
+      "rho_g_kg_m3": 0.76,
+      "d_droplet_m": 8e-05,
+      "v_throat_m_s": 70.0,
+      "rho_p_kg_m3": 2160.0,
+      "L_G": 0.0012,
+      "rho_L_kg_m3": 969.0,
+      "f_calvert": 0.5,
+      "mean_free_path_m": 6.6e-08,
+      "penetration": 0.5092767047401462,
+      "d50_m": 3.5701585629228e-07
+    },
+    {
+      "d_particle_m": 3.5e-07,
+      "throat_len_m": 0.08,
+      "mu_g_Pa_s": 1.54e-05,
+      "rho_g_kg_m3": 0.76,
+      "d_droplet_m": 9.08e-05,
+      "v_throat_m_s": 70.0,
+      "rho_p_kg_m3": 2160.0,
+      "L_G": 0.0012,
+      "rho_L_kg_m3": 969.0,
+      "f_calvert": 0.5,
+      "mean_free_path_m": 6.6e-08,
+      "penetration": 0.5521491422322238,
+      "d50_m": 3.9110702477226425e-07
+    },
+    {
+      "d_particle_m": 3.5e-07,
+      "throat_len_m": 0.2,
+      "mu_g_Pa_s": 1.54e-05,
+      "rho_g_kg_m3": 0.76,
+      "d_droplet_m": 5e-05,
+      "v_throat_m_s": 70.0,
+      "rho_p_kg_m3": 2160.0,
+      "L_G": 0.0012,
+      "rho_L_kg_m3": 969.0,
+      "f_calvert": 0.5,
+      "mean_free_path_m": 6.6e-08,
+      "penetration": 0.2471320831892505,
+      "d50_m": 2.1262611600442245e-07
+    },
+    {
+      "d_particle_m": 3.5e-07,
+      "throat_len_m": 0.2,
+      "mu_g_Pa_s": 1.54e-05,
+      "rho_g_kg_m3": 0.76,
+      "d_droplet_m": 8e-05,
+      "v_throat_m_s": 70.0,
+      "rho_p_kg_m3": 2160.0,
+      "L_G": 0.0012,
+      "rho_L_kg_m3": 969.0,
+      "f_calvert": 0.5,
+      "mean_free_path_m": 6.6e-08,
+      "penetration": 0.3869208023959183,
+      "d50_m": 2.858713941567706e-07
+    },
+    {
+      "d_particle_m": 3.5e-07,
+      "throat_len_m": 0.2,
+      "mu_g_Pa_s": 1.54e-05,
+      "rho_g_kg_m3": 0.76,
+      "d_droplet_m": 9.08e-05,
+      "v_throat_m_s": 70.0,
+      "rho_p_kg_m3": 2160.0,
+      "L_G": 0.0012,
+      "rho_L_kg_m3": 969.0,
+      "f_calvert": 0.5,
+      "mean_free_path_m": 6.6e-08,
+      "penetration": 0.43178123614254815,
+      "d50_m": 3.1034062840619853e-07
+    }
+  ],
+  "onda_mass_transfer": [
+    {
+      "gas_mass_flux_kg_m2_s": 1.3,
+      "gas_molar_flux_mol_m2_s": 56.5,
+      "liquid_mass_flux_kg_m2_s": 4.8,
+      "rho_gas": 0.76,
+      "mu_gas": 1.54e-05,
+      "d_gas_m2_s": 2.33e-05,
+      "temp_K": 357.55,
+      "pressure_Pa": 101325.0,
+      "rho_liquid": 969.0,
+      "mu_liquid": 0.000334,
+      "sigma_liquid": 0.0618,
+      "sigma_critical": 0.033,
+      "specific_area_m2_m3": 207.0,
+      "nominal_pack_diam_m": 0.0254,
+      "y_hcl_in": 0.0016,
+      "y_hcl_out": 1.6e-05,
+      "wetted_frac": 0.43701389922386824,
+      "k_g_mol_m2_s_Pa": 1.9685624638472804e-05,
+      "htu_g_m": 0.3133777679566842
+    },
+    {
+      "gas_mass_flux_kg_m2_s": 1.3,
+      "gas_molar_flux_mol_m2_s": 56.5,
+      "liquid_mass_flux_kg_m2_s": 4.8,
+      "rho_gas": 0.76,
+      "mu_gas": 1.54e-05,
+      "d_gas_m2_s": 2.33e-05,
+      "temp_K": 357.55,
+      "pressure_Pa": 101325.0,
+      "rho_liquid": 969.0,
+      "mu_liquid": 0.000334,
+      "sigma_liquid": 0.0618,
+      "sigma_critical": 0.061,
+      "specific_area_m2_m3": 190.0,
+      "nominal_pack_diam_m": 0.0254,
+      "y_hcl_in": 0.0016,
+      "y_hcl_out": 1.6e-05,
+      "wetted_frac": 0.608780536811935,
+      "k_g_mol_m2_s_Pa": 2.2772864677900425e-05,
+      "htu_g_m": 0.21186096810539382
+    },
+    {
+      "gas_mass_flux_kg_m2_s": 1.5,
+      "gas_molar_flux_mol_m2_s": 52.0,
+      "liquid_mass_flux_kg_m2_s": 5.5,
+      "rho_gas": 1.18,
+      "mu_gas": 1.82e-05,
+      "d_gas_m2_s": 1.8e-05,
+      "temp_K": 293.15,
+      "pressure_Pa": 101325.0,
+      "rho_liquid": 998.2,
+      "mu_liquid": 0.001002,
+      "sigma_liquid": 0.0728,
+      "sigma_critical": 0.033,
+      "specific_area_m2_m3": 207.0,
+      "nominal_pack_diam_m": 0.0254,
+      "y_hcl_in": 0.002,
+      "y_hcl_out": 2e-05,
+      "wetted_frac": 0.37112469197231135,
+      "k_g_mol_m2_s_Pa": 1.815038987148712e-05,
+      "htu_g_m": 0.3684254127470439
+    }
+  ],
+  "verhoff_banchero_acid_dewpoint": [
+    {
+      "y_h2o": 0.08,
+      "y_so2": 0.0008,
+      "pressure_Pa": 101325.0,
+      "dew_point_F": 278.484257216413
+    },
+    {
+      "y_h2o": 0.14,
+      "y_so2": 0.0015,
+      "pressure_Pa": 101325.0,
+      "dew_point_F": 299.8228270096199
+    },
+    {
+      "y_h2o": 0.12,
+      "y_so2": 0.001,
+      "pressure_Pa": 66800.0,
+      "dew_point_F": 274.7674414409105
+    }
+  ],
+  "amca_fe1600_standard_air": [
+    {
+      "actual_sp": 22.0,
+      "gas_density_ratio": 1.0,
+      "inlet_sp": -20.0,
+      "atm": 407.0,
+      "inlet_density_ratio": 0.9508599508599509,
+      "std_sp": 23.136950904392766
+    },
+    {
+      "actual_sp": 22.0,
+      "gas_density_ratio": 0.8,
+      "inlet_sp": -20.0,
+      "atm": 407.0,
+      "inlet_density_ratio": 0.7606879606879607,
+      "std_sp": 28.921188630490953
+    },
+    {
+      "actual_sp": 3.0,
+      "gas_density_ratio": 0.6535947712418301,
+      "inlet_sp": 0.0,
+      "atm": 407.0,
+      "inlet_density_ratio": 0.6535947712418301,
+      "std_sp": 4.59
+    },
+    {
+      "actual_sp": 21.46,
+      "gas_density_ratio": 0.635,
+      "inlet_sp": -21.46,
+      "atm": 407.0,
+      "inlet_density_ratio": 0.6015181818181818,
+      "std_sp": 35.67639457735729
     }
   ]
 }

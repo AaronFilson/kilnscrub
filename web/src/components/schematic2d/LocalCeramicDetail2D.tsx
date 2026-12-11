@@ -685,7 +685,7 @@ export function LocalCeramicDetail2D({
             FIELD MONITORING (0 PLC)
           </text>
           <text x="1039" y="492" textAnchor="middle" fill="#e2e8f0" fontSize="7.6" fontFamily="monospace">
-            • $10 Hydrometer (Dump SG≥1.105)
+            • $10 Hydrometer (Dump SG≥1.100)
           </text>
           <text x="1039" y="506" textAnchor="middle" fill="#e2e8f0" fontSize="7.6" fontFamily="monospace">
             • Litmus Strips (Hold pH 7.5–8.5)

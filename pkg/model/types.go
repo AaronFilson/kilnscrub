@@ -7,7 +7,8 @@ import (
 	"time"
 )
 
-// Allowed FuelType identifiers for DesignInput.FuelType.
+// Allowed FuelType, KilnConstruction, QuenchSprayMode, VenturiAtomizationMode,
+// AbsorberHTUBasis, and FloodingCorrelation identifiers for DesignInput.
 const (
 	FuelWoodSalt      = "wood_salt"
 	FuelWood          = "wood"
@@ -19,6 +20,36 @@ const (
 	FuelPeat          = "peat"
 	FuelBiomassAgSalt = "biomass_ag_salt"
 	FuelBiomassAg     = "biomass_ag"
+
+	// KilnConstruction wall thermal-mass tiers (Ward Burner Systems Cone 10 BTU/hr/ft^3 guidance).
+	KilnConstructionHardBrick    = "hard_brick"    // 9" dense firebrick / wood cross-draft: 5,400 W/ft^3 (~18,425 BTU/hr/ft^3)
+	KilnConstructionSoftBrick    = "soft_brick"    // 9" insulating firebrick (IFB): 4,100 W/ft^3 (~13,990 BTU/hr/ft^3)
+	KilnConstructionCeramicFiber = "ceramic_fiber" // 6" ceramic fiber module / blanket: 2,930 W/ft^3 (~10,000 BTU/hr/ft^3)
+
+	RefHardBrickWattsPerCuFt    = 5400.0
+	RefSoftBrickWattsPerCuFt    = 4100.0
+	RefCeramicFiberWattsPerCuFt = 2930.0
+
+	// Stage 1 Quench spray hardware architectures (D1).
+	QuenchSprayPrimaryPlusTrim = "primary_plus_trim" // Unvalved >=60 PSI primary nozzle(s) + fail-OPEN 4-20 mA valved trim branch
+	QuenchSprayFullyModulated  = "fully_modulated"   // Single spring-return fail-OPEN 4-20 mA valved header (MinOutput >= 0.55)
+	QuenchSprayFixedOpenLoop   = "fixed_open_loop"   // Unvalved constant-pressure 2.0x header (electromechanical / off-grid)
+
+	// Stage 2 Venturi liquid atomization modes (D5).
+	VenturiAtomizationFineHydraulicFog   = "fine_hydraulic_fog"   // >=80 PSI fine-atomizing header (50 um reference SMD)
+	VenturiAtomizationPassiveThroatShear = "passive_throat_shear" // 15 PSI recirc feed sheared at throat (Nukiyama-Tanasawa at T_sump ~90.9 um)
+	VenturiAtomizationTwinFluidAir       = "twin_fluid_air"       // Twin-fluid internal/external-mix air-atomizing (80 um SMD at ALR ~0.08)
+
+	// Stage 3 Packed-Bed mass-transfer & flooding correlation bases (D4).
+	AbsorberHTUOndaCentral       = "onda_central"      // Onda, Takeuchi & Okumoto (1968) central HTU_G at hot-sump T_sat
+	AbsorberHTUOndaPlus30        = "onda_plus30"       // Onda (1968) +30% upper uncertainty bound for small-column maldistribution
+	AbsorberHTUEmpiricalCornell  = "empirical_cornell" // Legacy empirical HTU benchmark
+	FloodingCorrelationTurton    = "turton_leva"       // Turton et al. cubic fit to Leva/Eckert GPDC flooding line
+	FloodingCorrelationEPAEq1_19 = "epa_eq_1_19"       // U.S. EPA Cost Manual (EPA/452/B-02-001) Sec. 5.2 Ch. 1 Eq. 1.19
+
+	// LowWaterTripEvapMultiplier scales the continuous low-water-flow safety interlock above peak
+	// adiabatic evaporation demand (<98.7% evaporation breaches 200 F CPVC limit).
+	LowWaterTripEvapMultiplier = 1.15
 )
 
 // IsSolidDirtyFuel reports whether fuelType is a Phase 16 high-sulfur or heavy-tar/ash
@@ -91,6 +122,37 @@ type DesignInput struct {
 	// FiringDurationHours is the total firing duration in hours (optional; when > 0 and faster than
 	// nominal studio ramp rates, computeInletFlueGas scales peak thermal fuel burn rate for fast-fire kilns).
 	FiringDurationHours float64 `json:"firing_duration_hours,omitempty"`
+
+	// KilnConstruction selects wall thermal-mass firing rate ("hard_brick" default, "soft_brick", "ceramic_fiber").
+	KilnConstruction string `json:"kiln_construction,omitempty"`
+	// CustomHeatLoadWattsPerCuFt optionally overrides the construction firing-rate constant [W/ft^3] when > 0.
+	CustomHeatLoadWattsPerCuFt float64 `json:"custom_heat_load_w_cu_ft,omitempty"`
+
+	// QuenchSprayMode selects Stage 1 spray hardware ("primary_plus_trim" default, "fully_modulated", "fixed_open_loop").
+	QuenchSprayMode string `json:"quench_spray_mode,omitempty"`
+
+	// VenturiAtomizationMode selects Stage 2 spray atomization ("fine_hydraulic_fog", "passive_throat_shear", "twin_fluid_air").
+	VenturiAtomizationMode string `json:"venturi_atomization_mode,omitempty"`
+	// Optional submicron aerosol distribution parameters (0 uses documented defaults).
+	NaClDryMedianMicrons              float64 `json:"nacl_dry_median_um,omitempty"`
+	NaClGeometricStdDev               float64 `json:"nacl_geometric_std_dev,omitempty"`
+	WoodSmokeAerodynamicMedianMicrons float64 `json:"wood_smoke_aerodynamic_median_um,omitempty"`
+	WoodSmokeGeometricStdDev          float64 `json:"wood_smoke_geometric_std_dev,omitempty"`
+
+	// Stage 3 absorber & flooding correlation selectors (D4).
+	AbsorberHTUBasis              string  `json:"absorber_htu_basis,omitempty"`
+	FloodingCorrelation           string  `json:"flooding_correlation,omitempty"`
+	CreditUpstreamHClPreScrub     bool    `json:"credit_upstream_hcl_prescrub,omitempty"`
+	PackingSpecificArea           float64 `json:"packing_specific_area_m2_m3,omitempty"`
+	PackingCriticalSurfaceTension float64 `json:"packing_critical_surface_tension_n_m,omitempty"`
+
+	// Optional NaCl chlorine partitioning fractions (summing to 1.0 when specified; default 1.0 HCl upper bound)
+	// and batch salt-packet charging schedule (Troy, Studio Potter).
+	SaltToHClFraction     float64 `json:"salt_to_hcl_fraction,omitempty"`
+	SaltToFumeFraction    float64 `json:"salt_to_fume_fraction,omitempty"`
+	SaltRetainedFraction  float64 `json:"salt_retained_fraction,omitempty"`
+	SaltChargeMassLbs     float64 `json:"salt_charge_mass_lbs,omitempty"`
+	SaltChargeIntervalMin float64 `json:"salt_charge_interval_min,omitempty"`
 }
 
 // DefaultVenturiDropletMicrons is the reference Stage 2 fine-atomized venturi droplet Sauter
@@ -196,7 +258,120 @@ func (d DesignInput) Validate() error {
 	if !isFinite(d.FiringDurationHours) || d.FiringDurationHours < 0 || d.FiringDurationHours > 168.0 {
 		return fmt.Errorf("firing_duration_hours must be finite and in [0, 168], got %v", d.FiringDurationHours)
 	}
+	switch d.KilnConstruction {
+	case "", KilnConstructionHardBrick, KilnConstructionSoftBrick, KilnConstructionCeramicFiber:
+	default:
+		return fmt.Errorf("kiln_construction must be %q, %q, %q, or empty, got %q",
+			KilnConstructionHardBrick, KilnConstructionSoftBrick, KilnConstructionCeramicFiber, d.KilnConstruction)
+	}
+	if !isFinite(d.CustomHeatLoadWattsPerCuFt) || d.CustomHeatLoadWattsPerCuFt < 0 || d.CustomHeatLoadWattsPerCuFt > 25000.0 {
+		return fmt.Errorf("custom_heat_load_w_cu_ft must be finite and in [0, 25000], got %v", d.CustomHeatLoadWattsPerCuFt)
+	}
+	switch d.QuenchSprayMode {
+	case "", QuenchSprayPrimaryPlusTrim, QuenchSprayFullyModulated, QuenchSprayFixedOpenLoop:
+	default:
+		return fmt.Errorf("quench_spray_mode must be %q, %q, %q, or empty, got %q",
+			QuenchSprayPrimaryPlusTrim, QuenchSprayFullyModulated, QuenchSprayFixedOpenLoop, d.QuenchSprayMode)
+	}
+	switch d.VenturiAtomizationMode {
+	case "", VenturiAtomizationFineHydraulicFog, VenturiAtomizationPassiveThroatShear, VenturiAtomizationTwinFluidAir:
+	default:
+		return fmt.Errorf("venturi_atomization_mode must be %q, %q, %q, or empty, got %q",
+			VenturiAtomizationFineHydraulicFog, VenturiAtomizationPassiveThroatShear, VenturiAtomizationTwinFluidAir, d.VenturiAtomizationMode)
+	}
+	if !isFinite(d.NaClDryMedianMicrons) || d.NaClDryMedianMicrons < 0 || d.NaClDryMedianMicrons > 20.0 {
+		return fmt.Errorf("nacl_dry_median_um must be finite and in [0, 20], got %v", d.NaClDryMedianMicrons)
+	}
+	if !isFinite(d.NaClGeometricStdDev) || (d.NaClGeometricStdDev != 0 && (d.NaClGeometricStdDev < 1.0 || d.NaClGeometricStdDev > 4.0)) {
+		return fmt.Errorf("nacl_geometric_std_dev must be 0 or in [1.0, 4.0], got %v", d.NaClGeometricStdDev)
+	}
+	if !isFinite(d.WoodSmokeAerodynamicMedianMicrons) || d.WoodSmokeAerodynamicMedianMicrons < 0 || d.WoodSmokeAerodynamicMedianMicrons > 20.0 {
+		return fmt.Errorf("wood_smoke_aerodynamic_median_um must be finite and in [0, 20], got %v", d.WoodSmokeAerodynamicMedianMicrons)
+	}
+	if !isFinite(d.WoodSmokeGeometricStdDev) || (d.WoodSmokeGeometricStdDev != 0 && (d.WoodSmokeGeometricStdDev < 1.0 || d.WoodSmokeGeometricStdDev > 4.0)) {
+		return fmt.Errorf("wood_smoke_geometric_std_dev must be 0 or in [1.0, 4.0], got %v", d.WoodSmokeGeometricStdDev)
+	}
+	switch d.AbsorberHTUBasis {
+	case "", AbsorberHTUOndaCentral, AbsorberHTUOndaPlus30, AbsorberHTUEmpiricalCornell:
+	default:
+		return fmt.Errorf("absorber_htu_basis must be %q, %q, %q, or empty, got %q",
+			AbsorberHTUOndaCentral, AbsorberHTUOndaPlus30, AbsorberHTUEmpiricalCornell, d.AbsorberHTUBasis)
+	}
+	switch d.FloodingCorrelation {
+	case "", FloodingCorrelationTurton, FloodingCorrelationEPAEq1_19:
+	default:
+		return fmt.Errorf("flooding_correlation must be %q, %q, or empty, got %q",
+			FloodingCorrelationTurton, FloodingCorrelationEPAEq1_19, d.FloodingCorrelation)
+	}
+	if !isFinite(d.PackingSpecificArea) || d.PackingSpecificArea < 0 || d.PackingSpecificArea > 2000.0 {
+		return fmt.Errorf("packing_specific_area_m2_m3 must be finite and in [0, 2000], got %v", d.PackingSpecificArea)
+	}
+	if !isFinite(d.PackingCriticalSurfaceTension) || d.PackingCriticalSurfaceTension < 0 || d.PackingCriticalSurfaceTension > 0.5 {
+		return fmt.Errorf("packing_critical_surface_tension_n_m must be finite and in [0, 0.5], got %v", d.PackingCriticalSurfaceTension)
+	}
+	if !isFinite(d.SaltToHClFraction) || !isFinite(d.SaltToFumeFraction) || !isFinite(d.SaltRetainedFraction) ||
+		d.SaltToHClFraction < 0 || d.SaltToFumeFraction < 0 || d.SaltRetainedFraction < 0 ||
+		d.SaltToHClFraction > 1.0 || d.SaltToFumeFraction > 1.0 || d.SaltRetainedFraction > 1.0 {
+		return fmt.Errorf("salt partition fractions must be finite and in [0, 1]")
+	}
+	splitSum := d.SaltToHClFraction + d.SaltToFumeFraction + d.SaltRetainedFraction
+	if splitSum > 0 && math.Abs(splitSum-1.0) > 1e-4 {
+		return fmt.Errorf("salt partition fractions (hcl=%.4f + fume=%.4f + retained=%.4f = %.4f) must sum to 1.0 when specified",
+			d.SaltToHClFraction, d.SaltToFumeFraction, d.SaltRetainedFraction, splitSum)
+	}
+	if !isFinite(d.SaltChargeMassLbs) || d.SaltChargeMassLbs < 0 || !isFinite(d.SaltChargeIntervalMin) || d.SaltChargeIntervalMin < 0 {
+		return fmt.Errorf("salt_charge_mass_lbs and salt_charge_interval_min must be finite and >= 0")
+	}
+	if (d.SaltChargeMassLbs > 0 && d.SaltChargeIntervalMin <= 0) || (d.SaltChargeIntervalMin > 0 && d.SaltChargeMassLbs <= 0) {
+		return fmt.Errorf("salt_charge_mass_lbs (%v) and salt_charge_interval_min (%v) must both be > 0 when batch charge schedule is specified",
+			d.SaltChargeMassLbs, d.SaltChargeIntervalMin)
+	}
+	if d.SaltChargeMassLbs > 0 && d.SaltChargeIntervalMin > 0 && d.SaltRateLbsPerHr > 0 {
+		derivedRate := d.SaltChargeMassLbs * (60.0 / d.SaltChargeIntervalMin)
+		if math.Abs(derivedRate-d.SaltRateLbsPerHr)/math.Max(derivedRate, 1e-6) > 0.02 {
+			return fmt.Errorf("salt_rate_lbs_per_hr (%.3f) disagrees with salt_charge_mass_lbs/salt_charge_interval_min (%.3f lbs every %.1f min = %.3f lbs/hr)",
+				d.SaltRateLbsPerHr, d.SaltChargeMassLbs, d.SaltChargeIntervalMin, derivedRate)
+		}
+	}
 	return nil
+}
+
+// EffectiveHeatLoadWattsPerCuFt returns the nominal reference peak thermal heat load [W/ft^3]
+// at 2400 F based on CustomHeatLoadWattsPerCuFt or KilnConstruction (Ward Burner Systems Cone 10 ranges).
+func (d DesignInput) EffectiveHeatLoadWattsPerCuFt() float64 {
+	if isFinite(d.CustomHeatLoadWattsPerCuFt) && d.CustomHeatLoadWattsPerCuFt > 0 {
+		return d.CustomHeatLoadWattsPerCuFt
+	}
+	switch d.KilnConstruction {
+	case KilnConstructionSoftBrick:
+		return RefSoftBrickWattsPerCuFt
+	case KilnConstructionCeramicFiber:
+		return RefCeramicFiberWattsPerCuFt
+	default:
+		return RefHardBrickWattsPerCuFt
+	}
+}
+
+// EffectiveSaltRateLbsPerHr returns the time-averaged NaCl charging rate [lbs/hr] across the
+// salting window, deriving it from SaltChargeMassLbs and SaltChargeIntervalMin when SaltRateLbsPerHr == 0.
+func (d DesignInput) EffectiveSaltRateLbsPerHr() float64 {
+	if d.SaltRateLbsPerHr > 0 {
+		return d.SaltRateLbsPerHr
+	}
+	if d.SaltChargeMassLbs > 0 && d.SaltChargeIntervalMin > 0 {
+		return d.SaltChargeMassLbs * (60.0 / d.SaltChargeIntervalMin)
+	}
+	return 0
+}
+
+// EffectiveChlorineSplit returns normalized fractions (fHCl, fFume, fRetained) summing to 1.0.
+// When no custom split is specified, it defaults to (1.0, 0.0, 0.0) as a conservative Stage 3 upper bound.
+func (d DesignInput) EffectiveChlorineSplit() (fHCl, fFume, fRetained float64) {
+	sum := d.SaltToHClFraction + d.SaltToFumeFraction + d.SaltRetainedFraction
+	if sum <= 0 {
+		return 1.0, 0.0, 0.0
+	}
+	return d.SaltToHClFraction / sum, d.SaltToFumeFraction / sum, d.SaltRetainedFraction / sum
 }
 
 // GasComposition holds flue gas species mole fractions and thermophysical state.
@@ -225,6 +400,161 @@ func (g GasComposition) SumMoleFractions() float64 {
 	return g.N2 + g.CO2 + g.H2O + g.O2 + g.HCl + g.SO2
 }
 
+// QuenchSpraySpec defines the physical Stage 1 spray header hardware, control valve characteristic,
+// turndown floor, and both continuous digital and discrete COTS mechanical low-flow interlock setpoints.
+type QuenchSpraySpec struct {
+	SprayMode              string  `json:"spray_mode"`
+	HeaderCapacityGPM      float64 `json:"header_capacity_gpm"`
+	PrimaryUnvalvedGPM     float64 `json:"primary_unvalved_gpm"`
+	TrimMaxGPM             float64 `json:"trim_max_gpm"`
+	PrimaryNozzleCount     int     `json:"primary_nozzle_count"`
+	TrimNozzleCount        int     `json:"trim_nozzle_count"`
+	RecommendedMinOutput   float64 `json:"recommended_min_output"`
+	FloorSprayGPM          float64 `json:"floor_spray_gpm"`
+	SteadySprayGPM         float64 `json:"steady_spray_gpm"`
+	SoftwareTripGPM        float64 `json:"software_trip_gpm"`
+	HardwareSwitchGPM      float64 `json:"hardware_switch_gpm"`
+	HardwareSwitchResetGPM float64 `json:"hardware_switch_reset_gpm"`
+	ValveCharacteristic    string  `json:"valve_characteristic"`
+	PrimaryMinPressurePSI  float64 `json:"primary_min_pressure_psi"`
+	FloorMultipleOfEvap    float64 `json:"floor_multiple_of_evap"`
+	SteadyMultipleOfEvap   float64 `json:"steady_multiple_of_evap"`
+	MaxMultipleOfEvap      float64 `json:"max_multiple_of_evap"`
+}
+
+// Discrete COTS brass/316SS high-temperature shuttle/piston flow switch decreasing-flow trip ratings
+// (Gems FS-380 / FS-480 / FS-200 & Dwyer V6 Flotect, rated >= 212 F; replaces 150 F-limited polypropylene FS-380P).
+var cotsFlowSwitchRatingsGPM = []float64{
+	0.10, 0.12, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60, 0.75, 0.90,
+	1.00, 1.25, 1.50, 1.75, 2.00, 2.25, 2.50, 3.00, 3.50, 4.00, 5.00,
+}
+
+// ComputeQuenchSpraySpec computes Stage 1 spray hardware capacities and flow-interlock setpoints
+// for any positive design evaporation rate [GPM] and QuenchSprayMode ("primary_plus_trim",
+// "fully_modulated", or "fixed_open_loop"), guaranteeing HeaderCapacityGPM >= FloorSprayGPM >
+// SoftwareTripGPM > evapGPM and HardwareSwitchResetGPM <= FloorSprayGPM.
+func ComputeQuenchSpraySpec(evapGPM float64, mode string) QuenchSpraySpec {
+	if !isFinite(evapGPM) || evapGPM <= 0 {
+		evapGPM = 0.5776
+	}
+	normMode := mode
+	switch normMode {
+	case QuenchSprayPrimaryPlusTrim, QuenchSprayFullyModulated, QuenchSprayFixedOpenLoop:
+	default:
+		normMode = QuenchSprayPrimaryPlusTrim
+	}
+
+	round3 := func(v float64) float64 { return math.Round(v*1000.0) / 1000.0 }
+	round2 := func(v float64) float64 { return math.Round(v*100.0) / 100.0 }
+
+	var spec QuenchSpraySpec
+	spec.SprayMode = normMode
+	spec.PrimaryMinPressurePSI = 60.0
+
+	switch normMode {
+	case QuenchSprayFullyModulated:
+		// Single spring-return fail-OPEN 4-20 mA linear valve throttling full 2.50x header;
+		// MinOutput >= 0.65 (>= 0.55 hydraulic atomization floor, dP >= 25 PSI) keeps FloorSprayGPM (~1.625x evap)
+		// strictly above COTS flow-switch reset hysteresis while preserving fine droplet atomization.
+		header := math.Max(0.55, round3(2.50*evapGPM))
+		minOut := 0.65
+		floor := round3(minOut * header)
+		steady := math.Max(floor+0.02, round3(math.Max(QuenchBaselineOversprayRatio, 1.92)*evapGPM))
+		if steady > header {
+			steady = header
+		}
+		nozz := int(math.Max(2, math.Ceil(header/0.75)))
+		spec.HeaderCapacityGPM = header
+		spec.PrimaryUnvalvedGPM = 0
+		spec.TrimMaxGPM = header
+		spec.PrimaryNozzleCount = 0
+		spec.TrimNozzleCount = nozz
+		spec.RecommendedMinOutput = minOut
+		spec.FloorSprayGPM = floor
+		spec.SteadySprayGPM = steady
+		spec.ValveCharacteristic = "linear_spring_return_fail_open_4_20mA"
+	case QuenchSprayFixedOpenLoop:
+		// Unmodulated constant-pressure 2.00x spray header (electromechanical_only / local_ceramic).
+		header := math.Max(0.35, round3(2.00*evapGPM))
+		nozz := int(math.Max(2, math.Ceil(header/0.75)))
+		spec.HeaderCapacityGPM = header
+		spec.PrimaryUnvalvedGPM = header
+		spec.TrimMaxGPM = 0
+		spec.PrimaryNozzleCount = nozz
+		spec.TrimNozzleCount = 0
+		spec.RecommendedMinOutput = 1.0
+		spec.FloorSprayGPM = header
+		spec.SteadySprayGPM = header
+		spec.ValveCharacteristic = "unvalved_constant_pressure_header"
+	default:
+		// primary_plus_trim: unvalved primary nozzle(s) at constant >=60 PSI (1.45x evap, >=0.30 GPM)
+		// + spring-return fail-OPEN 4-20 mA valved trim branch (1.05x evap, >=0.25 GPM) = 2.50x header.
+		primary := math.Max(0.30, round3(1.45*evapGPM))
+		trim := math.Max(0.25, round3(1.05*evapGPM))
+		header := round3(primary + trim)
+		minOut := 0.18
+		floor := round3(primary + minOut*trim)
+		// Steady bias (~0.45 on trim) delivers ~1.92x evap (>= QuenchBaselineOversprayRatio 1.80x).
+		steady := round3(primary + 0.45*trim)
+		pNozz := int(math.Max(1, math.Ceil(primary/0.75)))
+		tNozz := int(math.Max(1, math.Ceil(trim/0.75)))
+		spec.HeaderCapacityGPM = header
+		spec.PrimaryUnvalvedGPM = primary
+		spec.TrimMaxGPM = trim
+		spec.PrimaryNozzleCount = pNozz
+		spec.TrimNozzleCount = tNozz
+		spec.RecommendedMinOutput = minOut
+		spec.FloorSprayGPM = floor
+		spec.SteadySprayGPM = steady
+		spec.ValveCharacteristic = "linear_spring_return_fail_open_4_20mA_trim"
+	}
+
+	// Continuous software / inline digital flowmeter low-flow interlock setpoint:
+	// Strictly >= max(0.10, 1.15 * evapGPM) (ceiling-rounded to 0.01 GPM) and strictly < FloorSprayGPM.
+	softTrip := math.Max(0.10, math.Ceil(LowWaterTripEvapMultiplier*evapGPM*100.0-1e-9)/100.0)
+	if softTrip <= evapGPM {
+		softTrip = round2(evapGPM + 0.02)
+	}
+	if softTrip >= spec.FloorSprayGPM {
+		softTrip = round3(0.5 * (evapGPM + spec.FloorSprayGPM))
+	}
+	spec.SoftwareTripGPM = softTrip
+
+	// Snap discrete COTS brass/316SS shuttle/piston backup switch rating (Gems FS-380 ~10% reset
+	// hysteresis, min 0.025 GPM) so FloorSprayGPM > HardwareSwitchResetGPM > HardwareSwitchGPM > SoftwareTripGPM
+	// (and PrimaryUnvalvedGPM > HardwareSwitchResetGPM on primary_plus_trim).
+	maxSafeReset := 0.96 * spec.FloorSprayGPM
+	if normMode == QuenchSprayPrimaryPlusTrim && spec.PrimaryUnvalvedGPM > 0 {
+		maxSafeReset = math.Min(maxSafeReset, 0.96*spec.PrimaryUnvalvedGPM)
+	}
+	var chosenHW, chosenReset float64
+	for _, r := range cotsFlowSwitchRatingsGPM {
+		if r <= spec.SoftwareTripGPM {
+			continue
+		}
+		resetFlow := round3(r + math.Max(0.025, 0.10*r))
+		if resetFlow <= maxSafeReset {
+			chosenHW = r
+			chosenReset = resetFlow
+		}
+	}
+	if chosenHW <= spec.SoftwareTripGPM {
+		// Adjustable piston flow-switch setting when evapGPM exceeds fixed orifice table.
+		upper := 0.87 * spec.FloorSprayGPM
+		if normMode == QuenchSprayPrimaryPlusTrim && spec.PrimaryUnvalvedGPM > 0 {
+			upper = math.Min(upper, 0.87*spec.PrimaryUnvalvedGPM)
+		}
+		chosenHW = round3(0.5 * (spec.SoftwareTripGPM + upper))
+		chosenReset = round3(chosenHW + math.Max(0.025, 0.10*chosenHW))
+	}
+	spec.HardwareSwitchGPM = chosenHW
+	spec.HardwareSwitchResetGPM = chosenReset
+	spec.FloorMultipleOfEvap = round2(spec.FloorSprayGPM / evapGPM)
+	spec.SteadyMultipleOfEvap = round2(spec.SteadySprayGPM / evapGPM)
+	spec.MaxMultipleOfEvap = round2(spec.HeaderCapacityGPM / evapGPM)
+	return spec
+}
+
 // QuenchResult captures Stage 1 (316L SS Adiabatic Spray Quench Tower) sizing and thermal performance.
 type QuenchResult struct {
 	InletTemp          Kelvin            `json:"inlet_temp_k"`
@@ -236,6 +566,7 @@ type QuenchResult struct {
 	TotalSprayWater    CubicMetersPerSec `json:"total_spray_water_m3_s"`
 	TotalSprayWaterGPM float64           `json:"total_spray_water_gpm"`
 	OversprayFactor    float64           `json:"overspray_factor"`
+	SprayHardware      QuenchSpraySpec   `json:"spray_hardware"`
 	TowerDiameter      Meters            `json:"tower_diameter_m"`
 	TowerHeight        Meters            `json:"tower_height_m"`
 	WallThickness      Meters            `json:"wall_thickness_m"`
@@ -293,11 +624,16 @@ type VenturiResult struct {
 	// OverallNaClFumeEfficiency is fractional collection efficiency on [0, 1] for hydrophilic NaCl fume (d_g=0.55 um, f=0.50).
 	OverallNaClFumeEfficiency float64 `json:"overall_nacl_fume_efficiency"`
 	// OverallWoodSmokePM25Efficiency is fractional collection efficiency on [0, 1] for Kleeman (1999)
-	// hydrophobic submicron wood-smoke soot PM2.5 (d_g=0.30 um, sigma_g=1.75, rho=1800 kg/m^3, f=0.25).
-	OverallWoodSmokePM25Efficiency float64 `json:"overall_wood_smoke_pm25_efficiency"`
-	PressureDrop                   Pascal  `json:"pressure_drop_pa"`
-	PressureDropInWC               float64 `json:"pressure_drop_in_wc"`
-	Material                       string  `json:"material"`
+	// hydrophobic submicron wood-smoke soot PM2.5.
+	OverallWoodSmokePM25Efficiency       float64 `json:"overall_wood_smoke_pm25_efficiency"`
+	AtomizationMode                      string  `json:"atomization_mode,omitempty"`
+	DimensionlessThroatLength            float64 `json:"dimensionless_throat_length,omitempty"`
+	NaClCaptureLowEfficiency             float64 `json:"nacl_capture_low_efficiency,omitempty"`
+	NaClCaptureHighEfficiency            float64 `json:"nacl_capture_high_efficiency,omitempty"`
+	WoodSmokeCaptureKleemanLowEfficiency float64 `json:"wood_smoke_kleeman_low_efficiency,omitempty"`
+	PressureDrop                         Pascal  `json:"pressure_drop_pa"`
+	PressureDropInWC                     float64 `json:"pressure_drop_in_wc"`
+	Material                             string  `json:"material"`
 }
 
 // PackedBedResult captures Stage 3 (CPVC/PP Counter-Current Packed-Bed HCl Absorber & Chevron Demister).
@@ -319,24 +655,34 @@ type PackedBedResult struct {
 	HClInletPPM     float64     `json:"hcl_inlet_ppm"`
 	HClOutletPPM    float64     `json:"hcl_outlet_ppm"`
 	// HClRemovalEfficiency is fractional HCl absorption efficiency on [0, 1] (target >= 0.98).
-	HClRemovalEfficiency     float64           `json:"hcl_removal_efficiency"`
-	SO2InletPPM              float64           `json:"so2_inlet_ppm,omitempty"`
-	SO2OutletPPM             float64           `json:"so2_outlet_ppm,omitempty"`
-	SO2RemovalEfficiency     float64           `json:"so2_removal_efficiency,omitempty"`
-	SulfurAcidDewPointF      float64           `json:"sulfur_acid_dew_point_f,omitempty"`
-	NaHCO3ConsumptionKgPerHr float64           `json:"nahco3_consumption_kg_hr"`
-	NaHCO3HClKgPerHr         float64           `json:"nahco3_hcl_kg_per_hr,omitempty"`
-	NaHCO3SO2KgPerHr         float64           `json:"nahco3_so2_kg_per_hr,omitempty"`
-	RecirculationFlow        CubicMetersPerSec `json:"recirculation_flow_m3_s"`
-	RecirculationFlowGPM     float64           `json:"recirculation_flow_gpm"`
-	SumpPH                   float64           `json:"sump_ph"`
-	SumpVolume               CubicMeters       `json:"sump_volume_m3"`
-	BedPressureDrop          Pascal            `json:"bed_pressure_drop_pa"`
-	DemisterPressureDrop     Pascal            `json:"demister_pressure_drop_pa"`
-	DemisterHeight           Meters            `json:"demister_height_m"`
-	TotalPressureDrop        Pascal            `json:"total_pressure_drop_pa"`
-	TotalPressureDropInWC    float64           `json:"total_pressure_drop_in_wc"`
-	Material                 string            `json:"material"`
+	HClRemovalEfficiency          float64           `json:"hcl_removal_efficiency"`
+	HTUBasis                      string            `json:"htu_basis,omitempty"`
+	FloodingBasis                 string            `json:"flooding_basis,omitempty"`
+	WettedAreaFraction            float64           `json:"wetted_area_fraction,omitempty"`
+	HTUCentral                    Meters            `json:"htu_central_m,omitempty"`
+	HTUPlus30                     Meters            `json:"htu_plus30_m,omitempty"`
+	HClOutletCentralPPM           float64           `json:"hcl_outlet_central_ppm,omitempty"`
+	HClOutletPlus30PPM            float64           `json:"hcl_outlet_plus30_ppm,omitempty"`
+	UpstreamHClPreScrubEfficiency float64           `json:"upstream_hcl_prescrub_efficiency,omitempty"`
+	ColumnToPackingRatio          float64           `json:"column_to_packing_ratio,omitempty"`
+	HClGasDiffusivityM2S          float64           `json:"hcl_gas_diffusivity_m2_s,omitempty"`
+	SO2InletPPM                   float64           `json:"so2_inlet_ppm,omitempty"`
+	SO2OutletPPM                  float64           `json:"so2_outlet_ppm,omitempty"`
+	SO2RemovalEfficiency          float64           `json:"so2_removal_efficiency,omitempty"`
+	SulfurAcidDewPointF           float64           `json:"sulfur_acid_dew_point_f,omitempty"`
+	NaHCO3ConsumptionKgPerHr      float64           `json:"nahco3_consumption_kg_hr"`
+	NaHCO3HClKgPerHr              float64           `json:"nahco3_hcl_kg_per_hr,omitempty"`
+	NaHCO3SO2KgPerHr              float64           `json:"nahco3_so2_kg_per_hr,omitempty"`
+	RecirculationFlow             CubicMetersPerSec `json:"recirculation_flow_m3_s"`
+	RecirculationFlowGPM          float64           `json:"recirculation_flow_gpm"`
+	SumpPH                        float64           `json:"sump_ph"`
+	SumpVolume                    CubicMeters       `json:"sump_volume_m3"`
+	BedPressureDrop               Pascal            `json:"bed_pressure_drop_pa"`
+	DemisterPressureDrop          Pascal            `json:"demister_pressure_drop_pa"`
+	DemisterHeight                Meters            `json:"demister_height_m"`
+	TotalPressureDrop             Pascal            `json:"total_pressure_drop_pa"`
+	TotalPressureDropInWC         float64           `json:"total_pressure_drop_in_wc"`
+	Material                      string            `json:"material"`
 }
 
 // CurvePoint represents a single (flow, static pressure) point on a fan or system resistance curve.
@@ -470,13 +816,20 @@ func (b *BOM) RecalculateTotals() {
 
 // --- Active Control & Hardware Abstraction Layer (HAL) types ---
 
-// Standard fail-safe interlock trip reasons.
+// Standard fail-safe interlock trip and non-tripping warning reasons.
 const (
 	TripNone           = ""
 	TripHighQuenchTemp = "HIGH_QUENCH_OUTLET_TEMP"
 	TripWaterLoss      = "QUENCH_WATER_LOSS"
 	TripSensorFault    = "SENSOR_FAULT"
 	TripOverDraft      = "EXCESSIVE_DRAFT"
+	TripDamperFault    = "BYPASS_DAMPER_FAULT"
+	TripLatchRestored  = "LATCH_RESTORED_ON_RESTART"
+	TripLatchCorrupt   = "LATCH_STATE_CORRUPT"
+
+	WarnSumpPH         = "SUMP_PH_OUT_OF_RANGE"
+	WarnLossOfDraft    = "LOSS_OF_DRAFT"
+	WarnLowSprayMargin = "LOW_SPRAY_MARGIN"
 )
 
 // SensorReadings holds a timestamped snapshot of scrubber field instrumentation.
@@ -489,6 +842,8 @@ type SensorReadings struct {
 	WaterFlowGPM        float64           `json:"water_flow_gpm"`
 	SumpPH              float64           `json:"sump_ph"`
 	BlowerSpeedFraction float64           `json:"blower_speed_fraction"`
+	BypassDamperOpen    *bool             `json:"bypass_damper_open,omitempty"`
+	HeartbeatCounter    *uint16           `json:"heartbeat_counter,omitempty"`
 	Timestamp           time.Time         `json:"timestamp"`
 }
 
@@ -522,16 +877,23 @@ type SafetyLimits struct {
 	// MinSumpPH is the low-pH dosing warning bound (warning only, does not trip bypass).
 	MinSumpPH float64 `json:"min_sump_ph"`
 	// MaxSumpPH is the high-pH dosing warning bound (warning only, does not trip bypass).
-	MaxSumpPH           float64       `json:"max_sump_ph"`
-	SensorFaultTimeout  time.Duration `json:"sensor_fault_timeout_ns"`
-	MaxDraftMagnitudePa Pascal        `json:"max_draft_magnitude_pa"`
+	MaxSumpPH                 float64       `json:"max_sump_ph"`
+	SensorFaultTimeout        time.Duration `json:"sensor_fault_timeout_ns"`
+	MaxDraftMagnitudePa       Pascal        `json:"max_draft_magnitude_pa"`
+	LossOfDraftDelay          time.Duration `json:"loss_of_draft_delay_ns,omitempty"`
+	DamperOpenTransitTimeout  time.Duration `json:"damper_open_transit_timeout_ns,omitempty"`
+	DamperCloseTransitTimeout time.Duration `json:"damper_close_transit_timeout_ns,omitempty"`
 }
 
-// DefaultSafetyLimits returns conservative fail-safe limits for a 316L/CPVC kiln scrubber.
+// MaxEquipmentQuenchOutletTempF is the ASTM F441 Schedule 80 CPVC maximum continuous service
+// temperature limit (200.0 F / 366.4833 K, Spears Mfg. 80C-2-0620).
+const MaxEquipmentQuenchOutletTempF = 200.0
+
+// DefaultSafetyLimits returns conservative fail-safe limits for a 24 cu.ft. 316L/CPVC kiln scrubber.
 func DefaultSafetyLimits() SafetyLimits {
 	return SafetyLimits{
-		MaxQuenchOutletTemp: FahrenheitToKelvin(200.0), // 366.48 K ASTM F441 CPVC protection threshold (matches hardwired 200 F snap-disc)
-		MinWaterFlow:        GPMToCubicMetersPerSec(0.25),
+		MaxQuenchOutletTemp: FahrenheitToKelvin(MaxEquipmentQuenchOutletTempF), // 366.48 K ASTM F441 CPVC protection threshold
+		MinWaterFlow:        GPMToCubicMetersPerSec(0.66),                      // 1.15x reference 24 cu.ft. evaporation (0.578 GPM)
 		MinSumpPH:           6.5,
 		MaxSumpPH:           9.5,
 		SensorFaultTimeout:  5 * time.Second,
@@ -539,13 +901,16 @@ func DefaultSafetyLimits() SafetyLimits {
 	}
 }
 
-// Validate checks that SafetyLimits are finite and physically consistent.
+// Validate checks that SafetyLimits are finite, bounded within physical equipment ratings, and consistent.
 func (s SafetyLimits) Validate() error {
-	if !isFinite(float64(s.MaxQuenchOutletTemp)) || s.MaxQuenchOutletTemp <= 273.15 || s.MaxQuenchOutletTemp > 500.0 {
-		return fmt.Errorf("max_quench_outlet_temp_k must be finite and in (273.15, 500], got %v", s.MaxQuenchOutletTemp)
+	maxAllowedTempK := FahrenheitToKelvin(MaxEquipmentQuenchOutletTempF) + 1e-5 // +1e-5 K avoids 1-ULP IEEE-754 JSON rounding rejection
+	if !isFinite(float64(s.MaxQuenchOutletTemp)) || s.MaxQuenchOutletTemp <= 273.15 || s.MaxQuenchOutletTemp > maxAllowedTempK {
+		return fmt.Errorf("max_quench_outlet_temp_k must be finite and in (273.15, %.4f] (<= %.1f F CPVC rating), got %v",
+			maxAllowedTempK, MaxEquipmentQuenchOutletTempF, s.MaxQuenchOutletTemp)
 	}
-	if !isFinite(float64(s.MinWaterFlow)) || s.MinWaterFlow <= 0 {
-		return fmt.Errorf("min_water_flow_m3_s must be finite and > 0, got %v", s.MinWaterFlow)
+	minAllowedFlow := GPMToCubicMetersPerSec(0.05)
+	if !isFinite(float64(s.MinWaterFlow)) || s.MinWaterFlow < minAllowedFlow {
+		return fmt.Errorf("min_water_flow_m3_s must be finite and >= 0.05 GPM (%v m^3/s), got %v", minAllowedFlow, s.MinWaterFlow)
 	}
 	if !isFinite(s.MinSumpPH) || !isFinite(s.MaxSumpPH) || s.MinSumpPH < 0 || s.MaxSumpPH > 14.0 || s.MinSumpPH >= s.MaxSumpPH {
 		return fmt.Errorf("sump pH bounds must be finite with 0 <= min < max <= 14, got [%v, %v]", s.MinSumpPH, s.MaxSumpPH)
@@ -553,8 +918,16 @@ func (s SafetyLimits) Validate() error {
 	if s.SensorFaultTimeout <= 0 || s.SensorFaultTimeout > 5*time.Minute {
 		return fmt.Errorf("sensor_fault_timeout_ns must be in (0, 5m], got %v", s.SensorFaultTimeout)
 	}
-	if !isFinite(float64(s.MaxDraftMagnitudePa)) || s.MaxDraftMagnitudePa <= 0 {
-		return fmt.Errorf("max_draft_magnitude_pa must be finite and > 0, got %v", s.MaxDraftMagnitudePa)
+	maxAllowedDraftPa := InWCToPascal(5.0)
+	if !isFinite(float64(s.MaxDraftMagnitudePa)) || s.MaxDraftMagnitudePa <= 0 || s.MaxDraftMagnitudePa > maxAllowedDraftPa {
+		return fmt.Errorf("max_draft_magnitude_pa must be finite and in (0, %.2f], got %v", maxAllowedDraftPa, s.MaxDraftMagnitudePa)
+	}
+	if s.LossOfDraftDelay < 0 || s.LossOfDraftDelay > 10*time.Minute {
+		return fmt.Errorf("loss_of_draft_delay_ns must be in [0, 10m], got %v", s.LossOfDraftDelay)
+	}
+	if s.DamperOpenTransitTimeout < 0 || s.DamperOpenTransitTimeout > 10*time.Minute ||
+		s.DamperCloseTransitTimeout < 0 || s.DamperCloseTransitTimeout > 10*time.Minute {
+		return fmt.Errorf("damper transit timeouts must be in [0, 10m]")
 	}
 	return nil
 }
@@ -621,24 +994,32 @@ func TimeConstToCutoffHz(tau time.Duration) float64 {
 // DraftFilterTimeConst tracks the equivalent tau = 1/(2*pi*fc). Call Sync() after mutating
 // TargetDraftInWC or DraftFilterCutoffHz directly, or use SetTargetDraftInWC().
 type ControlConfig struct {
-	TargetDraftInWC      float64       `json:"target_draft_in_wc"`
-	TargetDraftPa        Pascal        `json:"target_draft_pa"`
-	DraftPID             PIDGains      `json:"draft_pid"`
-	QuenchPID            PIDGains      `json:"quench_pid"`
-	DraftFilterCutoffHz  float64       `json:"draft_filter_cutoff_hz"`
-	DraftFilterTimeConst time.Duration `json:"draft_filter_time_const_ns"`
-	QuenchSetpoint       Kelvin        `json:"quench_setpoint_k"`
-	LoopInterval         time.Duration `json:"loop_interval_ns"`
-	Safety               SafetyLimits  `json:"safety"`
+	TargetDraftInWC         float64       `json:"target_draft_in_wc"`
+	TargetDraftPa           Pascal        `json:"target_draft_pa"`
+	DraftPID                PIDGains      `json:"draft_pid"`
+	QuenchPID               PIDGains      `json:"quench_pid"`
+	DraftFilterCutoffHz     float64       `json:"draft_filter_cutoff_hz"`
+	DraftFilterTimeConst    time.Duration `json:"draft_filter_time_const_ns"`
+	QuenchSetpoint          Kelvin        `json:"quench_setpoint_k"`
+	LoopInterval            time.Duration `json:"loop_interval_ns"`
+	Safety                  SafetyLimits  `json:"safety"`
+	LatchStatePath          string        `json:"latch_state_path,omitempty"`
+	QuenchSprayMode         string        `json:"quench_spray_mode,omitempty"`
+	DesignEvaporationGPM    float64       `json:"design_evaporation_gpm,omitempty"`
+	DesignInletTempK        Kelvin        `json:"design_inlet_temp_k,omitempty"`
+	DesignAdiabaticSatTempK Kelvin        `json:"design_adiabatic_sat_temp_k,omitempty"`
+	PrimaryUnvalvedGPM      float64       `json:"primary_unvalved_gpm,omitempty"`
+	HeaderCapacityGPM       float64       `json:"header_capacity_gpm,omitempty"`
 }
 
-// Control-loop engineering constants for draft back-calculation anti-windup (Astrom & Murray 2008,
-// Feedback Systems, Ch. 6 & Ch. 11) and Stage 1 quench feedforward overspray + high-temperature
-// override (Santoleri, Reynolds & Theodore 2000, Introduction to Hazardous Waste Incineration, Ch. 9).
+// Control-loop engineering constants for draft back-calculation anti-windup (Astrom 2002,
+// Control System Design lecture notes, Ch. 6, pp. 229-231; Astrom & Murray 2008, Feedback Systems,
+// Ch. 11, pp. 11-16 to 11-18) and Stage 1 quench feedforward overspray + high-temperature override
+// (Santoleri, Reynolds & Theodore 2000, Introduction to Hazardous Waste Incineration, Ch. 9).
 const (
-	DraftAntiWindUpTrackingTimeSec  = 1.0  // 1.0 s back-calculation tracking time constant T_t = 1/(K_i * K_aw)
+	DraftAntiWindUpTrackingTimeSec  = 1.0  // 1.0 s back-calculation tracking time constant T_t = 1/(K_i * K_aw) (Astrom 2002, Ch. 6)
 	QuenchAntiWindUpTrackingTimeSec = 0.5  // 0.5 s upper-clamp tracking time constant for high-temp surge override
-	QuenchBaselineOversprayRatio    = 1.80 // Target baseline spray floor as a multiple of steady design evaporation
+	QuenchBaselineOversprayRatio    = 1.80 // Target baseline spray floor/steady target multiple of design evaporation
 )
 
 // DefaultControlConfig returns baseline tuning for closed-loop kiln draft and quench control.
@@ -646,7 +1027,7 @@ func DefaultControlConfig() ControlConfig {
 	targetDraftInWC := -0.05
 	cutoffHz := 0.5
 	draftKi := 0.015
-	quenchKi := 0.05
+	quenchKi := 0.06
 	return ControlConfig{
 		TargetDraftInWC: targetDraftInWC,
 		TargetDraftPa:   InWCToPascal(targetDraftInWC),
@@ -662,10 +1043,10 @@ func DefaultControlConfig() ControlConfig {
 		QuenchPID: PIDGains{
 			Kp:                        0.15,
 			Ki:                        quenchKi,
-			Kd:                        0.005,
-			MinOutput:                 0.35, // >= 0.875 GPM on 2.5 GPM header; baseline feedforward holds ~0.52 (~2.2x ref evap)
+			Kd:                        0.0, // Zeroed per D2 to avoid derivative noise/kick on 15-60 s electric actuators
+			MinOutput:                 0.35,
 			MaxOutput:                 1.0,
-			AntiWindUpGain:            1.0 / (quenchKi * QuenchAntiWindUpTrackingTimeSec), // 40.0 K/unit -> T_t = 0.5 s at upper clamp
+			AntiWindUpGain:            math.Round((1.0/(quenchKi*QuenchAntiWindUpTrackingTimeSec))*100.0) / 100.0,
 			DerivativeFilterTimeConst: 500 * time.Millisecond,
 		},
 		DraftFilterCutoffHz:  cutoffHz,
@@ -747,12 +1128,74 @@ func (c ControlConfig) Validate() error {
 	if err := c.QuenchPID.Validate("quench_pid"); err != nil {
 		return err
 	}
+	switch c.QuenchSprayMode {
+	case "", QuenchSprayPrimaryPlusTrim, QuenchSprayFullyModulated, QuenchSprayFixedOpenLoop:
+	default:
+		return fmt.Errorf("quench_spray_mode must be %q, %q, %q, or empty, got %q",
+			QuenchSprayPrimaryPlusTrim, QuenchSprayFullyModulated, QuenchSprayFixedOpenLoop, c.QuenchSprayMode)
+	}
+	if !isFinite(c.DesignEvaporationGPM) || c.DesignEvaporationGPM < 0 ||
+		!isFinite(c.PrimaryUnvalvedGPM) || c.PrimaryUnvalvedGPM < 0 ||
+		!isFinite(c.HeaderCapacityGPM) || c.HeaderCapacityGPM < 0 {
+		return fmt.Errorf("quench flow design parameters must be finite and >= 0")
+	}
+	if c.HeaderCapacityGPM > 0 && c.PrimaryUnvalvedGPM > c.HeaderCapacityGPM+1e-6 {
+		return fmt.Errorf("primary_unvalved_gpm (%.3f) cannot exceed header_capacity_gpm (%.3f)",
+			c.PrimaryUnvalvedGPM, c.HeaderCapacityGPM)
+	}
+	if c.DesignEvaporationGPM > 0 {
+		tripGPM := c.Safety.MinWaterFlow.GPM()
+		if tripGPM <= c.DesignEvaporationGPM+1e-6 {
+			return fmt.Errorf("safety.min_water_flow (%.3f GPM) must exceed design_evaporation_gpm (%.3f GPM)",
+				tripGPM, c.DesignEvaporationGPM)
+		}
+		if c.HeaderCapacityGPM > 0 {
+			floorGPM := c.FloorFlowGPM()
+			if floorGPM <= tripGPM+1e-6 {
+				return fmt.Errorf("quench spray floor flow (%.3f GPM at min_output=%.2f) must exceed safety.min_water_flow (%.3f GPM)",
+					floorGPM, c.QuenchPID.MinOutput, tripGPM)
+			}
+		}
+	}
 	return nil
+}
+
+// FloorFlowGPM returns the physical quench spray flow [GPM] delivered at QuenchPID.MinOutput
+// when HeaderCapacityGPM > 0 (or 0 if no physical header is attached).
+func (c ControlConfig) FloorFlowGPM() float64 {
+	if c.HeaderCapacityGPM <= 0 {
+		return 0
+	}
+	if c.QuenchSprayMode == QuenchSprayFixedOpenLoop {
+		return c.HeaderCapacityGPM
+	}
+	trimMax := math.Max(0, c.HeaderCapacityGPM-c.PrimaryUnvalvedGPM)
+	return c.PrimaryUnvalvedGPM + c.QuenchPID.MinOutput*trimMax
+}
+
+// FlowForValveCommand converts a dimensionless valve command u in [0, 1] into physical spray flow [GPM]
+// when HeaderCapacityGPM > 0.
+func (c ControlConfig) FlowForValveCommand(u float64) float64 {
+	if c.HeaderCapacityGPM <= 0 {
+		return 0
+	}
+	if c.QuenchSprayMode == QuenchSprayFixedOpenLoop {
+		return c.HeaderCapacityGPM
+	}
+	if u < 0 {
+		u = 0
+	} else if u > 1 {
+		u = 1
+	}
+	trimMax := math.Max(0, c.HeaderCapacityGPM-c.PrimaryUnvalvedGPM)
+	return c.PrimaryUnvalvedGPM + u*trimMax
 }
 
 // ControlStatus captures live telemetry from an active controller tick.
 type ControlStatus struct {
 	State             string           `json:"state"`
+	WarningReason     string           `json:"warning_reason,omitempty"`
+	WarningReasons    []string         `json:"warning_reasons,omitempty"`
 	FilteredDraftPa   Pascal           `json:"filtered_draft_pa"`
 	FilteredDraftInWC float64          `json:"filtered_draft_in_wc"`
 	Readings          SensorReadings   `json:"readings"`

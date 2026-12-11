@@ -279,6 +279,12 @@ func assessElectrical(project StudioProject, design model.ScrubberDesign) Electr
 		diluterA120 = diluterAmps120V(design)
 		diluterNote = fmt.Sprintf(" Includes +%.1f A (120V) downstream plume diluter load.", diluterA120)
 	}
+	reclaimerA240 := 0.0
+	if project.IsDeluxe() && project.DeluxeCondensingReclaimer {
+		eco := computeDeluxeEcoPhysics(project, design)
+		reclaimerA240 = eco.condAmps240V
+		diluterNote += fmt.Sprintf(" Includes +%.1f A (%.2f kW @ 240V) outdoor dry-cooler & hydronic reclaimer pump load.", reclaimerA240, eco.condParasiticKW)
+	}
 
 	// NEC 430.122(A): VFD line-side conductors must be sized >= 125% of VFD rated 1-phase
 	// input current (not motor FLC), plus auxiliary recirc pump & control loads.
@@ -325,8 +331,13 @@ func assessElectrical(project StudioProject, design model.ScrubberDesign) Electr
 
 	// Single-leg ampacity: a 120V plume diluter draws full diluterA120 on its 120V hot leg
 	// (never halve it onto a 240V 2-wire VFD branch circuit); feed via a dedicated 120V leg/breaker.
+	// When DeluxeCondensingReclaimer is active, the 240V outdoor fin-fan dry cooler + glycol pump
+	// forces 240V service and adds reclaimerA240 directly to total panel feeder ampacity.
+	if reclaimerA240 > 0 && reqV < 240 {
+		reqV = 240
+	}
 	diluterCircuitA := diluterA120
-	reqAmps := round1(1.25*vfdRatedInputA + auxAmps + diluterCircuitA)
+	reqAmps := round1(1.25*vfdRatedInputA + auxAmps + diluterCircuitA + reclaimerA240)
 
 	var circuitLabel string
 	var fits bool
@@ -392,10 +403,6 @@ func assessElectrical(project StudioProject, design model.ScrubberDesign) Electr
 func assessWater(project StudioProject, design model.ScrubberDesign) WaterAssessment {
 	reqGPM := round2(design.Quench.TotalSprayWaterGPM)
 	evapGPM := design.Quench.EvaporatedWaterGPM
-	blowdownGPM := 0.03
-	if project.VaporGlazeMode == VaporGlazeSalt {
-		blowdownGPM = 0.08
-	}
 	sumpFillGal := math.Max(25.0, float64(design.PackedBed.SumpVolume)/model.CubicMetersPerUSGallon)
 	steamNote := ""
 	if project.IsLocalCeramic() && project.IsSteamEjector() {
@@ -421,7 +428,10 @@ func assessWater(project StudioProject, design model.ScrubberDesign) WaterAssess
 	}
 	loadFactor := EffectiveFiringLoadFactor(design.Input)
 	evapGal := round1(evapGPM * 60.0 * project.FiringDurationHours * loadFactor)
-	totalGal := round1(sumpFillGal + evapGPM*60.0*project.FiringDurationHours*loadFactor + blowdownGPM*60.0*project.FiringDurationHours)
+	// Closed-loop studio scrubbers operate as zero-continuous-blowdown batch sumps:
+	// first-firing peak water = initial sump charge + firing evaporation (multi-firing
+	// amortized average in RecirculationPlan amortizes the sump fill across FiringsBeforeFullDump).
+	totalGal := round1(sumpFillGal + evapGal)
 
 	const ipc608Note = " MANDATORY (IPC Section 608): isolate potable water via an engineered Air Gap (>=1\" above break-tank overflow rim, IPC 608.15.1) or certified ASSE 1013 RPZ backflow preventer — never connect a garden hose directly to a pressurized chemical manifold or submerged float valve."
 	status := StatusOK
@@ -429,12 +439,12 @@ func assessWater(project StudioProject, design model.ScrubberDesign) WaterAssess
 	switch {
 	case reqGPM > project.GardenHoseGPM:
 		status = StatusActionNeeded
-		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) exceeds your %.1f GPM supply. Add a dedicated 3/4\" supply or break/buffer tank (~%.0f gal total / %.1f gal evaporated per %.0f-hr firing at %.0f%% load factor).%s%s", reqGPM, project.GardenHoseGPM, totalGal, evapGal, project.FiringDurationHours, loadFactor*100.0, steamNote, ipc608Note)
+		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) exceeds your %.1f GPM supply. Add a dedicated 3/4\" supply or break/buffer tank (~%.0f gal first-firing peak = %.0f gal sump fill + %.1f gal evaporated per %.0f-hr firing at %.0f%% load factor; zero continuous blowdown).%s%s", reqGPM, project.GardenHoseGPM, totalGal, sumpFillGal, evapGal, project.FiringDurationHours, loadFactor*100.0, steamNote, ipc608Note)
 	case reqGPM > 0.70*project.GardenHoseGPM:
 		status = StatusCaution
-		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) uses >70%% of your %.1f GPM supply — avoid sharing the spigot during firing (~%.0f gal total / %.1f gal evaporated per %.0f-hr firing at %.0f%% load factor).%s%s", reqGPM, project.GardenHoseGPM, totalGal, evapGal, project.FiringDurationHours, loadFactor*100.0, steamNote, ipc608Note)
+		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) uses >70%% of your %.1f GPM supply — avoid sharing the spigot during firing (~%.0f gal first-firing peak = %.0f gal sump fill + %.1f gal evaporated per %.0f-hr firing at %.0f%% load factor; zero continuous blowdown).%s%s", reqGPM, project.GardenHoseGPM, totalGal, sumpFillGal, evapGal, project.FiringDurationHours, loadFactor*100.0, steamNote, ipc608Note)
 	default:
-		summary = fmt.Sprintf("Water flow capacity OK: %.2f GPM peak spray (%.2f GPM peak evaporated) vs %.1f GPM available; ~%.0f gal total (%.1f gal evaporated at %.0f%% firing load factor) per %.0f-hr firing (closed-loop recirculation cuts makeup water 70-85%% vs once-through).%s%s", reqGPM, evapGPM, project.GardenHoseGPM, totalGal, evapGal, loadFactor*100.0, project.FiringDurationHours, steamNote, ipc608Note)
+		summary = fmt.Sprintf("Water flow capacity OK: %.2f GPM peak spray (%.2f GPM peak evaporated) vs %.1f GPM available; ~%.0f gal first-firing peak (%.0f gal sump fill + %.1f gal evaporated at %.0f%% firing load factor, zero continuous blowdown) per %.0f-hr firing (closed-loop recirculation cuts makeup water 70-85%% vs once-through).%s%s", reqGPM, evapGPM, project.GardenHoseGPM, totalGal, sumpFillGal, evapGal, loadFactor*100.0, project.FiringDurationHours, steamNote, ipc608Note)
 	}
 
 	return WaterAssessment{
@@ -444,6 +454,49 @@ func assessWater(project StudioProject, design model.ScrubberDesign) WaterAssess
 		TotalFiringGallons: totalGal,
 		Summary:            summary,
 	}
+}
+
+// computeUFCRadialBlowerDBA3Ft computes the unsilenced near-field (3 ft = 0.9144 m)
+// A-weighted Sound Pressure Level [dBA] of an industrial centrifugal radial-blade
+// pressure blower using UFC 3-450-01 (Noise and Vibration Control, 2018, Appendix B,
+// Eq. B-5 & Table B-13; ASHRAE HVAC Applications Ch. 49):
+//
+//	L_w(f) = K_w(f) + 10*log10(Q_ACFM) + 20*log10(SP_inWC) + BFI(f)
+//
+// across the 8 standard octave bands (63 Hz - 8 kHz), with +8 dB Blade Frequency
+// Increment at the 500 Hz blade-pass band (8 blades @ 3450 RPM -> 460 Hz), open-stack
+// end-reflection loss ERL(f) = 10*log10(1 + (c/(pi*f*D))^2), scroll casing breakout TL,
+// IEC 61672 Class 1 A-weighting, and hemispherical free-field radiation (Q_dir = 2).
+func computeUFCRadialBlowerDBA3Ft(flowACFM, spInWC, stackDiamIn float64) float64 {
+	q := math.Max(15.0, flowACFM)
+	sp := math.Max(1.0, spInWC)
+	dM := math.Max(0.10, float64(model.InchesToMeters(stackDiamIn)))
+
+	var (
+		freqsHz  = [8]float64{63, 125, 250, 500, 1000, 2000, 4000, 8000}
+		kwRadial = [8]float64{58, 54, 45, 42, 40, 37, 34, 31} // UFC 3-450-01 Table B-13 (Radial Blade 15-60 inWC)
+		bfi      = [8]float64{0, 0, 0, 8, 0, 0, 0, 0}         // BFI = +8 dB at 460 Hz BPF (500 Hz octave)
+		casingTL = [8]float64{12, 14, 17, 20, 23, 26, 28, 30} // Uninsulated steel scroll casing breakout TL [dB]
+		aWeight  = [8]float64{-26.2, -16.1, -8.6, -3.2, 0.0, 1.2, 1.0, -1.1}
+	)
+
+	flowPressureTerm := 10.0*math.Log10(q) + 20.0*math.Log10(sp)
+	var sumPowerA float64
+	for i, f := range freqsHz {
+		lwInDuct := kwRadial[i] + flowPressureTerm + bfi[i]
+		// 50% (-3.01 dB) enters discharge stack; open pipe reflects low frequencies per Levine & Schwinger.
+		kaInv := 343.0 / (math.Pi * f * dM)
+		erlDB := 10.0 * math.Log10(1.0+kaInv*kaInv)
+		lwStack := (lwInDuct - 3.01) - erlDB
+		lwCasing := lwInDuct - casingTL[i]
+		lwRad := 10.0 * math.Log10(math.Pow(10.0, lwStack/10.0)+math.Pow(10.0, lwCasing/10.0))
+		lwRadA := lwRad + aWeight[i]
+		sumPowerA += math.Pow(10.0, lwRadA/10.0)
+	}
+	lwTotalA := 10.0 * math.Log10(math.Max(sumPowerA, 1e-12))
+	const r3FtM = 0.9144
+	hemiTerm := 10.0 * math.Log10(2.0*math.Pi*r3FtM*r3FtM) // 7.20 dB at 3 ft over reflecting slab
+	return round1(lwTotalA - hemiTerm)
 }
 
 // Assumed near-field (3 ft) sound pressure levels [dBA] for off-grid ceramic draft tiers
@@ -545,19 +598,28 @@ func assessNoise(project StudioProject, design model.ScrubberDesign) NoiseAssess
 			Summary:             fmt.Sprintf("Local hybrid ceramic operation (0.5 HP domestic monoblock pump + low-dP fan): %.1f dBA at 3 ft -> %.1f dBA at %.0f ft property line (%s).", src, propDBA, d2, note),
 		}
 	}
-	shaftHP := math.Max(0.15, design.Blower.ShaftPowerHP)
+	flowACFM := math.Max(15.0, design.Blower.FlowACFM)
 	spInWC := math.Max(1.0, design.Blower.TotalStaticPressureInWC)
+	stackDiamIn := math.Max(6.0, design.Envelope.DuctDiameter.Inches())
 	if project.StageAlignment == StageAlignmentEductorDryFan {
 		ed := analyzeEductor(project, design)
-		if ed.DryFanShaftHP > 0 {
-			shaftHP = math.Max(0.15, ed.DryFanShaftHP)
+		if ed.MotiveAirCFM > 0 {
+			flowACFM = math.Max(15.0, ed.MotiveAirCFM)
+		}
+		if ed.DryFanStaticInWC > 0 {
 			spInWC = math.Max(1.0, ed.DryFanStaticInWC)
+		}
+	} else if project.BlowerDriveOption == BlowerDriveCompressorAirAtomize {
+		baseDesign := resolveBaselineDesign(project, design)
+		comp, atomizeDesign := analyzeCompressor(project, design, baseDesign)
+		if comp.AtomizeFeasible && atomizeDesign.Blower.TotalStaticPressureInWC > 0 {
+			spInWC = math.Max(1.0, atomizeDesign.Blower.TotalStaticPressureInWC)
 		}
 	}
 
-	bare3Ft := round1(74.0 + 6.5*math.Log10(shaftHP) + 0.18*spInWC)
-	if project.BlowerDriveOption == BlowerDriveDualBypassBlowers && bare3Ft < 83.5 {
-		bare3Ft = 83.5 // high-RPM (~18,000 RPM) tangential bypass blowers need acoustic box for urban yards
+	bare3Ft := computeUFCRadialBlowerDBA3Ft(flowACFM, spInWC, stackDiamIn)
+	if project.BlowerDriveOption == BlowerDriveDualBypassBlowers && bare3Ft < 84.5 {
+		bare3Ft = 84.5 // high-RPM (~18,000 RPM) tangential bypass blowers need acoustic box for urban yards
 	}
 
 	isDeluxe := project.IsDeluxe()
@@ -696,42 +758,74 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 		mH2O = mDry * wExh
 	}
 
-	// 1. Check whether unheated cold dilution stays below saturation along the mixing line.
+	// 1. Check whether unheated cold dilution stays below saturation along the moist-enthalpy mixing line
+	// (ASHRAE Fundamentals 2021 Ch. 1 Eq. 42: sensible moist specific heat cp_moist = cp_dry + w*cp_vap).
+	const (
+		cpDryKJ = 1.006 // dry air [kJ/(kg*K)]
+		cpVapKJ = 1.890 // water vapor [kJ/(kg*K)]
+	)
 	coldDilutionWorks := true
-	for _, frac := range []float64{0.15, 0.35, 0.50, 0.70, 0.85} {
-		tMix := model.Kelvin(float64(tAmbK) + frac*(float64(tExhK)-float64(tAmbK)))
+	for _, frac := range []float64{0.05, 0.15, 0.35, 0.50, 0.70, 0.85, 0.95} {
 		wMix := wAmb + frac*(wExh-wAmb)
+		dtMix := (frac * (cpDryKJ + wExh*cpVapKJ) * (float64(tExhK) - float64(tAmbK))) / (cpDryKJ + wMix*cpVapKJ)
+		tMix := model.Kelvin(float64(tAmbK) + dtMix)
 		if wMix > humidityRatioSat(tMix, pAmb)+1e-6 {
 			coldDilutionWorks = false
 			break
 		}
 	}
 
-	// 2. Tangent-clear reheat power (kW) invariant across dilution air temperature (0 ft fog).
-	sMin := math.Inf(1)
+	// 2. Exact moist-enthalpy tangent-clear reheat power [kW] (0 ft visible fog):
+	// Along any unsaturated mixing trajectory, (cp_dry + w_mix*cp_vap)*(T_mix - T_amb) = f*(cp_dry + w_exh*cp_vap)*(T_clear - T_amb)
+	// with f = (w_mix - w_amb)/(w_exh - w_amb). Preventing supersaturation for all T > T_amb requires:
+	//   m_dry*(cp_dry + w_exh*cp_vap)*(T_clear - T_amb) >= (m_H2O - m_dry*w_amb) * max_{T} [(cp_dry + w_sat(T)*cp_vap)*(T - T_amb)/(w_sat(T) - w_amb)].
+	maxEnthalpySlope := 0.0
 	tMaxScan := math.Min(372.0, float64(tExhK))
 	for t := float64(tAmbK) + 0.5; t <= tMaxScan; t += 0.5 {
 		wSatT := humidityRatioSat(model.Kelvin(t), pAmb)
-		slope := (wSatT - wAmb) / (t - float64(tAmbK))
-		if slope > 0 && slope < sMin {
-			sMin = slope
+		dw := wSatT - wAmb
+		if dw > 1e-6 {
+			hSlope := ((cpDryKJ + wSatT*cpVapKJ) * (t - float64(tAmbK))) / dw
+			if hSlope > maxEnthalpySlope {
+				maxEnthalpySlope = hSlope
+			}
 		}
 	}
 	qReheatKW := 0.0
-	if !math.IsInf(sMin, 1) && sMin > 0 && mH2O > mDry*wAmb {
-		qReq := (mH2O-mDry*wAmb)*(1.01/sMin) - (mDry*1.01+mH2O*1.89)*(float64(tExhK)-float64(tAmbK))
-		if qReq > 0 {
+	if maxEnthalpySlope > 0 && mH2O > mDry*wAmb {
+		qClearAboveAmb := (mH2O - mDry*wAmb) * maxEnthalpySlope
+		qExhAboveAmb := (mDry*cpDryKJ + mH2O*cpVapKJ) * (float64(tExhK) - float64(tAmbK))
+		if qReq := qClearAboveAmb - qExhAboveAmb; qReq > 0 {
 			qReheatKW = round1(qReq)
 		}
 	}
 
-	// 3. Ambient dilution airflow required for RH <= 100% (used for turbulent plume-length scaling).
+	// 3. Exact thermodynamic clearing dry-mass dilution ratio N_clear = m_amb,dry,clear / m_dry
+	// where the plume centerline drops back to 100% RH (condensed liquid water q_L -> 0).
 	rhoAmb := (pAmb * 0.028964) / (model.UniversalGasConst * float64(tAmbK))
-	wSatAmb := humidityRatioSat(tAmbK, pAmb)
-	deltaWSat := math.Max(wSatAmb-wAmb, 1e-4)
-	mAmbClearKgS := 0.85 * math.Max(0.0, mH2O-mDry*wAmb) / deltaWSat
+	nClearDry := 0.0
+	if !coldDilutionWorks && mH2O > mDry*wAmb {
+		evalSupersat := func(n float64) float64 {
+			wM := (wExh + n*wAmb) / (1.0 + n)
+			dtM := ((cpDryKJ + wExh*cpVapKJ) * (float64(tExhK) - float64(tAmbK))) / ((1.0 + n) * (cpDryKJ + wM*cpVapKJ))
+			return wM - humidityRatioSat(model.Kelvin(float64(tAmbK)+dtM), pAmb)
+		}
+		lo, hi := 0.0, 2.0
+		for evalSupersat(hi) > 0 && hi < 1e6 {
+			hi *= 2.0
+		}
+		for iter := 0; iter < 44; iter++ {
+			mid := 0.5 * (lo + hi)
+			if evalSupersat(mid) > 0 {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		nClearDry = 0.5 * (lo + hi)
+	}
+	mAmbClearKgS := nClearDry * mDry * (1.0 + wAmb)
 	qAmbClearM3S := mAmbClearKgS / math.Max(rhoAmb, 0.5)
-	qAmbClearCFM := model.CubicMetersPerSec(qAmbClearM3S).CFM()
 
 	// Practical 120V high-velocity squirrel-cage dilution blower sizing (~5x-6x scrubber ACFM).
 	dilutionCFM, coneIn := RecommendedDilutionCFM(design)
@@ -739,23 +833,87 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 	if qReheatKW > 0 {
 		tShroudK := float64(model.FahrenheitToKelvin(250.0))
 		if tShroudK > float64(tAmbK)+5.0 {
-			mShroud := qReheatKW / (1.01 * (tShroudK - float64(tAmbK)))
+			mShroud := qReheatKW / (cpDryKJ * (tShroudK - float64(tAmbK)))
 			shroudCFM250 = round1(model.CubicMetersPerSec(mShroud / math.Max(rhoAmb, 0.5)).CFM())
 		}
 	}
 
-	// 4. Visible horizontal plume reach (5 mph Neutral Class D wind, calibrated to Briggs/Fischer).
+	// 4. Visible horizontal plume reach via Hanna, Briggs & Hosker (1982), Handbook on Atmospheric
+	// Diffusion, DOE/TIC-11223, §2-3 & §11-2 (Eq. 2.13, 2.18, 11.7; Briggs 1975) in 5 mph (2.235 m/s)
+	// Neutral Class D crosswind:
+	//   z(x)^3 = (3 / beta_j^2)*(F_m / u^2)*x + (3 / (2*beta_b^2))*(F_b / u^3)*x^2
+	//   R(x)   = R_0 + beta_b * z(x),   V(x)/V_0 = (u * R(x)^2) / (w_0 * R_0^2)
+	// with Briggs jet entrainment beta_j = 1/3 + u/w_0 and buoyant entrainment beta_b = 0.60.
+	const windSpeedMS = 2.2352 // 5.0 mph neutral crosswind
+	solveHannaBriggsReachFt := func(qExitM3S, rhoExit, stackDiamIn, volRatioReq float64) float64 {
+		if volRatioReq <= 1.02 || qExitM3S <= 0 {
+			return 0.0
+		}
+		r0 := math.Max(0.05, 0.5*float64(model.InchesToMeters(stackDiamIn)))
+		w0 := math.Max(0.5, qExitM3S/(math.Pi*r0*r0))
+		rClear := r0 * math.Sqrt(volRatioReq*(w0/windSpeedMS))
+		if rClear <= r0 {
+			return 0.5
+		}
+		const betaB = 0.60
+		zReq := (rClear - r0) / betaB
+		z3Req := zReq * zReq * zReq
+
+		betaJ := (1.0 / 3.0) + (windSpeedMS / w0)
+		fm := (rhoExit / math.Max(rhoAmb, 0.5)) * w0 * w0 * r0 * r0
+		fb := 0.0
+		if rhoAmb > rhoExit {
+			fb = 9.80665 * ((rhoAmb - rhoExit) / rhoAmb) * w0 * r0 * r0
+		}
+		aQuad := (3.0 / (2.0 * betaB * betaB)) * (fb / (windSpeedMS * windSpeedMS * windSpeedMS))
+		bLin := (3.0 / (betaJ * betaJ)) * (fm / (windSpeedMS * windSpeedMS))
+		var xM float64
+		if aQuad > 1e-9 {
+			disc := math.Max(0.0, bLin*bLin+4.0*aQuad*z3Req)
+			xM = (-bLin + math.Sqrt(disc)) / (2.0 * aQuad)
+		} else if bLin > 1e-9 {
+			xM = z3Req / bLin
+		}
+		return round1(math.Max(0.5, model.Meters(xM).Feet()))
+	}
+
 	bareLenFt := 0.0
 	dilutedLenFt := 0.0
 	isOffGrid := project.IsLocalCeramic() && project.ZeroElectricity
 	if !coldDilutionWorks && qAmbClearM3S > 0 {
-		bareLenFt = round1(10.3 * math.Sqrt(qAmbClearM3S))
+		qExhM3S := float64(design.OutletGas.VolumetricFlow)
+		if qExhM3S <= 0 {
+			qExhM3S = math.Max(0.02, float64(model.CFMToCubicMetersPerSec(design.Blower.FlowACFM)))
+		}
+		if project.IsDeluxe() && project.DeluxeCondensingReclaimer {
+			nMolCond := mDry/0.0295 + mH2O/0.01801528
+			qExhM3S = nMolCond * model.UniversalGasConst * float64(tExhK) / pAmb
+		}
+		rhoExh := (mDry + mH2O) / math.Max(qExhM3S, 1e-4)
+		bareStackIn := math.Max(6.0, design.Envelope.DuctDiameter.Inches())
+		if project.IsLocalCeramic() {
+			fr := EvaluateFrugal(project, design)
+			if fr.BedDiameterIn > 0 {
+				bareStackIn = math.Max(8.0, fr.BedDiameterIn*0.45)
+			}
+		}
+		bareVolRatio := 1.0 + qAmbClearM3S/math.Max(qExhM3S, 1e-4)
+		bareLenFt = solveHannaBriggsReachFt(qExhM3S, rhoExh, bareStackIn, bareVolRatio)
+
 		if isOffGrid {
 			dilutedLenFt = bareLenFt
-		} else if qAmbClearCFM > dilutionCFM {
-			qRemRatio := (qAmbClearCFM - dilutionCFM) / qAmbClearCFM
-			exhShare := design.Blower.FlowACFM / math.Max(design.Blower.FlowACFM+dilutionCFM, 1.0)
-			dilutedLenFt = round1(math.Max(0.5, bareLenFt*0.42*math.Pow(qRemRatio, 1.35)*math.Pow(exhShare, 0.15)))
+		} else {
+			qDilM3S := float64(model.CFMToCubicMetersPerSec(dilutionCFM))
+			if qAmbClearM3S <= qDilM3S {
+				// Stack exit tee itself remains locally foggy when coldDilutionWorks == false,
+				// clearing within ~0.5-1.5 ft of the HV exit cone lip.
+				dilutedLenFt = 1.0
+			} else {
+				qExitDil := qExhM3S + qDilM3S
+				rhoExitDil := (mDry + mH2O + qDilM3S*rhoAmb) / math.Max(qExitDil, 1e-4)
+				remVolRatio := (qExhM3S + qAmbClearM3S) / math.Max(qExitDil, 1e-4)
+				dilutedLenFt = solveHannaBriggsReachFt(qExitDil, rhoExitDil, coneIn, remVolRatio)
+			}
 		}
 	}
 
@@ -789,12 +947,17 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 	hasHazardSO2 := so2OutPPM > 5.0
 	var exhaustSafetyNote string
 	var setbackActionNeeded bool
-	const hclHTUCaveat = " (caveat: empirical Stage 3 HTU is optimistic vs Onda 1968 with maldistribution, partially offset by uncredited Stage 1-2 wet HCl absorption)"
+	hclHTUCaveat := fmt.Sprintf(" (salting-window time-avg; Onda 1968 central/+30%% maldistribution band %.1f-%.1f ppm, Stage 2 alkaline throat pre-scrubs ~%.0f%%)",
+		design.PackedBed.HClOutletCentralPPM, design.PackedBed.HClOutletPlus30PPM, design.PackedBed.UpstreamHClPreScrubEfficiency*100.0)
+	hclOSHA := "exceeds OSHA 29 CFR 1910.1000 5 ppm ceiling PEL"
+	if hclOutPPM <= 5.0 {
+		hclOSHA = "within OSHA 29 CFR 1910.1000 5 ppm ceiling PEL as a time-average, though batch salt spikes/maldistribution can exceed 5 ppm"
+	}
 	switch {
 	case isSaltHCl && hasHazardSO2:
 		exhaustSafetyNote = fmt.Sprintf(
-			" SALT + SULFUR ACID GAS NOTICE: post-scrubber stack exit contains ~%.1f ppm HCl%s and ~%.0f ppm SO2 (both exceed OSHA 29 CFR 1910.1000 5 ppm limits — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
-			hclOutPPM, hclHTUCaveat, so2OutPPM, minStackFt,
+			" SALT + SULFUR ACID GAS NOTICE: post-scrubber stack exit contains ~%.1f ppm HCl%s (%s) and ~%.0f ppm SO2 (exceeds 5 ppm TWA PEL — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
+			hclOutPPM, hclHTUCaveat, hclOSHA, so2OutPPM, minStackFt,
 		)
 		if project.PropertyLineFt < 30.0 {
 			setbackActionNeeded = true
@@ -802,8 +965,8 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 		}
 	case isSaltHCl:
 		exhaustSafetyNote = fmt.Sprintf(
-			" SALT-FIRING HCl NOTICE: post-scrubber stack exit contains ~%.1f ppm HCl%s (OSHA 29 CFR 1910.1000 ceiling PEL = 5 ppm — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
-			hclOutPPM, hclHTUCaveat, minStackFt,
+			" SALT-FIRING HCl NOTICE: post-scrubber stack exit contains ~%.1f ppm HCl%s (%s — NEVER discharge indoors or into a breathing zone). Discharge strictly outdoors via a >=%.0f ft elevated vertical stack meeting IMC 510 / 501.3.1 hazardous exhaust setbacks (>=30 ft property line, >=10 ft operable windows/air intakes, >=6 ft walls/roofs).",
+			hclOutPPM, hclHTUCaveat, hclOSHA, minStackFt,
 		)
 		if project.PropertyLineFt < 30.0 {
 			setbackActionNeeded = true
@@ -834,13 +997,21 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 	case project.AmbientWinterF <= 45.0:
 		risk = "high"
 		if isOffGrid {
-			status = StatusCaution
+			if bareLenFt <= 0.75*project.PropertyLineFt {
+				status = StatusOK
+			} else {
+				status = StatusCaution
+			}
 			summary = fmt.Sprintf("In %.0f F winter air, zero-electricity outdoor chimney exhaust (%.0f ft stack) forms a ~%.0f ft visible white steam plume (vs %.0f ft property line); elevate stack above eaves for clean passive dispersion.%s",
 				project.AmbientWinterF, minStackFt, bareLenFt, project.PropertyLineFt, exhaustSafetyNote)
 		} else if project.IncludePlumeDiluter && dilutedLenFt <= 0.75*project.PropertyLineFt {
 			status = StatusOK
 			summary = fmt.Sprintf("Squirrel-cage HV plume diluter (%.0f CFM) shrinks winter steam reach from ~%.0f ft bare down to ~%.0f ft — dissipating cleanly before your %.0f ft property line.%s",
 				dilutionCFM, bareLenFt, dilutedLenFt, project.PropertyLineFt, exhaustSafetyNote)
+		} else if activeLenFt <= 0.75*project.PropertyLineFt {
+			status = StatusOK
+			summary = fmt.Sprintf("In %.0f F winter air, saturated %.0f F scrubber exhaust forms a ~%.0f ft visible steam plume that clears within 75%% of your %.0f ft property line (~%.0f ft with optional %.0f CFM squirrel-cage HV diluter).%s",
+				project.AmbientWinterF, exhaustF, bareLenFt, project.PropertyLineFt, dilutedLenFt, dilutionCFM, exhaustSafetyNote)
 		} else {
 			status = StatusCaution
 			summary = fmt.Sprintf("In %.0f F winter air, saturated %.0f F scrubber exhaust forms a ~%.0f ft visible white steam cloud. Adding a %.0f CFM 120V squirrel-cage diluter + %.0f\" HV cone shrinks visible reach to ~%.0f ft (vs %.0f ft property line).%s",

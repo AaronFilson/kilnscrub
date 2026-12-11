@@ -464,6 +464,10 @@ func integrateLogNormalCapture(dgM, sigmaG float64, effFn func(dpM float64) floa
 // chimney-top two-tiered open water-spray prototype for the active kiln project and compares
 // it directly against the engineered kilnscrub solution.
 func EvaluateChimneyTopSpray(project StudioProject, design model.ScrubberDesign, frugal *FrugalAssessment) *ChimneySprayCaseStudy {
+	return evaluateChimneyTopSprayWithFlow(project, design, frugal, 1.45)
+}
+
+func evaluateChimneyTopSprayWithFlow(project StudioProject, design model.ScrubberDesign, frugal *FrugalAssessment, sprayFlowGPM float64) *ChimneySprayCaseStudy {
 	p := project.Normalize()
 	enabled := p.InformativeCase == InformativeCaseChimneyTopSpray
 
@@ -522,7 +526,9 @@ func EvaluateChimneyTopSpray(project StudioProject, design model.ScrubberDesign,
 	// AND the reported EffectiveThermalContactPct / ReAerosolizationNote (eliminating the prior
 	// 0.29 vs 19% discrepancy).
 	boxAreaM2 := boxWidthM * boxWidthM
-	sprayFlowGPM := 1.45
+	if sprayFlowGPM < 0 {
+		sprayFlowGPM = 0
+	}
 	sprayFlowLPM := round2(sprayFlowGPM * litersPerGal)
 	qLiqM3S := float64(model.GPMToCubicMetersPerSec(sprayFlowGPM))
 	dDropM := asBuiltDropUm * 1e-6
@@ -580,7 +586,10 @@ func EvaluateChimneyTopSpray(project StudioProject, design model.ScrubberDesign,
 		}
 		t600Sec = round2(dropletD2EvapLifetimeSec(600e-6, chimneyInletK, tSatK, uRelMS, rhoG, muG))
 		evapFracPass := 1.0 - math.Pow(math.Max(0.0, 1.0-math.Min(0.95, fallTime600Sec/math.Max(t600Sec, 0.1))), 1.5)
-		effThermalContactPct = round1(math.Min(85.0, math.Max(12.0, evapFracPass*75.0)))
+		waterSupplyRatio := sprayFlowGPM / math.Max(evapGPMTop, 0.05)
+		ntuThermal := 0.28 * waterSupplyRatio * evapFracPass
+		rawFrac := math.Min(1.0-math.Exp(-ntuThermal), waterSupplyRatio*evapFracPass)
+		effThermalContactPct = round1(math.Min(88.0, math.Max(0.0, rawFrac*100.0)))
 		thermalContactFrac = effThermalContactPct / 100.0
 	}
 
@@ -615,10 +624,11 @@ func EvaluateChimneyTopSpray(project StudioProject, design model.ScrubberDesign,
 		return openSprayTrajectoryEfficiency(dp, dDropM, lgRatio, rhoFlyAsh, muG, tBoxBulkK, traj600)
 	}) * 100.0)
 
-	// Beer-Lambert optical blackening calculation over the firing duration using shared EffectiveFiringLoadFactor.
+	// Beer-Lambert optical blackening calculation over the firing duration using shared EffectiveFiringLoadFactor
+	// and EffectiveHeatLoadWattsPerCuFt (D7 / WP6).
 	firingHrs := math.Max(1.0, p.FiringDurationHours)
 	fastMult := scrubber.FastFireThermalMultiplier(design.Input)
-	peakThermalW := design.Input.KilnVolumeCuFt * 5400.0 * ((float64(model.FahrenheitToKelvin(design.Input.PeakExitTempF)) - 293.15) / (1588.7056 - 293.15)) * fastMult
+	peakThermalW := design.Input.KilnVolumeCuFt * design.Input.EffectiveHeatLoadWattsPerCuFt() * ((float64(model.FahrenheitToKelvin(design.Input.PeakExitTempF)) - 293.15) / (1588.7056 - 293.15)) * fastMult
 	avgLoadFrac := EffectiveFiringLoadFactor(design.Input)
 	avgThermalW := math.Max(5000.0, peakThermalW*avgLoadFrac)
 	woodBurnedKg := round1((avgThermalW * firingHrs * 3600.0) / 16.0e6)

@@ -42,7 +42,10 @@ func StandardAirStaticPressure(actualSP, gasDensityRatio, inletSP, atm float64) 
 	}
 	suctionFactor := 1.0
 	if atm > 0 {
-		suctionFactor = math.Max(0.5, (atm+inletSP)/atm)
+		if atm+inletSP <= 0 {
+			return 0, 0
+		}
+		suctionFactor = (atm + inletSP) / atm
 	}
 	inletDensityRatio = gasDensityRatio * suctionFactor
 	if inletDensityRatio <= 0 {
@@ -159,7 +162,10 @@ func SizeBlower(
 		pAmb = 101325.0
 	}
 	suctionDrop := float64(ductDP + quench.PressureDrop + venturi.PressureDrop + packedBed.TotalPressureDrop + kilnDraftDrawPa)
-	pIn := math.Max(pAmb-suctionDrop, 0.5*pAmb)
+	if suctionDrop >= 0.5*pAmb {
+		return model.BlowerResult{}, fmt.Errorf("unphysical suction pressure drop %.0f Pa (>= 50%% of barometric pressure %.0f Pa); single-stage centrifugal ID blower regime exceeded", suctionDrop, pAmb)
+	}
+	pIn := pAmb - suctionDrop
 	densityRatio := pIn / pAmb
 	rhoOp := float64(outletGas.Density) * densityRatio
 	qOp := model.CubicMetersPerSec(float64(outletGas.VolumetricFlow) / densityRatio)

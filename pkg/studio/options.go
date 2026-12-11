@@ -13,28 +13,30 @@ import (
 // drives motive air straight down into a vertical static venturi -> 90-deg cyclonic
 // sweep elbow -> bottom plenum of Stage 3 Packed Bed -> top stack (no wet ID blower).
 type EductorAnalysis struct {
-	Enabled               bool     `json:"enabled"`
-	Feasible              bool     `json:"feasible"`
-	ValidationBadge       string   `json:"validation_badge,omitempty"`
-	QuenchedACFM          float64  `json:"quenched_acfm"`
-	MotiveAirCFM          float64  `json:"motive_air_cfm"`
-	EntrainmentRatio      float64  `json:"entrainment_ratio"`
-	TotalMixedACFM        float64  `json:"total_mixed_acfm"`
-	MixedTempF            float64  `json:"mixed_temp_f"`
-	ThermalMarginGainF    float64  `json:"thermal_margin_gain_f"`
-	DryFanStaticInWC      float64  `json:"dry_fan_static_inwc"`
-	DryFanShaftHP         float64  `json:"dry_fan_shaft_hp"`
-	DryFanMotorHP         float64  `json:"dry_fan_motor_hp"`
-	DryFanCostUSD         float64  `json:"dry_fan_cost_usd"`
-	WetBlowerSavedUSD     float64  `json:"wet_blower_saved_usd"`
-	NetBlowerDeltaUSD     float64  `json:"net_blower_delta_usd"`
-	EnlargedBedDiameterIn float64  `json:"enlarged_bed_diameter_in"`
-	EnlargedBedFloodPct   float64  `json:"enlarged_bed_flood_pct"`
-	PositivePressureInWC  float64  `json:"positive_pressure_inwc"`
-	EductorEfficiencyPct  float64  `json:"eductor_efficiency_pct"`
-	CyclonicSweepElbowIn  float64  `json:"cyclonic_sweep_elbow_in"`
-	Summary               string   `json:"summary"`
-	Warnings              []string `json:"warnings"`
+	Enabled                bool     `json:"enabled"`
+	Feasible               bool     `json:"feasible"`
+	ValidationBadge        string   `json:"validation_badge,omitempty"`
+	QuenchedACFM           float64  `json:"quenched_acfm"`
+	MotiveAirCFM           float64  `json:"motive_air_cfm"`
+	EntrainmentRatio       float64  `json:"entrainment_ratio"`
+	MotiveNozzleDiameterIn float64  `json:"motive_nozzle_diameter_in"`
+	MixingThroatDiameterIn float64  `json:"mixing_throat_diameter_in"`
+	TotalMixedACFM         float64  `json:"total_mixed_acfm"`
+	MixedTempF             float64  `json:"mixed_temp_f"`
+	ThermalMarginGainF     float64  `json:"thermal_margin_gain_f"`
+	DryFanStaticInWC       float64  `json:"dry_fan_static_inwc"`
+	DryFanShaftHP          float64  `json:"dry_fan_shaft_hp"`
+	DryFanMotorHP          float64  `json:"dry_fan_motor_hp"`
+	DryFanCostUSD          float64  `json:"dry_fan_cost_usd"`
+	WetBlowerSavedUSD      float64  `json:"wet_blower_saved_usd"`
+	NetBlowerDeltaUSD      float64  `json:"net_blower_delta_usd"`
+	EnlargedBedDiameterIn  float64  `json:"enlarged_bed_diameter_in"`
+	EnlargedBedFloodPct    float64  `json:"enlarged_bed_flood_pct"`
+	PositivePressureInWC   float64  `json:"positive_pressure_inwc"`
+	EductorEfficiencyPct   float64  `json:"eductor_efficiency_pct"`
+	CyclonicSweepElbowIn   float64  `json:"cyclonic_sweep_elbow_in"`
+	Summary                string   `json:"summary"`
+	Warnings               []string `json:"warnings"`
 }
 
 // ParallelBedAnalysis quantifies replacing a single large industrial packed column
@@ -239,7 +241,9 @@ func baselineProjectFor(p StudioProject) StudioProject {
 
 func resolveBaselineDesign(p StudioProject, activeDesign model.ScrubberDesign) model.ScrubberDesign {
 	pNorm := p.Normalize()
-	if pNorm.BlowerDriveOption != BlowerDriveCompressorAirAtomize && pNorm.PackingMediaOption == PackingMediaPPPallRings {
+	if pNorm.BlowerDriveOption != BlowerDriveCompressorAirAtomize &&
+		pNorm.PackingMediaOption == PackingMediaPPPallRings &&
+		pNorm.PackedBedLayout != PackedBedLayoutParallelManifold {
 		return activeDesign
 	}
 	baseProj := baselineProjectFor(pNorm)
@@ -416,12 +420,82 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 	stackExitPa := float64(model.InWCToPascal(0.25))
 	positivePressureInWC := round2(model.Pascal(bedDPPa + demisterDPPa + sweepElbowPa + stackExitPa).InWC())
 
-	// Jet-eductor momentum/energy balance (ASHRAE / Karassik jet-pump efficiency eta_ed = 21%).
-	// eta_ed = (Q_s * dP_lift) / (Q_m * (P_m - P_out)) -> P_m = P_out + (Q_s/Q_m)*(dP_lift/eta_ed) + throat_spray_loss.
-	const etaEductor = 0.21
-	dpLiftInWC := suctionInWC + positivePressureInWC
-	throatSprayMixLossInWC := 3.5 // wet particulate atomization mixing loss in vertical downflow throat
-	dryFanStaticInWC := round1(positivePressureInWC + (1.0/entrainRatio)*(dpLiftInWC/etaEductor) + throatSprayMixLossInWC)
+	// 1D variable-density coaxial gas-jet + throat-spray momentum conservation
+	// (Keenan, Neumann & Lustwerk 1950, J. Appl. Mech. 17:299-309; ESDU 85032):
+	// Sizes BOTH the cylindrical mixing throat diameter D_t and primary dry-air motive
+	// nozzle diameter D_n across control volume [nozzle plane 1 -> mixing exit plane 2 -> diffuser]:
+	//   (P_2 - P_1)*A_t = m_m*v_n + m_s*v_s - (m_m + m_s)*v_t - m_L*(phi_L*v_t) - K_wall*(0.5*rho_mix*v_t^2)*A_t
+	// with suction entry P_1 = P_amb - dP_suction - 0.5*rho_s*v_s^2/C_s^2,
+	// diffuser recovery P_out - P_2 = C_p,diff * 0.5 * rho_mix * v_t^2 (P_out = P_amb + dP_pos),
+	// and motive fan total pressure dP_fan = (P_1 - P_amb) + 0.5*rho_m*v_n^2/C_d^2.
+	tAmbMotiveK := float64(model.FahrenheitToKelvin(70.0))
+	rhoMotive := (pAmb * 0.028964) / (model.UniversalGasConst * tAmbMotiveK)
+	mMotive := qMotiveM3S * rhoMotive
+	rhoSuction := float64(design.QuenchedGas.Density)
+	if rhoSuction <= 0 {
+		rhoSuction = 0.78
+	}
+	mSuction := float64(design.QuenchedGas.MassFlow)
+	if mSuction <= 0 {
+		mSuction = quenchedQ * rhoSuction
+	}
+	mSprayKgS := float64(design.Venturi.LiquidFlow) * rhoL
+	if mSprayKgS <= 0 {
+		mSprayKgS = 0.0012 * qMixM3S * rhoL
+	}
+
+	const (
+		targetMixThroatVelMS = 32.0 // target mixed gas velocity in constant-area mixing tube [m/s]
+		cdNozzle             = 0.96 // smooth converging motive air nozzle discharge coefficient
+		csSuction            = 0.92 // annular secondary suction entry velocity coefficient
+		cpDiffuser           = 0.72 // 7-deg conical diffuser static pressure recovery coefficient
+		kWallMix             = 0.10 // mixing-tube L/D~6 wall friction factor
+		phiLiquidSlip        = 0.35 // fraction of mixed gas velocity imparted to radial throat wash spray
+	)
+	suctionPa := float64(model.InWCToPascal(suctionInWC))
+	posPa := bedDPPa + demisterDPPa + sweepElbowPa + stackExitPa
+
+	rawDtM := math.Sqrt(4.0 * qMixM3S / (math.Pi * targetMixThroatVelMS))
+	mixThroatIn := math.Max(1.75, math.Round(model.Meters(rawDtM).Inches()*4.0)/4.0)
+	dtM := float64(model.InchesToMeters(mixThroatIn))
+	areaThroat := math.Pi * dtM * dtM / 4.0
+	vThroat := qMixM3S / areaThroat
+
+	// Bisect motive nozzle diameter D_n in [0.22*D_t, 0.78*D_t] to satisfy 1D axial momentum balance.
+	momentumResidual := func(dnM float64) (resN float64, p1RelPa float64, vnMS float64) {
+		an := math.Pi * dnM * dnM / 4.0
+		as := math.Max(1e-6, areaThroat-an)
+		vnMS = qMotiveM3S / an
+		vs := quenchedQ / as
+		p1RelPa = -suctionPa - 0.5*rhoSuction*vs*vs/(csSuction*csSuction)
+		p2ReqRelPa := posPa - cpDiffuser*0.5*rhoMix*vThroat*vThroat
+		forceReq := (p2ReqRelPa - p1RelPa) * areaThroat
+		forceAvail := mMotive*vnMS + mSuction*vs - (mMotive+mSuction)*vThroat -
+			mSprayKgS*(phiLiquidSlip*vThroat) - kWallMix*0.5*rhoMix*vThroat*vThroat*areaThroat
+		return forceAvail - forceReq, p1RelPa, vnMS
+	}
+
+	dnLo := 0.18 * dtM
+	dnHi := 0.78 * dtM
+	for iter := 0; iter < 48; iter++ {
+		mid := 0.5 * (dnLo + dnHi)
+		res, _, _ := momentumResidual(mid)
+		if res > 0 {
+			// Smaller D_n gives higher v_n and positive excess momentum -> move D_n larger toward root.
+			dnLo = mid
+		} else {
+			dnHi = mid
+		}
+	}
+	dnM := 0.5 * (dnLo + dnHi)
+	_, p1RelPa, vnMS := momentumResidual(dnM)
+	motiveNozzleIn := round2(model.Meters(dnM).Inches())
+
+	dpFanPa := math.Max(posPa+250.0, p1RelPa+0.5*rhoMotive*vnMS*vnMS/(cdNozzle*cdNozzle))
+	dryFanStaticInWC := round1(model.Pascal(dpFanPa).InWC())
+	dpLiftPa := suctionPa + posPa
+	etaEductor := math.Max(0.05, math.Min(0.45, (quenchedQ*dpLiftPa)/math.Max(qMotiveM3S*dpFanPa, 1.0)))
+	jetShearDPInWC := round1(model.Pascal(0.5 * rhoMix * vThroat * vThroat * (1.0 - cpDiffuser)).InWC())
 
 	const dryFanEff = 0.65
 	dryFanShaftHP := round2((motiveCFM * dryFanStaticInWC) / (6356.0 * dryFanEff))
@@ -438,7 +512,8 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 
 	warnings := []string{
 		fmt.Sprintf("OUTDOOR-ONLY POSITIVE PRESSURE WARNING: Downstream of the vertical downflow eductor (90-deg sweep elbow, Stage 3 packed bed, and stack) operates at +%.2f inWC POSITIVE pressure (unlike negative-pressure ID operation). Any loose flange or gasket leaks wet exhaust/HCl OUTWARD — site strictly outdoors with bolted full-face PTFE gaskets and soap-bubble pressure test before firing!", positivePressureInWC),
-		"SUBMICRON AEROSOL TRADE-OFF (3.5 inWC vs 19 inWC): The static eductor throat uses ~3.5 inWC spray-mixing shear (capturing coarse fly ash and ~99% HCl gas in Stage 3, but lower 0.3-0.5 um submicron smoke/fume capture than a 19 inWC high-energy inline Venturi unless paired with a 25 um twin-fluid air-atomizing nozzle).",
+		fmt.Sprintf("SUBMICRON AEROSOL & DILUTION TRADE-OFF (%.2f\" jet -> %.2f\" throat, ~%.1f inWC unrecovered throat loss vs 18.5 inWC inline Venturi): The coaxial gas-jet eductor captures coarse fly ash while Stage 3 absorbs HCl (motive air dilutes Stage 3 inlet y_HCl by %.2fx, slightly lowering gas-film driving force while equilibrium P*_HCl remains ~0 over buffered NaHCO3), but yields lower 0.3-0.5 um submicron fume capture than a high-energy inline Venturi.",
+			motiveNozzleIn, mixThroatIn, jetShearDPInWC, 1.0+entrainRatio),
 	}
 	if project.VaporGlazeMode == VaporGlazeSalt {
 		warnings = append(warnings, "Salt Mode Pressure Seal Check: Verify all CPVC/FRP flanges and sump water-seal trap depth (>= 6\" liquid seal head > positive pressure) so positive pressure never blows acid mist back through the sump drain.")
@@ -448,34 +523,37 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 	}
 
 	summary := fmt.Sprintf(
-		"Clean dry radial fan (%.0f CFM @ %.1f inWC, %.2g HP, $%.0f vs $%.0f wet blower) pushes ambient air straight down into a vertical static venturi -> %.0f\" 90-deg cyclonic sweep elbow -> bottom of enlarged %.0f\" packed bed (%.1f%% flood). Mixing cools Stage 3 inlet from %.0f F to %.1f F (+%.1f F CPVC thermal margin), eliminates wet-blower corrosion completely, and shifts Stage 3 to +%.2f inWC positive pressure (outdoor-only; note 3.5 inWC throat shear yields lower submicron fume capture unless paired with air-atomizing).",
+		"Clean dry radial fan (%.0f CFM @ %.1f inWC, %.2g HP, $%.0f vs $%.0f wet blower) drives a %.2f\" motive air jet (%.0f m/s) into a %.2f\" vertical mixing throat (eta_ed=%.1f%%) -> %.0f\" 90-deg cyclonic sweep elbow -> bottom of enlarged %.0f\" packed bed (%.1f%% flood). Mixing cools Stage 3 inlet from %.0f F to %.1f F (+%.1f F CPVC thermal margin), eliminates wet-blower corrosion completely, and shifts Stage 3 to +%.2f inWC positive pressure (outdoor-only; lower submicron fume capture than an inline Venturi).",
 		motiveCFM, dryFanStaticInWC, dryFanMotorHP, dryFanCostUSD, wetBlowerSavedUSD,
+		motiveNozzleIn, vnMS, mixThroatIn, etaEductor*100.0,
 		sweepElbowIn, enlargedDiamIn, enlargedFloodPct, quenchTempF, mixedTempF, thermalMarginGainF, positivePressureInWC,
 	)
 
 	return EductorAnalysis{
-		Enabled:               enabled,
-		Feasible:              feasible,
-		ValidationBadge:       "VALIDATED ACID/THERMAL ARCHITECTURE — REDUCED SUBMICRON VENTURI dP (3.5 vs 19 inWC)",
-		QuenchedACFM:          round1(quenchedACFM),
-		MotiveAirCFM:          round1(motiveCFM),
-		EntrainmentRatio:      round2(entrainRatio),
-		TotalMixedACFM:        totalMixedACFM,
-		MixedTempF:            mixedTempF,
-		ThermalMarginGainF:    thermalMarginGainF,
-		DryFanStaticInWC:      dryFanStaticInWC,
-		DryFanShaftHP:         dryFanShaftHP,
-		DryFanMotorHP:         dryFanMotorHP,
-		DryFanCostUSD:         dryFanCostUSD,
-		WetBlowerSavedUSD:     wetBlowerSavedUSD,
-		NetBlowerDeltaUSD:     netBlowerDeltaUSD,
-		EnlargedBedDiameterIn: enlargedDiamIn,
-		EnlargedBedFloodPct:   enlargedFloodPct,
-		PositivePressureInWC:  positivePressureInWC,
-		EductorEfficiencyPct:  round1(etaEductor * 100.0),
-		CyclonicSweepElbowIn:  sweepElbowIn,
-		Summary:               summary,
-		Warnings:              warnings,
+		Enabled:                enabled,
+		Feasible:               feasible,
+		ValidationBadge:        "VALIDATED ACID/THERMAL ARCHITECTURE — REDUCED SUBMICRON EDUCTOR SHEAR vs INLINE VENTURI",
+		QuenchedACFM:           round1(quenchedACFM),
+		MotiveAirCFM:           round1(motiveCFM),
+		EntrainmentRatio:       round2(entrainRatio),
+		MotiveNozzleDiameterIn: motiveNozzleIn,
+		MixingThroatDiameterIn: mixThroatIn,
+		TotalMixedACFM:         totalMixedACFM,
+		MixedTempF:             mixedTempF,
+		ThermalMarginGainF:     thermalMarginGainF,
+		DryFanStaticInWC:       dryFanStaticInWC,
+		DryFanShaftHP:          dryFanShaftHP,
+		DryFanMotorHP:          dryFanMotorHP,
+		DryFanCostUSD:          dryFanCostUSD,
+		WetBlowerSavedUSD:      wetBlowerSavedUSD,
+		NetBlowerDeltaUSD:      netBlowerDeltaUSD,
+		EnlargedBedDiameterIn:  enlargedDiamIn,
+		EnlargedBedFloodPct:    enlargedFloodPct,
+		PositivePressureInWC:   positivePressureInWC,
+		EductorEfficiencyPct:   round1(etaEductor * 100.0),
+		CyclonicSweepElbowIn:   sweepElbowIn,
+		Summary:                summary,
+		Warnings:               warnings,
 	}
 }
 
@@ -491,12 +569,15 @@ type parallelPipeGeom struct {
 	isPVC         bool
 }
 
-func resolveParallelPipeGeom(project StudioProject, eductor EductorAnalysis) parallelPipeGeom {
+func resolveParallelPipeGeom(project StudioProject, _ EductorAnalysis) parallelPipeGeom {
 	sizeIn := project.ParallelPipeSizeIn
 	if sizeIn != 2.0 && sizeIn != 3.0 && sizeIn != 4.0 {
 		sizeIn = 4.0
 	}
-	usePVC := eductor.Enabled && eductor.MixedTempF <= 140.0 && project.CorrosionTier != CorrosionTierHeavyC276FRP
+	// Always retain 200 F Schedule 80 CPVC (ASTM F441) even when eductor_dry_fan cools mixed gas to ~140 F:
+	// a 0.3 F margin below Schedule 40 PVC's 140 F ceiling leaves zero protection if the dry motive fan
+	// stalls while 184 F Stage 1 quench gas flows under a 200 F high-limit thermostat (F31).
+	usePVC := false
 
 	switch sizeIn {
 	case 2.0:
@@ -609,6 +690,23 @@ func analyzeParallelBed(project StudioProject, design model.ScrubberDesign, educ
 	}
 
 	geom := resolveParallelPipeGeom(p, eductor)
+	// Scale flooding factor F_p and voidage for the active PackingMediaOption so that
+	// combining parallel_manifold + diy_ceramic_rings / aquaculture_bioballs adds sufficient
+	// parallel risers to stay <= 75% of flooding instead of flooding the PP-sized pipe count (F20).
+	activeFp := geom.fpSmall
+	activeEps := geom.epsSmall
+	activeRefArea := 207.0
+	switch p.PackingMediaOption {
+	case PackingMediaAquacultureBioballs:
+		activeFp = round1(geom.fpSmall * (210.0 / 170.0))
+		activeEps = 0.85
+		activeRefArea = 185.0
+	case PackingMediaDIYCeramicRings:
+		activeFp = round1(geom.fpSmall * (420.0 / 170.0)) // thin-wall potter-extruded stoneware mini-rings (eps=0.70)
+		activeEps = 0.70
+		activeRefArea = 185.0
+	}
+
 	wallRatio := round2(geom.actualIDIn / geom.packingDiamIn)
 	pipeIDM := float64(model.InchesToMeters(geom.actualIDIn))
 	pipeAreaM2 := math.Pi * pipeIDM * pipeIDM / 4.0
@@ -616,11 +714,11 @@ func analyzeParallelBed(project StudioProject, design model.ScrubberDesign, educ
 	qRecirc := math.Max(0.0028*qGas, float64(design.PackedBed.RecirculationFlow))
 
 	vFlood := 1.8
-	if vf, err := scrubber.EckertFloodingVelocity(qRecirc*rhoL, gMass, rhoG, rhoL, geom.fpSmall, 0.001); err == nil && vf > 0 {
+	if vf, err := scrubber.FloodingVelocityWithBasis(qRecirc*rhoL, gMass, rhoG, rhoL, activeFp, 0.001, design.Input.FloodingCorrelation); err == nil && vf > 0 {
 		vFlood = float64(vf)
 	}
 
-	// Choose pipe count N so superficial gas velocity stays safely <= 70% of Eckert flooding (strictly <= 75%).
+	// Choose pipe count N so superficial gas velocity stays safely <= 70% of flooding (strictly <= 75%).
 	reqTotalArea := qGas / (0.68 * vFlood)
 	pipeCount := int(math.Ceil(reqTotalArea / pipeAreaM2))
 	if pipeCount < 2 {
@@ -634,23 +732,23 @@ func analyzeParallelBed(project StudioProject, design model.ScrubberDesign, educ
 	vSup := qGas / totalArea
 	actualFloodPct := round1((vSup / vFlood) * 100.0)
 
-	// Recompute irrigated Sauter/Ergun bed pressure drop for the smaller packing.
+	// Recompute irrigated Sauter/Ergun bed pressure drop for the active small packing & pipe count.
 	packHeightM := float64(design.PackedBed.PackingHeight)
 	if packHeightM <= 0 {
 		packHeightM = 0.65
 	}
 	packDiamM := float64(model.InchesToMeters(geom.packingDiamIn))
-	refArea := 207.0
-	if geom.epsSmall <= 0.78 {
-		refArea = 185.0
+	if activeEps <= 0.78 {
+		activeRefArea = 185.0
 	}
-	specArea := refArea * (0.0254 / packDiamM)
-	sauterDp := 6.0 * (1.0 - geom.epsSmall) / specArea
-	bedDPInWC := design.PackedBed.BedPressureDrop.InWC()
-	if dryDP, err := scrubber.ErgunPressureDrop(sauterDp, geom.epsSmall, vSup, rhoG, muG, packHeightM); err == nil {
+	specArea := activeRefArea * (0.0254 / packDiamM)
+	sauterDp := 6.0 * (1.0 - activeEps) / specArea
+	baseDesignForDP := resolveBaselineDesign(p, design)
+	bedDPInWC := baseDesignForDP.PackedBed.BedPressureDrop.InWC()
+	if dryDP, err := scrubber.ErgunPressureDrop(sauterDp, activeEps, vSup, rhoG, muG, packHeightM); err == nil {
 		bedDPInWC = round2(model.Pascal(float64(dryDP) * 1.70).InWC())
 	}
-	singleDPInWC := round2(design.PackedBed.BedPressureDrop.InWC())
+	singleDPInWC := round2(baseDesignForDP.PackedBed.BedPressureDrop.InWC())
 
 	// Shell-less Uniseal / flat-plate manifold bundle economics (NO external 14" pipe, NO $250 industrial flanges!).
 	// Riser pipe length only spans packing bed depth + 1.0 ft freeboard/spray clearance (bottom plate sits over sump plenum).
@@ -686,8 +784,11 @@ func analyzeParallelBed(project StudioProject, design model.ScrubberDesign, educ
 		fmt.Sprintf("Pressure drop trade-off: %.3f\" packing raises irrigated Ergun bed dP from %.2f inWC (single column, 1\" rings) to %.2f inWC.", geom.packingDiamIn, singleDPInWC, bedDPInWC),
 		"VACUUM TUBE-SHEET & CPVC THERMAL DERATING RULE (Spears/Harvel ASTM F441): Schedule 80 CPVC derates to 0.25x strength at 180 F and 0.20x at 200 F (never thread CPVC >150 F). Under -20 inWC ID blower suction (~104 lb/sq.ft.), reinforce both 1/2\" flat collector plates with external bolted steel angle ribs so the tube-sheet cannot bow or ovalize Uniseal bores.",
 	}
-	if geom.isPVC {
-		notes = append(notes, fmt.Sprintf("CONSERVATIVE THERMAL WARNING (Sch 40 PVC @ $%.2f/ft): Standard PVC softens above 140 F (ASTM D1785). Permitted here ONLY because dry-fan eductor air dilution cools Stage 3 inlet to %.1f F — keep the hardwired safety bypass active and switch to Sch 80 CPVC if ambient studio temps exceed 95 F.", geom.costPerFt, eductor.MixedTempF))
+	if eductor.Enabled {
+		notes = append(notes, fmt.Sprintf("SCHEDULE 80 CPVC THERMAL PROTECTION RETAINED (200 F ASTM F441): Even though dry-fan eductor dilution cools nominal Stage 3 mixed gas to %.1f F, Schedule 40 PVC (140 F max) is NOT substituted so a dry-fan trip or hot summer studio ambient never exposes risers to 184 F saturated quench gas below the 200 F snap-disc.", eductor.MixedTempF))
+	}
+	if geom.nominalIn < 4.0 {
+		notes = append(notes, fmt.Sprintf("MINI-PACKING SOURCING NOTE (<=3\" risers): Commercial plastic Pall rings start at 5/8\" (16 mm), so %.0f\" pipes require %.3g\" molded mini saddles or laboratory/extruded ceramic Raschig rings to keep D/d_p >= 7.5.", geom.nominalIn, geom.packingDiamIn))
 	}
 	if geom.nominalIn == 2.0 && pipeCount >= 30 {
 		notes = append(notes, fmt.Sprintf("HIGH PIPE-COUNT / LABOR WARNING (2\" pipes): %d parallel 2\" pipes require %d hole-saw cuts and %d Uniseals ($%.0f in seals alone) plus tighter 1/4\" packing (%.2f inWC bed dP). Switch to the 4\" pipe sweet spot (~11–12 pipes) for lower labor and real net cost savings!", pipeCount, 2*pipeCount, 2*pipeCount, unisealsCost, bedDPInWC))
@@ -1264,7 +1365,7 @@ func resolvePackingMediaSpec(option string, parallelBed ParallelBedAnalysis, des
 	if parallelBed.Enabled {
 		baseUnitCost := 98.0
 		baseVoidage := 0.87
-		baseSKU := "PACK-PP-PALL-050IN"
+		baseSKU := "PACK-PP-SAD-050IN"
 		if parallelBed.PackingDiameterIn < 0.30 {
 			baseUnitCost = 112.0
 			baseVoidage = 0.82
@@ -1276,7 +1377,7 @@ func resolvePackingMediaSpec(option string, parallelBed ParallelBedAnalysis, des
 		}
 		base = packingMediaSpec{
 			option:       PackingMediaPPPallRings,
-			label:        fmt.Sprintf(`Commercial %.3g" PP Pall Rings / Saddles`, parallelBed.PackingDiameterIn),
+			label:        fmt.Sprintf(`Commercial %.3g" PP Mini Intalox Saddles`, parallelBed.PackingDiameterIn),
 			sku:          baseSKU,
 			diameterIn:   parallelBed.PackingDiameterIn,
 			voidage:      baseVoidage,
@@ -1569,8 +1670,8 @@ func EvaluateArchitectureOptions(project StudioProject, design model.ScrubberDes
 		savings = append(savings, fmt.Sprintf("Dual Dedicated Sumps (separate quench-ash + absorber sumps): +$%.0f for extra drum, pump & piping.", sumpDelta))
 	}
 	if p.ControlTier == ControlTierElectromechanicalOnly {
-		savings = append(savings, fmt.Sprintf("Electromechanical Safety Only: saves $%.0f vs Raspberry Pi Modbus (retains mandatory NFPA 86 hardwired 200 F snap-disc, 0.25 GPM flow switch, latching safety relay & spring-return bypass damper + analog Magnehelic & manual VFD dial).",
-			math.Abs(controlDelta)))
+		savings = append(savings, fmt.Sprintf("Electromechanical Safety Only: saves $%.0f vs Raspberry Pi Modbus (retains mandatory NFPA 86 hardwired 200 F snap-disc, %.2f GPM COTS flow switch, latching safety relay & spring-return bypass damper + analog Magnehelic & manual VFD dial).",
+			math.Abs(controlDelta), design.Quench.SprayHardware.HardwareSwitchGPM))
 	}
 	if p.IsDeluxe() {
 		savings = append(savings, "Custom Fabrication Deluxe Mode active: TIG-welded heavy-gauge 316L/C-276 quench & venturi w/ ANSI B16.5 Class 150 flanges, filament-wound Derakane FRP column w/ bolted manway & demister cassette, welded 2\"×2\"×3/16\" steel forklift skid + K-bracing, UL 508A NEMA 4X panel, and 2\" Rockwool acoustic baffle box + tuned silencer (-22 dBA).")

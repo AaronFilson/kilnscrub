@@ -118,7 +118,8 @@ type FrugalAssessment struct {
 // Primary sources:
 //   - G. A. Morris & J. Jackson, Absorption Towers (Butterworths, 1953), Table 1 (0.08 m^2/hr =
 //     0.85 ft^2/hr for <75 mm unglazed chemical stoneware rings; 0.12 m^2/hr = 1.3 ft^2/hr for
-//     >75 mm rings, grids, plastics, and glazed porcelain; Coulson & Richardson Vol. 2, Ch. 11).
+//     >75 mm rings, grids, plastics, and glazed porcelain; Coulson & Richardson's Chemical Engineering,
+//     Vol. 6 — Chemical Engineering Design, Sinnott & Towler, Ch. 11; Perry's 8th ed. Table 14-16).
 //   - U.S. EPA Air Pollution Control Cost Manual (EPA/452/B-02-001), Sec. 5.2 Ch. 1, Eq. 1.24.
 //   - ASHRAE Handbook — HVAC Systems and Equipment, Ch. 31 (0.040 inWC / ~10 Pa draft margin).
 //   - S. Calvert & N. C. Jhaveri (1974), JAPCA 24(10):946-951; B. W. Lancaster & W. Strauss (1971),
@@ -816,10 +817,10 @@ func computeSteamEjectorPhysics(
 	// directly into the ejector throat (instead of dry-gas draft placement downstream of the bed),
 	// accelerating liquid water steals m_L * v_mix / A_mix of jet momentum!
 	const mLiqCheckKgS = 0.0833 // 5.0 L/min scrub water
-	dpTwoPhasePa := etaJet*(mSteamKgS*(vExit-vMix)-mLiqCheckKgS*vMix)/aMix - (1.0-etaDiffuser+kFriction)*0.5*(rhoMix+mLiqCheckKgS/qMix)*vMix*vMix
+	dpTwoPhasePa := etaJet * ((mSteamKgS*(vExit-vMix)-mLiqCheckKgS*vMix)/aMix - (1.0-etaDiffuser+kFriction)*0.5*(rhoMix+mLiqCheckKgS/qMix)*vMix*vMix)
 	twoPhaseDraftInWC := round3(dpTwoPhasePa / model.PaPerInWC)
 
-	ejectorDraftInWC := round3(math.Max(0.15, dpMomPa/model.PaPerInWC))
+	ejectorDraftInWC := round3(math.Max(0.0, dpMomPa/model.PaPerInWC))
 	_ = twoPhaseDraftInWC
 
 	// Steam generation thermal load (sensible heating from ambient feedwater + latent + superheat).
@@ -1426,7 +1427,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		evapMakeupLitersHr := evapGPM*litersPerUSGal*60.0 + steam.steamWaterLHr
 		jerrycansPerHr = int(math.Ceil(evapMakeupLitersHr / 20.0))
 		treadleMinPerHr = 0.0
-		pumpEngNote = fmt.Sprintf("HIGH-CAPTURE ZERO-PUMP, ZERO-TOWER ARCHITECTURE (60 psig HP): Wide 2x barometric surge plenum + shallow 0.50\" S-vane skimmer in Pool #1 (0.65 inWC, damps kiln spyhole pulsing!) -> gravity-flooded sump-level 60 psig ejector at Pool #2 waterline (0\" suction lift — eliminates impossible dip-tube lift!) shears alkaline liquor into 15-30 um mist sweeping through a 1.4 m co-current drenched stoneware Raschig-ring trough (0.15 inWC) -> 2-stage shallow 0.5\"+0.5\" perforated ceramic sieve trays (1.15 inWC) -> ~96.8%% HCl & ~78%% NaCl capture with 0 pumps, 0 water tower, and only ~%d x 20L ground-level makeup buckets/hr!", jerrycansPerHr)
+		pumpEngNote = fmt.Sprintf("HIGH-CAPTURE ZERO-PUMP, ZERO-TOWER ARCHITECTURE (60 psig HP): Wide 2x barometric surge plenum + shallow 0.50\" S-vane skimmer in Pool #1 (0.65 inWC, damps kiln spyhole pulsing!) -> gravity-flooded sump-level 60 psig ejector at Pool #2 waterline (0\" suction lift — eliminates impossible dip-tube lift!) shears alkaline liquor into 15-30 um mist sweeping through a 1.4 m co-current drenched stoneware Raschig-ring trough (0.15 inWC) -> 2-stage shallow 0.5\"+0.5\" perforated ceramic sieve trays (1.15 inWC) -> assumed design targets of ~96.8%% HCl & ~78%% NaCl capture with 0 pumps, 0 water tower, and only ~%d x 20L ground-level makeup buckets/hr!", jerrycansPerHr)
 	} else if zeroElec {
 		totalHourlyLiters := sprayFlowLPM*60.0 + steam.steamWaterLHr
 		manualPumpType = "Treadle / Semi-Rotary Cast-Iron Hand Pump"
@@ -1468,24 +1469,50 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	} else if model.IsSolidDirtyFuel(design.Input.FuelType) {
 		tarMitigationNote = fmt.Sprintf("HEAVY TAR & SOOT WARNING (%s without Afterburner): Raw coal, peat/turf, or ag-biomass smoke will rapidly coat wet ceramic rings with sticky creosote/phenolic tar! Enable Local Secondary-Air Masonry Smoke-Burner / Afterburner (+$%.0f, 0 W) to crack 70-85%% of tar thermally before Stage 1.", design.Input.FuelType, 95.0*prof.costScale)
 	}
-	coarseAshPct := 90.5
-	if bedDepthM >= 1.05 {
-		coarseAshPct = 92.0
-	} else if bedDepthM <= 0.92 {
-		coarseAshPct = 88.5
+	// Physical Calvert (1972, APTD-1161) curved-channel inertial impaction + Wilson-Geankoplis (1966)
+	// Brownian diffusion on natural_chimney passive & low-dP fan-assisted ceramic packed beds:
+	ringDiamM := 0.0254 // 1" potter-extruded stoneware Raschig rings
+	bedRingVoidage := 0.74
+	bedGasTempK := float64(design.QuenchedGas.Temperature)
+	if bedGasTempK <= 273.15 {
+		bedGasTempK = 357.0
 	}
-	submicronPct := AssumedPassiveSubmicronNaClPct
+	bedMuG := float64(design.QuenchedGas.Viscosity)
+	if bedMuG <= 0 {
+		bedMuG = 1.65e-5
+	}
+	wettedBedFrac := 0.45
 	if !zeroElec {
-		submicronPct = AssumedHybridSubmicronNaClPct // modest assumed improvement with higher local-pump spray pressure
+		wettedBedFrac = 0.65 // higher pump spray coverage vs low-flow gravity trickle
 	}
+	vBedEff := math.Max(vSup, 0.25)
+	if !zeroElec {
+		vBedEff = math.Max(vSup*1.35, 0.45) // local 1.8 inWC fan operates at higher interstitial velocity
+	}
+
+	// Coarse wood fly ash & char entering Stage 3 (d_g ~ 3.2 um, sigma_g = 2.2) + Stage 1 terracotta baffle pre-knockout (~45%).
+	bedAshEff := scrubber.LogNormalCaptureEfficiency(3.2e-6, 2.2, func(dp float64) float64 {
+		return scrubber.PackedBedParticleEfficiency(dp, bedDepthM, ringDiamM, bedRingVoidage, wettedBedFrac, vBedEff, bedGasTempK, bedMuG, float64(model.WoodAshParticleDensity), scrubber.DefaultMeanFreePathM)
+	})
+	coarseAshPct := round1((1.0 - (1.0-0.45)*(1.0-bedAshEff)) * 100.0)
+
+	// Hydrophilic NaCl fume deliquesces rapidly in 100% RH saturated Stage 1-3 vapor (~1.85x wet droplet growth
+	// to ~1.0 um at ~1350 kg/m^3 solution density), while hydrophobic wood-smoke soot (0.30 um, 1800 kg/m^3) does not.
+	physBedNaCl := scrubber.LogNormalCaptureEfficiency(0.55e-6*1.85, 1.8, func(dp float64) float64 {
+		return scrubber.PackedBedParticleEfficiency(dp, bedDepthM, ringDiamM, bedRingVoidage, wettedBedFrac, vBedEff, bedGasTempK, bedMuG, 1350.0, scrubber.DefaultMeanFreePathM)
+	})
+	physBedSmoke := scrubber.LogNormalCaptureEfficiency(0.30e-6, 1.75, func(dp float64) float64 {
+		return scrubber.PackedBedParticleEfficiency(dp, bedDepthM, ringDiamM, bedRingVoidage, wettedBedFrac, vBedEff, bedGasTempK, bedMuG, scrubber.WoodSmokeSootDensityKgM3, scrubber.DefaultMeanFreePathM)
+	})
+	submicronPct := round1(physBedNaCl * 100.0)
 	submicronNote := fmt.Sprintf(
-		"HONEST PHYSICS CHECK: Passive zero-electricity draft (~%.2f inWC) cannot power a high-energy 19 inWC / 70 m/s venturi throat (needed for ~84%% submicron NaCl capture). Submicron (0.1-0.5 um) NaCl fume capture is an assumed design target of ~%.0f%% (and %.1f%% assumed coarse ash target), while single-film NTU predicts %.1f%% HCl neutralization (assuming full ring wetting) — rely on the tall %.1f m (%.0f ft) thermal-reheat chimney to disperse residual fine salt haze well above roofs.",
-		availDraftInWC, submicronPct, coarseAshPct, hclPct, chimneyM, chimneyFt,
+		"HONEST PACKED-BED IMPACTION & DIFFUSION PHYSICS (Calvert 1972 APTD-1161 + Wilson-Geankoplis 1966): Passive zero-electricity draft (~%.2f inWC, v_s=%.2f m/s) cannot power a high-energy 19 inWC / 70 m/s venturi throat. First-principles curved-channel impaction + Brownian diffusion across %.2f m of 1\" stoneware rings predicts %.1f%% deliquesced submicron NaCl fume capture (under assumed ~1.85x saturated deliquescence growth & full ring wetting), %.1f%% hydrophobic wood-smoke PM2.5 capture, and %.1f%% coarse ash capture alongside %.1f%% single-film NTU HCl neutralization — rely on the tall %.1f m (%.0f ft) thermal-reheat chimney to disperse residual fine salt haze well above roofs.",
+		availDraftInWC, vSup, bedDepthM, submicronPct, round1(physBedSmoke*100.0), coarseAshPct, hclPct, chimneyM, chimneyFt,
 	)
 	if !zeroElec && !steam.steamEnabled {
 		submicronNote = fmt.Sprintf(
-			"HONEST PHYSICS CHECK: A low-dP local-grid/12V ceramic scrubber (~1.8 inWC fan) predicts %.1f%% HCl acid gas capture (assuming full wetting), with assumed design targets of %.1f%% coarse wood ash and ~%.1f%% submicron (0.1-0.5 um) NaCl fume capture (vs ~84%% in a 19 inWC industrial venturi). Discharge above roof level via the ceramic chimney.",
-			hclPct, coarseAshPct, submicronPct,
+			"HONEST PACKED-BED IMPACTION & DIFFUSION PHYSICS (Calvert 1972 APTD-1161 + Wilson-Geankoplis 1966): A low-dP local-grid/12V ceramic scrubber (~1.8 inWC fan) predicts %.1f%% HCl acid gas capture (under assumed full ring wetting & ~1.85x deliquescence growth), %.1f%% coarse wood ash capture, %.1f%% deliquesced submicron NaCl capture, and %.1f%% hydrophobic wood-smoke PM2.5 capture (vs high-energy industrial venturi). Discharge above roof level via the ceramic chimney.",
+			hclPct, coarseAshPct, submicronPct, round1(physBedSmoke*100.0),
 		)
 	}
 	if draftMode == LocalDraftSteamEjectorSubsonic {
@@ -1522,12 +1549,8 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 			steam.nozzleVelMS, steam.nozzleMach, submicronPct, hclPct, coarseAshPct, powerWatts, steam.steamWaterLHr,
 		)
 	}
-	// Two-constant assumed design estimate separating hydrophilic deliquescent NaCl fume vs.
-	// hydrophobic organic wood-smoke soot PM2.5 plus >750 C Kusakabe secondary-air oxidation.
-	wetHydrophobicSootPct := 16.0
-	if !zeroElec {
-		wetHydrophobicSootPct = 18.5
-	}
+	// Physical packed-bed hydrophobic soot capture on natural_chimney; assumed literature design targets on steam-condensation modes.
+	wetHydrophobicSootPct := round1(physBedSmoke * 100.0)
 	if draftMode == LocalDraftSteamEjectorSubsonic {
 		wetHydrophobicSootPct = 24.0
 	} else if draftMode == LocalDraftSteamEjectorLP {
@@ -1637,7 +1660,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 				preFillStep,
 				pumpStep,
 				fmt.Sprintf("4. Bring Catering Steamer to 6 psig (0.414 barg) & Establish Quiet Subsonic Draft: Start wet tower spray FIRST, warm the catering steamer steadily (%.1f kW thermal vs %.1f kW kiln flue waste heat), then crack the bronze valve on insulated header S1 to feed the simple drilled %.2f mm brass converging orifice (%.0f m/s, Mach %.2f < 1.0, ~52 dBA -> %.3f inWC ejector draft, %.1f m compact chimney).", steam.steamThermalKW, steam.kilnWasteHeatKW, steam.nozzleThroatMM, steam.nozzleVelMS, steam.nozzleMach, steam.ejectorDraftInWC, chimneyM),
-				"5. Hourly Monitoring, Cooldown & Neutralized Disposal: Verify steady inward kiln spyhole draw, confirm 6 psig mid-scale gauge reading and dry standpipe overflow cup, test sump pH 7.5-8.5 hourly with litmus strips, depressurize header S1 at shutdown, cool sump <=140 F (60 C), check SG < 1.105, and flush spray rose clean.",
+				"5. Hourly Monitoring, Cooldown & Neutralized Disposal: Verify steady inward kiln spyhole draw, confirm 6 psig mid-scale gauge reading and dry standpipe overflow cup, test sump pH 7.5-8.5 hourly with litmus strips, depressurize header S1 at shutdown, cool sump <=140 F (60 C), check SG < 1.100, and flush spray rose clean.",
 			}
 		} else {
 			manualSteps = []string{
@@ -1645,7 +1668,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 				preFillStep,
 				pumpStep,
 				fmt.Sprintf("4. Bring Certified Steam Source to %.0f psig (%.2f barg) & Establish Ejector Draft: Start liquid wetting FIRST, warm steam source steadily (%.1f kW thermal vs %.1f kW kiln flue waste heat), then smoothly open the bronze throttling valve on insulated header S1 to drive the %.2f mm de Laval nozzle (%.0f m/s, Mach %.2f -> %.3f inWC ejector draft, %.1f m short chimney).", steam.pressurePSIG, steam.pressureBar, steam.steamThermalKW, steam.kilnWasteHeatKW, steam.nozzleThroatMM, steam.nozzleVelMS, steam.nozzleMach, steam.ejectorDraftInWC, chimneyM),
-				"5. Hourly Monitoring, Cooldown & Neutralized Disposal: Verify steady inward kiln spyhole draw (no S-vane pressure pulsing), check steam pressure gauge & sight glass/feed tank level, test sump pH 7.5-8.5 hourly with litmus strips, depressurize steam header at shutdown, cool sump <=140 F (60 C), check SG < 1.105, and rinse clean.",
+				"5. Hourly Monitoring, Cooldown & Neutralized Disposal: Verify steady inward kiln spyhole draw (no S-vane pressure pulsing), check steam pressure gauge & sight glass/feed tank level, test sump pH 7.5-8.5 hourly with litmus strips, depressurize steam header at shutdown, cool sump <=140 F (60 C), check SG < 1.100, and rinse clean.",
 			}
 		}
 	} else if zeroElec {
@@ -1655,7 +1678,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 			fmt.Sprintf("2. Pre-Fill Overhead Tank & Dose Local Alkali: Pump %.0f L (%.0f gal) of water into the elevated %s (%.1f ft / %.2f PSI) and dissolve/stir %.2f kg (%.1f lbs) %s (%s) in the baffled brick sump to pH 8.0-8.5.", tankLiters, tankGal, prof.tankBrand, tankElevFt, gravityHeadPSI, alkali.kgPerFiring, alkali.lbsPerFiring, alkali.name, alkali.formula),
 			fmt.Sprintf("3. Open Gravity Spray Valve & Pace Manual Pumping: Crack the downcomer valve to %.2f L/min (%.2f GPM) over the quench baffle & stoneware rings. Closed-loop refill requires %.1f min/hr on a treadle/hand pump (or %d × 20L jerrycans/hr) during the active salting window.", sprayFlowLPM, sprayFlowGPM, treadleMinPerHr, jerrycansPerHr),
 			fmt.Sprintf("4. Monitor Draft, pH & Sump Level Hourly: Check flame draw at the kiln spyhole (gentle inward pull), dip a litmus pH strip every 45-60 min (keep pH 7.5-8.5), and top up evaporated water (~%.1f × 20L jerrycans/hr).", evapJerrycansHr),
-			"5. Cool & Neutralize Before Disposal: Let sump water cool to <=140 F (60 C), settle ash, verify pH 6.5-8.5 with litmus strips, check brine density with the $10 hydrometer (dump when SG >= 1.105), and flush the spray rose clean.",
+			"5. Cool & Neutralize Before Disposal: Let sump water cool to <=140 F (60 C), settle ash, verify pH 6.5-8.5 with litmus strips, check brine density with the $10 hydrometer (dump when SG >= 1.100), and flush the spray rose clean.",
 		}
 	} else {
 		manualSteps = []string{
@@ -1663,7 +1686,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 			fmt.Sprintf("2. Start Wet Spray & Low-dP Fan Before High-Fire: Start the 0.5 HP monoblock pump (%.2f L/min / %.2f GPM) and local draft fan (1.8 inWC available vs %.3f inWC required) — adjust blast-gate damper for gentle %.2f inWC kiln suction.", sprayFlowLPM, sprayFlowGPM, reqDraftInWC, design.Input.TargetKilnDraftInWC),
 			"3. Power-Outage Resilience: If local grid power drops mid-firing, the elevated overhead gravity tank keeps quench/bed spray flowing for 45-60 min while the all-ceramic firebrick/stoneware body tolerates >1,800 F dry heat without melting — switch seamlessly to manual hand-pump refill if outage continues!",
 			"4. Hourly pH & Ash Check: Dip a litmus pH strip hourly (keep pH 7.5-8.5), skim floating ash from the baffled brick sump, and verify clean spray rose flow.",
-			"5. Cool-Down & Neutralized Disposal: Cool sump to <=140 F (60 C), verify pH 6.5-8.5 & hydrometer SG < 1.105 for multi-firing reuse, and rinse the pump & spray rose with clean water.",
+			"5. Cool-Down & Neutralized Disposal: Cool sump to <=140 F (60 C), verify pH 6.5-8.5 & hydrometer SG < 1.100 for multi-firing reuse, and rinse the pump & spray rose with clean water.",
 		}
 	}
 
@@ -1724,7 +1747,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		totalSprayLbHrFt2 := (sprayFlowGPM * 60.0 * (StandardWaterDensityLbFt3 / usGalPerFt3)) / math.Max(bedAreaFt2, 0.01)
 		netBedLbHrFt2 := (math.Max(0.0, sprayFlowGPM-evapGPM) * 60.0 * (StandardWaterDensityLbFt3 / usGalPerFt3)) / math.Max(bedAreaFt2, 0.01)
 		if totalSprayLbHrFt2 < minWetLbHrFt2 {
-			warnings = append(warnings, fmt.Sprintf("MASONRY BED MINIMUM WETTING WARNING: Gravity trickle %.2f L/min over the %.0f\" stoneware bed provides only %.0f lb/hr·ft² total liquid flux (%.0f lb/hr·ft² net post-quench), well below the %.0f lb/hr·ft² minimum wetting rate for 1\" stoneware rings (Morris & Jackson 1953 MWR=0.85 ft²/hr; EPA Eq. 1.24 @ 1.3 ft²/hr = %.0f lb/hr·ft²) — expect partial dry-spotting/channeling and lower actual HCl removal unless high-flow sump recirculation or periodic trickle redistribution is added.",
+			warnings = append(warnings, fmt.Sprintf("MASONRY BED MINIMUM WETTING WARNING: Gravity trickle %.2f L/min over the %.0f\" stoneware bed provides only %.0f lb/hr·ft² total liquid flux (%.0f lb/hr·ft² net post-quench), well below the %.0f lb/hr·ft² minimum wetting rate for 1\" stoneware rings (Morris & Jackson 1953 MWR=0.85 ft²/hr per Coulson & Richardson Vol. 6 Ch. 11 & Perry's Table 14-16 [0.08 m²/hr]; EPA Eq. 1.24 @ 1.3 ft²/hr = %.0f lb/hr·ft²) — expect partial dry-spotting/channeling and lower actual HCl removal unless high-flow sump recirculation or periodic trickle redistribution is added.",
 				sprayFlowLPM, bedDiaIn, totalSprayLbHrFt2, netBedLbHrFt2, minWetLbHrFt2, MinWettingMassFluxLbHrFt2(EPAStandardRandomMWRFt2Hr, StandardWaterDensityLbFt3, 58.0)))
 		}
 	}
@@ -1961,7 +1984,7 @@ func buildLocalCeramicCOTSSummary(project StudioProject, design model.ScrubberDe
 		}
 		sumpBOMName = sumpPart.Name
 		pumpBOMName = "Zero-Pump Gravity-Flooded Weir Feed & Ground-Level Sump Interconnect Plumbing"
-		pumpBOMSpec = fmt.Sprintf("[LOCAL-NOPUMP-PLUMB] Zero pumps & zero 3.5 m water tower ($0 pump + $%.0f flooded weir/drain fittings); 0.50\" surge-damped S-vane skimmer + 1.4 m co-current drenched trough + 2-stage ceramic sieve tray (%.2f inWC total extra dP -> %.1f%% HCl / %.0f%% NaCl).", costs.plumbingUSD, frugal.SumpPoolDPInWC, frugal.HClRemovalPct, frugal.SubmicronNaClCapturePct)
+		pumpBOMSpec = fmt.Sprintf("[LOCAL-NOPUMP-PLUMB] Zero pumps & zero 3.5 m water tower ($0 pump + $%.0f flooded weir/drain fittings); 0.50\" surge-damped S-vane skimmer + 1.4 m co-current drenched trough + 2-stage ceramic sieve tray (%.2f inWC total extra dP -> assumed design targets %.1f%% HCl / %.0f%% NaCl).", costs.plumbingUSD, frugal.SumpPoolDPInWC, frugal.HClRemovalPct, frugal.SubmicronNaClCapturePct)
 	}
 
 	nozzlePart := COTSPart{
@@ -2042,7 +2065,7 @@ func buildLocalCeramicCOTSSummary(project StudioProject, design model.ScrubberDe
 		Source:      "Local Chemical / Agro-Vet / Hardware Shop (" + prof.label + ")",
 		UnitCostUSD: round2(costs.instrumentsUSD + costs.alkaliUSD),
 		WeightKg:    round2(math.Max(1.5, 1.2+alkali.kgPerFiring)),
-		Notes:       fmt.Sprintf("Zero electronics required: verify sump pH 7.5-8.5 with litmus strips, monitor brine dump threshold (SG >= 1.105) with $10 hydrometer, and stage %.2f kg %s.", alkali.kgPerFiring, alkali.name),
+		Notes:       fmt.Sprintf("Zero electronics required: verify sump pH 7.5-8.5 with litmus strips, monitor brine dump threshold (SG >= 1.100) with $10 hydrometer, and stage %.2f kg %s.", alkali.kgPerFiring, alkali.name),
 	}
 
 	items := []model.BOMItem{

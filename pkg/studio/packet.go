@@ -69,6 +69,25 @@ func (e *Evaluator) Evaluate(project StudioProject) (StudioEvaluation, error) {
 		return StudioEvaluation{}, fmt.Errorf("studio design: %w", err)
 	}
 
+	// Propagate parallel-manifold irrigated Ergun bed dP and flooding percentage into the active
+	// Stage 3 & Stage 4 blower design before COTS BOM, Urban electrical/acoustics, and ShopPlan run (F20).
+	if !project.IsLocalCeramic() && project.PackedBedLayout == PackedBedLayoutParallelManifold {
+		edTmp := analyzeEductor(project, design)
+		pbTmp := analyzeParallelBed(project, design, edTmp)
+		if pbTmp.BedDPInWC > 0 {
+			newBedPa := model.InWCToPascal(pbTmp.BedDPInWC)
+			design.PackedBed.BedPressureDrop = newBedPa
+			design.PackedBed.TotalPressureDrop = newBedPa + design.PackedBed.DemisterPressureDrop
+			design.PackedBed.TotalPressureDropInWC = design.PackedBed.TotalPressureDrop.InWC()
+			design.PackedBed.PercentOfFlood = pbTmp.ActualFloodPct
+			if !edTmp.Enabled {
+				if reSized, bErr := scrubber.SizeBlower(design.InletGas, design.OutletGas, design.Quench, design.Venturi, design.PackedBed, design.Input, design.Envelope.DuctDiameter); bErr == nil {
+					design.Blower = reSized
+				}
+			}
+		}
+	}
+
 	frugal := EvaluateFrugal(project, design)
 	chimneyCase := EvaluateChimneyTopSpray(project, design, frugal)
 	cots := BuildCOTSSummary(project, design)
@@ -127,18 +146,20 @@ type daemonRegisterSpec struct {
 }
 
 type daemonRegisterMap struct {
-	TempUnit             string             `json:"temp_unit"`
-	DraftPa              daemonRegisterSpec `json:"draft_pa"`
-	QuenchInletTemp      daemonRegisterSpec `json:"quench_inlet_temp"`
-	QuenchOutletTemp     daemonRegisterSpec `json:"quench_outlet_temp"`
-	WaterFlowGPM         daemonRegisterSpec `json:"water_flow_gpm"`
-	SumpPH               daemonRegisterSpec `json:"sump_ph"`
-	BlowerSpeedFeedback  daemonRegisterSpec `json:"blower_speed_feedback"`
-	BlowerVFDAddr        uint16             `json:"blower_vfd_addr"`
-	QuenchSprayValveAddr uint16             `json:"quench_spray_valve_addr"`
-	OutputScale          float64            `json:"output_scale"`
-	BypassDamperCoilAddr uint16             `json:"bypass_damper_coil_addr"`
-	AlarmLatchCoilAddr   uint16             `json:"alarm_latch_coil_addr"`
+	TempUnit             string              `json:"temp_unit"`
+	DraftPa              daemonRegisterSpec  `json:"draft_pa"`
+	QuenchInletTemp      daemonRegisterSpec  `json:"quench_inlet_temp"`
+	QuenchOutletTemp     daemonRegisterSpec  `json:"quench_outlet_temp"`
+	WaterFlowGPM         daemonRegisterSpec  `json:"water_flow_gpm"`
+	SumpPH               daemonRegisterSpec  `json:"sump_ph"`
+	BlowerSpeedFeedback  daemonRegisterSpec  `json:"blower_speed_feedback"`
+	Heartbeat            *daemonRegisterSpec `json:"heartbeat,omitempty"`
+	BypassDamperFeedback *daemonRegisterSpec `json:"bypass_damper_feedback,omitempty"`
+	BlowerVFDAddr        uint16              `json:"blower_vfd_addr"`
+	QuenchSprayValveAddr uint16              `json:"quench_spray_valve_addr"`
+	OutputScale          float64             `json:"output_scale"`
+	BypassDamperCoilAddr uint16              `json:"bypass_damper_coil_addr"`
+	AlarmLatchCoilAddr   uint16              `json:"alarm_latch_coil_addr"`
 }
 
 type daemonModbusConfig struct {
@@ -152,22 +173,24 @@ type daemonModbusConfig struct {
 }
 
 type daemonSimConfig struct {
-	NominalInletTempK     float64       `json:"nominal_inlet_temp_k"`
-	BaselineQuenchTempK   float64       `json:"baseline_quench_temp_k"`
-	MaxWaterFlowGPM       float64       `json:"max_water_flow_gpm"`
-	NominalWaterFlowGPM   float64       `json:"nominal_water_flow_gpm"`
-	BlowerMaxSuctionPa    float64       `json:"blower_max_suction_pa"`
-	BlowerTimeConstNs     time.Duration `json:"blower_time_const_ns"`
-	DraftTimeConstNs      time.Duration `json:"draft_time_const_ns"`
-	ValveTimeConstNs      time.Duration `json:"valve_time_const_ns"`
-	QuenchTimeConstNs     time.Duration `json:"quench_time_const_ns"`
-	HeatSensitivityK      float64       `json:"heat_sensitivity_k"`
-	CoolingGainKPerGPM    float64       `json:"cooling_gain_k_per_gpm"`
-	DryGasOutletTempK     float64       `json:"dry_gas_outlet_temp_k"`
-	InitialSumpPH         float64       `json:"initial_sump_ph"`
-	DraftNoiseAmplitudePa float64       `json:"draft_noise_amplitude_pa"`
-	DraftNoiseFreqHz      float64       `json:"draft_noise_freq_hz"`
-	AutoStepIntervalNs    time.Duration `json:"auto_step_interval_ns"`
+	NominalInletTempK      float64            `json:"nominal_inlet_temp_k"`
+	BaselineQuenchTempK    float64            `json:"baseline_quench_temp_k"`
+	MaxWaterFlowGPM        float64            `json:"max_water_flow_gpm"`
+	PrimaryUnvalvedFlowGPM float64            `json:"primary_unvalved_flow_gpm,omitempty"`
+	NominalWaterFlowGPM    float64            `json:"nominal_water_flow_gpm"`
+	BlowerMaxSuctionPa     float64            `json:"blower_max_suction_pa"`
+	BlowerTimeConstNs      time.Duration      `json:"blower_time_const_ns"`
+	DraftTimeConstNs       time.Duration      `json:"draft_time_const_ns"`
+	ValveTimeConstNs       time.Duration      `json:"valve_time_const_ns"`
+	QuenchTimeConstNs      time.Duration      `json:"quench_time_const_ns"`
+	HeatSensitivityK       float64            `json:"heat_sensitivity_k"`
+	CoolingGainKPerGPM     float64            `json:"cooling_gain_k_per_gpm"`
+	DryGasOutletTempK      float64            `json:"dry_gas_outlet_temp_k"`
+	InitialSumpPH          float64            `json:"initial_sump_ph"`
+	DraftNoiseAmplitudePa  float64            `json:"draft_noise_amplitude_pa"`
+	DraftNoiseFreqHz       float64            `json:"draft_noise_freq_hz"`
+	AutoStepIntervalNs     time.Duration      `json:"auto_step_interval_ns"`
+	KilnInput              *model.DesignInput `json:"kiln_input,omitempty"`
 }
 
 type daemonFileConfig struct {
@@ -188,15 +211,31 @@ func buildDaemonJSON(eval StudioEvaluation) ([]byte, error) {
 	ctrl := model.DefaultControlConfig()
 	ctrl.SetTargetDraftInWC(eval.Design.Input.TargetKilnDraftInWC)
 
-	// Scale low-water trip to >= 1.15x the design's peak adiabatic evaporation demand.
-	minWaterGPM := math.Max(0.15, round2(eval.Design.Quench.EvaporatedWaterGPM*LowWaterTripEvapMultiplier))
-	if minWaterGPM < eval.Design.Quench.EvaporatedWaterGPM {
-		minWaterGPM = eval.Design.Quench.EvaporatedWaterGPM
+	// Recompute spray hardware for an active modulating architecture if the evaluation ran in
+	// electromechanical/local fixed_open_loop mode, otherwise use eval.Design.Quench.SprayHardware directly.
+	sh := eval.Design.Quench.SprayHardware
+	if sh.SprayMode == "" || sh.SprayMode == model.QuenchSprayFixedOpenLoop {
+		activeMode := eval.Project.QuenchSprayMode
+		if activeMode == "" || activeMode == model.QuenchSprayFixedOpenLoop {
+			activeMode = model.QuenchSprayPrimaryPlusTrim
+		}
+		sh = model.ComputeQuenchSpraySpec(eval.Design.Quench.EvaporatedWaterGPM, activeMode)
 	}
-	ctrl.Safety.MinWaterFlow = model.GPMToCubicMetersPerSec(minWaterGPM)
 
-	// Keep quench setpoint safely above adiabatic saturation and below the aligned 200 F CPVC trip.
-	spF := math.Max(186.0, eval.Design.Quench.OutletTemp.Fahrenheit()+4.0)
+	ctrl.QuenchSprayMode = sh.SprayMode
+	ctrl.DesignEvaporationGPM = eval.Design.Quench.EvaporatedWaterGPM
+	ctrl.DesignInletTempK = eval.Design.InletGas.Temperature
+	ctrl.DesignAdiabaticSatTempK = eval.Design.Quench.AdiabaticSatTemp
+	ctrl.PrimaryUnvalvedGPM = sh.PrimaryUnvalvedGPM
+	ctrl.HeaderCapacityGPM = sh.HeaderCapacityGPM
+	if sh.RecommendedMinOutput > 0 && sh.RecommendedMinOutput < ctrl.QuenchPID.MaxOutput {
+		ctrl.QuenchPID.MinOutput = sh.RecommendedMinOutput
+	}
+	ctrl.Safety.MinWaterFlow = model.GPMToCubicMetersPerSec(sh.SoftwareTripGPM)
+
+	// Place quench setpoint +4.0 F above actual adiabatic saturation without the legacy 186 F floor
+	// (which drove steady sub-threshold proportional deficits on low-T_sat presets like electric_raku_6).
+	spF := eval.Design.Quench.OutletTemp.Fahrenheit() + 4.0
 	if spF > 195.0 {
 		spF = 195.0
 	}
@@ -206,9 +245,10 @@ func buildDaemonJSON(eval StudioEvaluation) ([]byte, error) {
 		return nil, fmt.Errorf("validate generated daemon control config: %w", err)
 	}
 
-	nomWater := math.Max(0.5, round2(eval.Design.Quench.TotalSprayWaterGPM))
-	maxWater := math.Max(2.5, round2(nomWater*2.0))
+	nomWater := sh.SteadySprayGPM
+	maxWater := sh.HeaderCapacityGPM
 	maxSuctionPa := round1(math.Max(30.0, math.Abs(float64(ctrl.TargetDraftPa))*2.5))
+	designInputCopy := eval.Design.Input
 
 	cfg := daemonFileConfig{
 		Description: fmt.Sprintf("%s (%.1f cu.ft., %s) Control Daemon Config — switch hal_mode to \"modbus\" for physical RS-485 PLC/VFD hardware",
@@ -238,22 +278,24 @@ func buildDaemonJSON(eval StudioEvaluation) ([]byte, error) {
 			},
 		},
 		Sim: daemonSimConfig{
-			NominalInletTempK:     float64(eval.Design.InletGas.Temperature),
-			BaselineQuenchTempK:   float64(ctrl.QuenchSetpoint),
-			MaxWaterFlowGPM:       maxWater,
-			NominalWaterFlowGPM:   nomWater,
-			BlowerMaxSuctionPa:    maxSuctionPa,
-			BlowerTimeConstNs:     400 * time.Millisecond,
-			DraftTimeConstNs:      300 * time.Millisecond,
-			ValveTimeConstNs:      300 * time.Millisecond,
-			QuenchTimeConstNs:     2000 * time.Millisecond,
-			HeatSensitivityK:      55.0,
-			CoolingGainKPerGPM:    22.0,
-			DryGasOutletTempK:     float64(model.FahrenheitToKelvin(380.0)),
-			InitialSumpPH:         eval.Design.Input.SumpPHTarget,
-			DraftNoiseAmplitudePa: 0.6,
-			DraftNoiseFreqHz:      4.0,
-			AutoStepIntervalNs:    0,
+			NominalInletTempK:      float64(eval.Design.InletGas.Temperature),
+			BaselineQuenchTempK:    float64(ctrl.QuenchSetpoint),
+			MaxWaterFlowGPM:        maxWater,
+			PrimaryUnvalvedFlowGPM: sh.PrimaryUnvalvedGPM,
+			NominalWaterFlowGPM:    nomWater,
+			BlowerMaxSuctionPa:     maxSuctionPa,
+			BlowerTimeConstNs:      400 * time.Millisecond,
+			DraftTimeConstNs:       300 * time.Millisecond,
+			ValveTimeConstNs:       300 * time.Millisecond,
+			QuenchTimeConstNs:      2000 * time.Millisecond,
+			HeatSensitivityK:       55.0,
+			CoolingGainKPerGPM:     22.0,
+			DryGasOutletTempK:      float64(model.FahrenheitToKelvin(380.0)),
+			InitialSumpPH:          eval.Design.Input.SumpPHTarget,
+			DraftNoiseAmplitudePa:  0.6,
+			DraftNoiseFreqHz:       4.0,
+			AutoStepIntervalNs:     0,
+			KilnInput:              &designInputCopy,
 		},
 	}
 
@@ -382,11 +424,13 @@ func buildPacketReadme(eval StudioEvaluation) []byte {
 			b.WriteString("NOTE ON CONTROLS (Electromechanical Only): daemon.json is omitted because this\n")
 			b.WriteString("build uses a 100% hardwired 24VDC safety relay panel with zero software daemon.\n\n")
 		}
-		b.WriteString("SAFETY REMINDER (NFPA 86 / IPC 608 / NEC 430): Always install and test the\n")
-		b.WriteString("independent hardwired 200 F snap-disc + 24VDC de-energize-to-trip safety relay\n")
-		b.WriteString("driving the spring-return fail-open hot-gas bypass damper (aligned with the 200 F /\n")
-		b.WriteString("0.25 GPM software backup), IPC 608 Air Gap/RPZ backflow preventer, and NEC 430.102\n")
-		b.WriteString("lockable sight disconnect before firing.\n")
+		sh := eval.Design.Quench.SprayHardware
+		fmt.Fprintf(&b, "SAFETY REMINDER (NFPA 86 / IPC 608 / NEC 430): Always install and test the\n")
+		fmt.Fprintf(&b, "independent hardwired 200 F snap-disc + %.2f GPM COTS mechanical flow switch +\n", sh.HardwareSwitchGPM)
+		fmt.Fprintf(&b, "24VDC de-energize-to-trip safety relay driving the spring-return fail-open hot-gas\n")
+		fmt.Fprintf(&b, "bypass damper (paired with the 200 F / %.2f GPM inline flowmeter software trip),\n", sh.SoftwareTripGPM)
+		fmt.Fprintf(&b, "IPC 608 Air Gap/RPZ backflow preventer, and NEC 430.102 lockable sight disconnect\n")
+		fmt.Fprintf(&b, "before firing.\n")
 	}
 	return []byte(b.String())
 }

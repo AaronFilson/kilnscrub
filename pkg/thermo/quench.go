@@ -129,6 +129,17 @@ func SolveAdiabaticQuench(
 	sprayWaterTemp model.Kelvin,
 	ambientPressure model.Pascal,
 ) (model.GasComposition, model.QuenchResult, error) {
+	return SolveAdiabaticQuenchWithMode(inletGas, sprayWaterTemp, ambientPressure, model.QuenchSprayPrimaryPlusTrim)
+}
+
+// SolveAdiabaticQuenchWithMode solves the Stage 1 adiabatic saturation energy balance and
+// populates Stage 1 spray hardware capacities and flow-interlock setpoints for sprayMode.
+func SolveAdiabaticQuenchWithMode(
+	inletGas model.GasComposition,
+	sprayWaterTemp model.Kelvin,
+	ambientPressure model.Pascal,
+	sprayMode string,
+) (model.GasComposition, model.QuenchResult, error) {
 	if inletGas.MolarFlowMolPerSec <= 0 {
 		return model.GasComposition{}, model.QuenchResult{}, fmt.Errorf("inlet gas molar flow must be > 0, got %v", inletGas.MolarFlowMolPerSec)
 	}
@@ -251,6 +262,7 @@ func SolveAdiabaticQuench(
 	overspray := defaultOversprayFactor
 	totalSprayM3S := model.CubicMetersPerSec(float64(evapVolM3S) * overspray)
 	totalSprayGPM := totalSprayM3S.GPM()
+	spraySpec := model.ComputeQuenchSpraySpec(evapGPM, sprayMode)
 
 	// Size 316L SS quench tower using geometric mean volumetric flow between hot inlet and saturated exit.
 	qMean := math.Sqrt(float64(inletGas.VolumetricFlow) * float64(quenchedGas.VolumetricFlow))
@@ -296,6 +308,7 @@ func SolveAdiabaticQuench(
 		TotalSprayWater:    totalSprayM3S,
 		TotalSprayWaterGPM: totalSprayGPM,
 		OversprayFactor:    overspray,
+		SprayHardware:      spraySpec,
 		TowerDiameter:      model.Meters(towerDiam),
 		TowerHeight:        model.Meters(towerHeight),
 		WallThickness:      model.Meters(wallThickness),

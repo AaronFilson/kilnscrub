@@ -490,12 +490,21 @@ func dualSumpExtraCost(design model.ScrubberDesign) float64 {
 }
 
 func selectSprayNozzle(project StudioProject, design model.ScrubberDesign) COTSPart {
-	gpm := design.Quench.TotalSprayWaterGPM
-	count := design.Quench.NozzleCount
+	sh := design.Quench.SprayHardware
+	gpm := sh.HeaderCapacityGPM
+	if gpm <= 0 {
+		gpm = design.Quench.TotalSprayWaterGPM
+	}
+	count := sh.PrimaryNozzleCount + sh.TrimNozzleCount
+	if count <= 0 {
+		count = design.Quench.NozzleCount
+	}
 	if count <= 0 {
 		count = 2
 	}
-	perNozzle := gpm / float64(count)
+	quenchPerNozzle := gpm / float64(count)
+	ventPerNozzle := 0.5 * math.Max(0.2, design.Venturi.LiquidFlowGPM) // 2 opposed Stage 2 throat nozzles
+	perNozzle := math.Max(quenchPerNozzle, ventPerNozzle)
 	heavy := project.CorrosionTier == CorrosionTierHeavyC276FRP
 
 	nomIn := 0.25
@@ -509,6 +518,26 @@ func selectSprayNozzle(project StudioProject, design model.ScrubberDesign) COTSP
 		sizeLabel = `1/2" NPT`
 	}
 
+	ventMode := design.Venturi.AtomizationMode
+	if ventMode == "" {
+		ventMode = model.VenturiAtomizationFineHydraulicFog
+	}
+	var ventNozzDesc string
+	switch ventMode {
+	case model.VenturiAtomizationPassiveThroatShear:
+		ventNozzDesc = fmt.Sprintf("Stage 2 (%s): 2× %.2f GPM open radial-jet throat nozzles @ 15 PSI recirc feed (sheared by %.0f m/s gas to %.1f um SMD)",
+			ventMode, ventPerNozzle, design.Venturi.ThroatVelocity, design.Venturi.DropletDiameter.Microns())
+	case model.VenturiAtomizationTwinFluidAir:
+		ventNozzDesc = fmt.Sprintf("Stage 2 (%s): 2× %.2f GPM Spraying Systems 1/2J twin-fluid air-atomizing nozzles @ 40 PSI (~%.0f um SMD)",
+			ventMode, ventPerNozzle, design.Venturi.DropletDiameter.Microns())
+	default:
+		ventNozzDesc = fmt.Sprintf("Stage 2 (%s): 2× %.2f GPM fine-hydraulic fog nozzles @ >=80 PSI booster (%.0f um SMD)",
+			ventMode, ventPerNozzle, design.Venturi.DropletDiameter.Microns())
+	}
+
+	archNote := fmt.Sprintf("Stage 1 (%s): %d× %.2f GPM max header (%.2f GPM unvalved >=60 PSI primary + %.2f GPM trim; floor %.2fx, steady %.2fx, max %.2fx evap) | %s",
+		sh.SprayMode, count, quenchPerNozzle, sh.PrimaryUnvalvedGPM, sh.TrimMaxGPM, sh.FloorMultipleOfEvap, sh.SteadyMultipleOfEvap, sh.MaxMultipleOfEvap, ventNozzDesc)
+
 	if heavy {
 		return COTSPart{
 			SKU:         fmt.Sprintf("SSCO-FJ-C276-%d", int(nomIn*1000)),
@@ -518,7 +547,7 @@ func selectSprayNozzle(project StudioProject, design model.ScrubberDesign) COTSP
 			Source:      "Spraying Systems Co. / BETE",
 			UnitCostUSD: 145.0,
 			WeightKg:    0.45,
-			Notes:       fmt.Sprintf("Sized for %.2f GPM/nozzle (%.2f GPM total quench); run at 60-100 psig or air-assist for <=200 um droplets.", perNozzle, gpm),
+			Notes:       fmt.Sprintf("Sized for %.2f GPM/nozzle (%s); run at 60-100 psig or air-assist for <=200 um droplets.", perNozzle, archNote),
 		}
 	}
 	return COTSPart{
@@ -529,7 +558,7 @@ func selectSprayNozzle(project StudioProject, design model.ScrubberDesign) COTSP
 		Source:      "McMaster-Carr / Spraying Systems Co.",
 		UnitCostUSD: 58.0,
 		WeightKg:    0.35,
-		Notes:       fmt.Sprintf("Sized for %.2f GPM/nozzle (%.2f GPM total quench); use >=60 psig pressure or twin-fluid misting to ensure complete evaporation.", perNozzle, gpm),
+		Notes:       fmt.Sprintf("Sized for %.2f GPM/nozzle (%s); use >=60 psig pressure or twin-fluid misting to ensure complete evaporation.", perNozzle, archNote),
 	}
 }
 
@@ -602,6 +631,13 @@ func selectWetBlowerVFD(project StudioProject, design model.ScrubberDesign) COTS
 		blowerCost = round2(1720.0 + 360.0*(hp-3.0))
 		vfdCost = round2(395.0 + nema4XEnclosureCost + 110.0*(hp-3.0))
 		weightKg = round2(61.0 + 12.0*(hp-3.0))
+	}
+	// High-static radial pressure-blower wheel class surcharge above 25 inWC AMCA standard air (F35):
+	// achieving >25 inWC at 3450-4140 RPM requires a larger tip-diameter high-pressure radial wheel/housing
+	// even at low ACFM / fractional shaft HP.
+	if stdSP := design.Blower.StandardAirStaticPressureInWC; stdSP > 25.0 {
+		blowerCost = round2(blowerCost + 14.0*(stdSP-25.0))
+		weightKg = round2(weightKg + 0.35*(stdSP-25.0))
 	}
 
 	mat := "Powder-Coated Steel Housing / 316L SS Radial Wheel + IP20 GS21 VFD inside NEMA 4X Enclosure"
@@ -737,32 +773,37 @@ func selectSensorKit(design model.ScrubberDesign) COTSPart {
 func selectSensorKitForTier(tier string, design model.ScrubberDesign) COTSPart {
 	ductIn := math.Max(6.0, math.Ceil(design.Envelope.DuctDiameter.Inches()))
 	damperCost := round2(265.0 + 22.0*ductIn)
-	hardwiredSafetyCost := 228.0 // 200 F manual-reset snap-disc ($35) + 24VDC latching safety relay ($125) + NEMA 4X E-stop/reset/strobe ($68)
+	hardwiredSafetyCost := 248.0 // 200 F manual-reset snap-disc ($35) + brass/316SS Gems FS-380 high-temp flow switch ($95) + 24VDC latching safety relay & NEMA 4X E-stop/reset/strobe ($118)
+	sh := design.Quench.SprayHardware
+	if sh.HardwareSwitchGPM <= 0 {
+		sh = model.ComputeQuenchSpraySpec(design.Quench.EvaporatedWaterGPM, design.Input.QuenchSprayMode)
+	}
 
 	if tier == ControlTierElectromechanicalOnly {
-		analogGaugeAndDialCost := 85.0 // Dwyer Magnehelic 0 to -1.0 inWC dial gauge + VFD manual speed potentiometer + mechanical paddle flow switch
+		analogGaugeAndDialCost := 85.0 // Dwyer Magnehelic 0 to -1.0 inWC dial gauge + VFD manual speed potentiometer
 		return COTSPart{
 			SKU:         "KIT-ELECTROMECH-SAFE-V1",
 			Name:        "Non-Listed Studio Electromechanical 200 F Safety Loop, Magnehelic Gauge & Linked Fail-Safe Bypass Damper Kit",
 			NominalIn:   ductIn,
-			Material:    "316L SS Limit Thermostat / NEMA 4X / 24VDC Latching Safety Relay / Dwyer Magnehelic / High-Temp Bypass + Stage 1 Isolation Damper",
-			Source:      "AutomationDirect / Dwyer / Belimo / Honeywell",
+			Material:    "316L SS Limit Thermostat / Brass-316SS Gems FS-380 Flow Switch / NEMA 4X / 24VDC Latching Safety Relay / Dwyer Magnehelic / High-Temp Bypass + Stage 1 Isolation Damper",
+			Source:      "AutomationDirect / Dwyer / Gems Sensors / Belimo / Honeywell",
 			UnitCostUSD: round2(analogGaugeAndDialCost + damperCost + hardwiredSafetyCost),
 			WeightKg:    11.0,
-			Notes:       fmt.Sprintf(`Zero-software non-listed studio electromechanical kit (saves ~$960 vs Raspberry Pi Modbus): includes independent hardwired 200 F manual-reset limit thermostat + 0.25 GPM mechanical paddle flow switch + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Dwyer Magnehelic draft gauge, manual VFD knob, and %.0f" spring-return fail-open hot-gas bypass damper w/ linked fail-closed Stage 1 isolation (Note: formal NFPA 86 compliance requires a UL-listed excess-temp limit controller + listed fuel shutoff; provide separate NFPA 211 Class A bypass chimney).`, ductIn),
+			Notes:       fmt.Sprintf(`Zero-software non-listed studio electromechanical kit: includes independent hardwired 200 F manual-reset limit thermostat + %.2f GPM brass/316SS Gems FS-380 mechanical flow switch (reset %.2f GPM) + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Dwyer Magnehelic draft gauge, manual VFD knob, and %.0f" Belimo NFB24-SR-S spring-return fail-open hot-gas bypass damper w/ linked fail-closed Stage 1 isolation (Note: formal NFPA 86 compliance requires a UL-listed excess-temp limit controller + listed fuel shutoff; provide separate NFPA 211 Class A bypass chimney).`, sh.HardwareSwitchGPM, sh.HardwareSwitchResetGPM, ductIn),
 		}
 	}
 
-	const rpiModbusAutomationCost = 1045.0 // RPi + DIN enclosure + 24VDC PSU + Modbus RTU I/O + digital Dwyer draft/pH/RTD/TC transmitters + modulating quench valve
+	const rpiModbusAutomationCost = 1365.0 // RPi + DIN enclosure + 24VDC PSU + Modbus RTU I/O + digital Dwyer draft/pH/RTD/TC + inline Hall/vortex flowmeter ($110) + 316SS 1/2" 4-20 mA spring-return fail-OPEN linear proportional valve ($285)
 	return COTSPart{
 		SKU:         "KIT-MODBUS-SAFE-V2",
-		Name:        "Non-Listed Studio Raspberry Pi Modbus RTU Sensor, Hardwired 200 F Safety Relay & Linked Fail-Safe Bypass Kit",
+		Name:        "Non-Listed Studio Raspberry Pi Modbus RTU Sensor, Fail-Open Proportional Quench Valve, Inline Flowmeter & Linked Bypass Kit",
 		NominalIn:   ductIn,
-		Material:    "316L SS Thermowells / NEMA 4X / RPi Modbus RTU / 24VDC Latching Safety Relay / High-Temp Bypass + Stage 1 Isolation Damper",
-		Source:      "AutomationDirect / Dwyer / Belimo / Honeywell / Atlas Scientific",
+		Material:    "316L SS Thermowells & Proportional Fail-Open Valve / Brass-316SS Flowmeter & Gems FS-380 Switch / NEMA 4X / RPi Modbus RTU / 24VDC Latching Safety Relay / Belimo NFB24-SR-S Bypass Damper",
+		Source:      "AutomationDirect / Dwyer / Belimo / Gems Sensors / Atlas Scientific",
 		UnitCostUSD: round2(rpiModbusAutomationCost + damperCost + hardwiredSafetyCost),
-		WeightKg:    14.5,
-		Notes:       fmt.Sprintf(`Non-listed studio prototype control kit: includes independent hardwired 200 F manual-reset limit thermostat + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Raspberry Pi + RS-485 Modbus RTU I/O, Type-K flue TC, Pt100 quench RTD (200 F software backup), Dwyer +/-2 inWC draft transmitter, 0.25 GPM flow switch, pH probe, modulating spray valve, and %.0f" spring-return fail-open bypass damper w/ linked fail-closed Stage 1 isolation (Note: formal NFPA 86 / UL 508A compliance requires the Deluxe certified UL 508A panel + FM/UL-listed excess-temp controller; provide separate NFPA 211 Class A bypass chimney).`, ductIn),
+		WeightKg:    16.2,
+		Notes: fmt.Sprintf(`Non-listed studio control kit (Stage 1 %s: %.2f GPM max header, %.2f GPM floor): includes independent hardwired 200 F manual-reset limit thermostat + %.2f GPM brass/316SS Gems FS-380 mechanical backup flow switch + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Raspberry Pi + RS-485 Modbus RTU I/O, Type-K flue TC, Pt100 quench RTD (200 F software cutoff), Dwyer +/-2 inWC draft transmitter, inline Hall/vortex flow transmitter (%.2f GPM software trip), pH probe, 1/2" 316SS 4-20 mA spring-return fail-OPEN linear proportional spray valve (%s), and %.0f" Belimo NFB24-SR-S spring-return fail-open bypass damper w/ auxiliary blade end-switch & linked fail-closed Stage 1 isolation (Note: formal NFPA 86 / UL 508A compliance requires the Deluxe certified UL 508A panel + FM/UL-listed excess-temp controller; provide separate NFPA 211 Class A bypass chimney).`,
+			sh.SprayMode, sh.HeaderCapacityGPM, sh.FloorSprayGPM, sh.HardwareSwitchGPM, sh.SoftwareTripGPM, sh.ValveCharacteristic, ductIn),
 	}
 }
 
@@ -772,16 +813,21 @@ func selectSensorKitForProject(project StudioProject, design model.ScrubberDesig
 		return base
 	}
 	ductIn := math.Max(6.0, math.Ceil(design.Envelope.DuctDiameter.Inches()))
+	sh := design.Quench.SprayHardware
+	if sh.HardwareSwitchGPM <= 0 {
+		sh = model.ComputeQuenchSpraySpec(design.Quench.EvaporatedWaterGPM, design.Input.QuenchSprayMode)
+	}
 	const deluxeUL508AUpgradeCost = 780.0 // Certified UL 508A shop-labeled NEMA 4X enclosure, FM/UL-listed NFPA 86 1/16-DIN 200 F excess-temp limit controller, dual Type-K thermowells, inline flow transmitter, flow-through pH probe, pilot stack light & alarm horn
 	return COTSPart{
 		SKU:         "DLX-UL508A-N4X-PANEL",
-		Name:        "Certified UL 508A Shop-Labeled NEMA 4X Control/VFD Panel, FM/UL-Listed NFPA 86 200 F Excess-Temp Limit & Linked Bypass Kit",
+		Name:        "Certified UL 508A Shop-Labeled NEMA 4X Control/VFD Panel, FM/UL-Listed NFPA 86 200 F Excess-Temp Limit, Fail-Open Proportional Valve & Linked Bypass Kit",
 		NominalIn:   ductIn,
-		Material:    "UL 508A Certified NEMA 4X 316 SS Panel / FM-UL Listed NFPA 86 1/16-DIN 200 F Excess-Temp Limit / Dual Type-K Thermowells / Flow Transmitter / Flow-Through pH / Stack Light & Horn",
-		Source:      "Certified UL 508A Panel Shop / AutomationDirect / Dwyer / Belimo / Atlas Scientific",
+		Material:    "UL 508A Certified NEMA 4X 316 SS Panel / FM-UL Listed NFPA 86 1/16-DIN 200 F Excess-Temp Limit / 316SS Fail-Open Proportional Spray Valve / Dual Type-K Thermowells / Inline Flow Transmitter & Gems FS-380 Switch / Flow-Through pH / Stack Light & Horn",
+		Source:      "Certified UL 508A Panel Shop / AutomationDirect / Dwyer / Belimo / Gems Sensors / Atlas Scientific",
 		UnitCostUSD: round2(base.UnitCostUSD + deluxeUL508AUpgradeCost),
 		WeightKg:    round2(base.WeightKg + 13.5),
-		Notes:       fmt.Sprintf(`Custom Fab Deluxe certified UL 508A shop-labeled NEMA 4X panel (control_tier=%s): through-door NEC 430.102 lockable disconnect, 3%% input line reactor, HF-GFCI, GS21 VFD subpanel, independent FM/UL-listed NFPA 86 1/16-DIN 200 F (93.3 C) excess-temperature limit controller + hardwired 24VDC latching safety relay + E-stop (+ dry contact for listed fuel-gas shutoff valve), dual 316L Type-K thermowells, inline flow transmitter (0.25 GPM trip), flow-through pH probe, pilot stack light/alarm horn, and %.0f" refractory-insulated spring-return fail-open bypass damper w/ linked fail-closed Stage 1 isolation (connect to customer-supplied NFPA 211 Class A bypass chimney).`, project.ControlTier, ductIn),
+		Notes: fmt.Sprintf(`Custom Fab Deluxe certified UL 508A shop-labeled NEMA 4X panel (control_tier=%s, Stage 1 %s): through-door NEC 430.102 lockable disconnect, 3%% input line reactor, HF-GFCI, GS21 VFD subpanel, independent FM/UL-listed NFPA 86 1/16-DIN 200 F (93.3 C) excess-temperature limit controller + %.2f GPM brass/316SS Gems FS-380 mechanical flow switch + hardwired 24VDC latching safety relay + E-stop, dual 316L Type-K thermowells, inline flow transmitter (%.2f GPM software trip), 1/2" 316SS 4-20 mA spring-return fail-OPEN linear modulating spray valve, flow-through pH probe, pilot stack light/alarm horn, and %.0f" refractory-insulated Belimo NFB24-SR-S spring-return fail-open bypass damper w/ blade end-switch & linked fail-closed Stage 1 isolation (connect to customer-supplied NFPA 211 Class A bypass chimney).`,
+			project.ControlTier, sh.SprayMode, sh.HardwareSwitchGPM, sh.SoftwareTripGPM, ductIn),
 	}
 }
 
@@ -972,14 +1018,15 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 	}
 
 	if eductor.Enabled {
-		ventName = fmt.Sprintf(`Vertical Downflow Static Venturi Eductor Tee & %.0f" 90° Cyclonic Sweep Elbow`, eductor.CyclonicSweepElbowIn)
+		ventName = fmt.Sprintf(`Vertical Downflow Static Venturi Eductor Tee (%.2f" Jet / %.2f" Throat) & %.0f" 90° Cyclonic Sweep Elbow`,
+			eductor.MotiveNozzleDiameterIn, eductor.MixingThroatDiameterIn, eductor.CyclonicSweepElbowIn)
 		ventCost = round2(285.0 + 24.0*eductor.CyclonicSweepElbowIn)
 		if p.CorrosionTier == CorrosionTierHeavyC276FRP {
 			ventCost = round2(ventCost * 2.2)
 		}
 		ventWeight = round2(11.0 + 1.1*eductor.CyclonicSweepElbowIn)
-		ventSpec = fmt.Sprintf(`Quench exits out & down to %.0f" flanged Tee -> vertical downflow static venturi driven by %.0f CFM dry motive air -> 90° cyclonic sweep elbow with bottom drain -> Stage 3 bottom plenum (+%.2f inWC positive pressure, outdoor-only airtight bolted PTFE joints).`,
-			eductor.CyclonicSweepElbowIn, eductor.MotiveAirCFM, eductor.PositivePressureInWC)
+		ventSpec = fmt.Sprintf(`Quench exits out & down to %.0f" flanged Tee -> %.2f" dry motive air nozzle (%.0f CFM) -> %.2f" vertical mixing throat -> 90° cyclonic sweep elbow with bottom drain -> Stage 3 bottom plenum (+%.2f inWC positive pressure, outdoor-only airtight bolted PTFE joints).`,
+			eductor.CyclonicSweepElbowIn, eductor.MotiveNozzleDiameterIn, eductor.MotiveAirCFM, eductor.MixingThroatDiameterIn, eductor.PositivePressureInWC)
 	} else if parallelVenturi.Enabled {
 		ventName = fmt.Sprintf(`%d× Parallel COTS Sanitary Mini-Venturis (%.0f" -> %.2f" -> %.0f" Tri-Clamp)`,
 			parallelVenturi.ThroatCount, parallelVenturi.InletFittingIn, parallelVenturi.ThroatDiameterIn, parallelVenturi.InletFittingIn)
@@ -997,15 +1044,23 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 	combinedPumpGPM := round1(recircGPM + math.Max(0.4, design.Quench.TotalSprayWaterGPM) + math.Max(0.2, design.Venturi.LiquidFlowGPM))
 	pumpCost := round2(265.0 + 14.0*recircGPM)
 	pumpWeight := round2(7.5 + 0.30*recircGPM)
-	pumpName := "Seal-Less Mag-Drive Recirculation Pump, 60 PSI Quench Booster Diaphragm & Ash Strainer"
+	stage2BoosterLabel := "Stage 1 >=60 PSI + Stage 2 >=80 PSI Fine-Fog Booster"
+	if design.Venturi.AtomizationMode == model.VenturiAtomizationPassiveThroatShear {
+		stage2BoosterLabel = "Stage 1 >=60 PSI Quench Booster (Stage 2 passive 15 PSI throat shear)"
+	} else if design.Venturi.AtomizationMode == model.VenturiAtomizationTwinFluidAir {
+		stage2BoosterLabel = "Stage 1 >=60 PSI Quench Booster (Stage 2 40 PSI 1/2J twin-fluid air-atomize)"
+	}
+	pumpName := "Seal-Less Mag-Drive Recirculation Pump, 60-80 PSI Atomization Booster Diaphragm & Ash Strainer"
 	pumpMat := "Polypropylene / EPDM / Ceramic Shaft + Santoprene/Viton Booster"
-	pumpSpec := fmt.Sprintf("Combined %.1f GPM @ 35 ft TDH recirc pump (%.1f GPM Stage 3 + Stage 1/2) + constant-pressure >=60 PSI Stage 1 primary quench booster/header & 50-mesh inline Y-strainer", combinedPumpGPM, recircGPM)
+	pumpSpec := fmt.Sprintf("Combined %.1f GPM @ 35 ft TDH recirc pump (%.1f GPM Stage 3 + %.2f GPM Stage 2 + Stage 1) + %s & 50-mesh inline Y-strainer",
+		combinedPumpGPM, recircGPM, design.Venturi.LiquidFlowGPM, stage2BoosterLabel)
 	if p.IsDeluxe() {
 		pumpCost = round2(pumpCost + 195.0)
 		pumpWeight = round2(pumpWeight + 4.5)
-		pumpName = "Heavy-Duty Magnetic-Drive Sealless Chemical Pump Station & 60-80 PSI Quench Booster (PVDF/Ceramic)"
-		pumpMat = "PVDF / Ceramic Shaft / PTFE O-Rings + CPVC/316L Isolation Valves, Quench Booster & Y-Strainer"
-		pumpSpec = fmt.Sprintf("[DLX-MAGDRIVE-PUMP] Combined %.1f GPM @ 45 ft TDH (Iwaki MD / March PVDF) + constant-pressure 60-80 PSI Stage 1 primary quench header, flooded-suction 316L/CPVC Y-strainer, true-union valves, check valve & glycerin gauge", combinedPumpGPM)
+		pumpName = "Heavy-Duty Magnetic-Drive Sealless Chemical Pump Station & 60-80 PSI Atomization Booster (PVDF/Ceramic)"
+		pumpMat = "PVDF / Ceramic Shaft / PTFE O-Rings + CPVC/316L Isolation Valves, Quench/Venturi Booster & Y-Strainer"
+		pumpSpec = fmt.Sprintf("[DLX-MAGDRIVE-PUMP] Combined %.1f GPM @ 45 ft TDH (Iwaki MD / March PVDF) + %s, flooded-suction 316L/CPVC Y-strainer, true-union valves, check valve & glycerin gauge",
+			combinedPumpGPM, stage2BoosterLabel)
 	}
 
 	// 3-pass polypropylene chevron mist eliminator pad sized to actual column ID.
@@ -1214,7 +1269,7 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 				Material:    "Vitreous Ceramic-Enamel Coated Steel / Sintered SiC Condensing Tubes + Ceramic-Lined Derakane FRP Shell + Outdoor Closed-Loop Dry-Cooler + CPVC Condensate Trap",
 				Quantity:    1,
 				Unit:        "assy",
-				Spec:        fmt.Sprintf("[DLX-COND-RECLAIM] Ceramic-lined / SiC condensing heat exchanger (NO bare 316L SS in warm pH 2.5-3.5 chloride condensate!) cools saturated exhaust to %.0f F rejecting ~%.1f kW to outdoor dry-cooler/hydronic loop, reclaiming acidic condensate via CPVC directly into the alkaline sump & slashing winter steam plume", eco.condExitF, eco.condKW),
+				Spec:        fmt.Sprintf("[DLX-COND-RECLAIM] %.1f m^2 counter-current ceramic-lined / SiC condensing heat exchanger (NO bare 316L SS in warm pH 2.5-3.5 chloride condensate!) cools saturated exhaust to %.0f F rejecting ~%.1f kW via %.1f GPM glycol loop to %.0f CFM outdoor EC fin-fan dry-cooler (+%.2f kW / %.1f A @ 240V), reclaiming acidic condensate via CPVC directly into the alkaline sump & slashing winter steam plume", eco.condAreaM2, eco.condExitF, eco.condKW, eco.condCoolantGPM, eco.dryCoolerCFM, eco.condParasiticKW, eco.condAmps240V),
 				UnitCostUSD: eco.condCostUSD,
 				WeightKg:    eco.condWeightKg,
 			})
@@ -1226,7 +1281,7 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 				Material:    "Alloy C-276 / Ceramic-Coated Flooded-Disc Damper Plug + 24VDC Modulating Actuator",
 				Quantity:    1,
 				Unit:        "assy",
-				Spec:        fmt.Sprintf("[DLX-VAR-THROAT] Opens single-throat venturi during %.1f non-salting ramp/cooldown hrs (dP ~19 -> ~3.8 inWC), throttling VFD to ~48%% RPM for ~%.0f%% firing blower kWh savings and -10 dBA off-peak noise while locking 70 m/s during salting", eco.nonSaltHrs, eco.vfdSaveFrac*100.0),
+				Spec:        fmt.Sprintf("[DLX-VAR-THROAT] Opens single-throat venturi during %.1f non-salting ramp/cooldown hrs (dP ~19 -> ~3.8 inWC), throttling VFD to an assumed ~48%% RPM turndown profile for ~%.0f%% firing blower kWh savings and -10 dBA off-peak noise while locking 70 m/s during salting", eco.nonSaltHrs, eco.vfdSaveFrac*100.0),
 				UnitCostUSD: eco.vtCostUSD,
 				WeightKg:    eco.vtWeightKg,
 			})
@@ -1320,7 +1375,8 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 			fmt.Sprintf("Architecture: alignment=%s, packed_bed=%s (%.0f\" pipe), venturi=%s, blower_drive=%s, packing_media=%s, compact_u_turn=%v, shared_sump=%v, controls=%s.",
 				p.StageAlignment, p.PackedBedLayout, p.ParallelPipeSizeIn, p.VenturiLayout, p.BlowerDriveOption, p.PackingMediaOption, p.CompactFootprint, p.SharedBaffledSump, p.ControlTier),
 			fmt.Sprintf("Packed absorber snapped=%v -> %.1f\" equiv ID operating at %.1f%% of Eckert flooding velocity (design limit <= 75%%).", p.SnapToCOTS, actualColIDIn, actualPctFlood),
-			"NFPA 86 & ASTM F441: Stage 3 Sch 80 CPVC/FRP components MUST be protected by an independent hardwired 200 F manual-reset snap-disc + 24VDC de-energize-to-trip latching safety relay driving the spring-return fail-open hot-gas bypass damper (matched to the 200 F / 0.25 GPM software backup).",
+			fmt.Sprintf("NFPA 86 & ASTM F441: Stage 3 Sch 80 CPVC/FRP components MUST be protected by an independent hardwired 200 F manual-reset snap-disc + %.2f GPM COTS mechanical flow switch + 24VDC de-energize-to-trip latching safety relay driving the spring-return fail-open hot-gas bypass damper (paired with the 200 F / %.2f GPM inline flowmeter software trip).",
+				design.Quench.SprayHardware.HardwareSwitchGPM, design.Quench.SprayHardware.SoftwareTripGPM),
 			"NEC 430.102 / 430.122 / 210.8(F) / 110.28: Size VFD branch circuit at >=125% VFD rated 1-phase input current, install lockable NEMA 4X sight disconnect (<=50 ft), house IP20 VFD in NEMA 4X enclosure, and use line-side HF-rated GFCI + input line reactor.",
 			"IPC 608 / 702.5 / 803.1, 40 CFR 403.5 & NFPA 91: Isolate potable water via Air Gap (>=1\") or ASSE 1013 RPZ; cool drain/blowdown <=140 F, verify pH 6.5-8.5 (>=5.0 federal floor), NEVER discharge to a septic tank, and obtain POTW pretreatment clearance for chloride TDS & dissolved heavy-metal chlorides (Cu, Cr, Co, Pb, Cd, Zn, Ba); include NFPA 91 duct cleanouts/low-point drains and ASTM E84 Class 1 plastic ducting.",
 		},

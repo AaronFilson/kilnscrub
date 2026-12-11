@@ -1067,7 +1067,7 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
     else:
         draw_pill(draw, btn_box, "INTERLOCK ARMED · OK", bg=(16, 52, 42, 220), fg=MINT, border=(*EMERALD, 150), style="bold", size=9.0, radius=7)
 
-    draw_text(draw, (28, 326), "Trips: ≥200°F | <0.25 GPM | Power Loss", "mono", 8.3, TEXT_MUTED, "lm")
+    draw_text(draw, (28, 326), "Trips: ≥200°F | <1.15×Evap (~0.75 GPM) | Power Loss", "mono", 8.3, TEXT_MUTED, "lm")
     draw_text(draw, (28, 342), "Latches until <190°F + manual operator reset", "regular", 8.3, TEXT_DIM, "lm")
 
     # --- Right Panel: Live Trend Chart (x = 494..944, y = 96..360) ---
@@ -1126,14 +1126,14 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
 
     # Lower subplot: Water Flow GPM (y = 290..346, range 0..1.5 GPM) — label sits cleanly above box!
     draw_text(draw, (gx0, 279), "SPRAY WATER FLOW (GPM)", "bold", 8.2, TEXT_MUTED, "lm")
-    draw_text(draw, (gx1, 279), "Low-Flow Trip < 0.25 GPM", "mono", 8.0, RED, "rm")
+    draw_text(draw, (gx1, 279), "Low-Flow Trip < 0.75 GPM (1.15×Evap)", "mono", 8.0, RED, "rm")
     wy0, wy1 = 290, 346
     draw.rectangle([s(gx0), s(wy0), s(gx1), s(wy1)], fill=(12, 19, 36, 245), outline=(*BORDER, 200), width=s(1))
 
     def y_gpm(val: float) -> float:
         return lerp(wy1 - 7, wy0 + 9, clamp(val / 1.35))
 
-    y_min_flow = y_gpm(0.25)
+    y_min_flow = y_gpm(0.75)
     for dx in range(int(gx0), int(gx1), 10):
         draw.line([(s(dx), s(y_min_flow)), (s(min(dx + 5, gx1)), s(y_min_flow))], fill=(*RED, 160), width=s(1))
     draw_text(draw, (gx0 - 6, y_gpm(1.16)), "1.16", "mono", 8.2, CYAN, "rm")

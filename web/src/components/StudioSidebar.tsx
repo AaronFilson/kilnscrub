@@ -258,6 +258,33 @@ export function StudioSidebar({
         </div>
 
         <div className="control">
+          <label>Kiln Wall Construction</label>
+          <div className="seg-group" role="group" aria-label="Kiln Wall Construction">
+            {(
+              [
+                { id: "hard_brick", label: "Dense Brick", sub: "5.4 kW/ft³" },
+                { id: "soft_brick", label: "Soft IFB", sub: "4.1 kW/ft³" },
+                { id: "ceramic_fiber", label: "Fiber", sub: "2.9 kW/ft³" },
+              ] as const
+            ).map((opt) => {
+              const activeConstruction = project.input.kiln_construction || "hard_brick";
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-kiln-construction={opt.id}
+                  className={`seg-btn ${activeConstruction === opt.id ? "active" : ""}`}
+                  onClick={() => patchInput({ kiln_construction: opt.id })}
+                >
+                  {opt.label}
+                  <span className="seg-sub">{opt.sub}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="control">
           <label>Glaze / Vapor Mode</label>
           <div className="seg-group" role="group" aria-label="Vapor Glaze Mode">
             {(
@@ -1023,6 +1050,32 @@ export function StudioSidebar({
                 </div>
               </div>
 
+              <div className="control">
+                <label htmlFor="in-quench-spray-mode">Stage 1 Quench Spray Hardware</label>
+                <select
+                  id="in-quench-spray-mode"
+                  disabled={project.control_tier === "electromechanical_only"}
+                  value={
+                    project.control_tier === "electromechanical_only"
+                      ? "fixed_open_loop"
+                      : project.quench_spray_mode ||
+                        project.input.quench_spray_mode ||
+                        "primary_plus_trim"
+                  }
+                  onChange={(e) => patch({ quench_spray_mode: e.target.value })}
+                >
+                  <option value="primary_plus_trim">
+                    Primary Unvalved (≥60 PSI) + Fail-Open 4–20 mA Trim (2.5×)
+                  </option>
+                  <option value="fully_modulated">
+                    Single Fail-Open 4–20 mA Modulated Header (≥65% Floor)
+                  </option>
+                  <option value="fixed_open_loop">
+                    Fixed Unvalved Constant-Pressure Header (2.0×)
+                  </option>
+                </select>
+              </div>
+
               <label className="checkbox-row">
                 <input
                   id="in-compact-footprint"
@@ -1321,6 +1374,86 @@ export function StudioSidebar({
               onChange={(e) => patch({ snap_to_cots: e.target.checked })}
             />
             <span>Snap Vessels to Standard COTS Pipe Sizes</span>
+          </label>
+
+          <div className="control">
+            <label htmlFor="in-venturi-atomization">Stage 2 Atomization Basis</label>
+            <select
+              id="in-venturi-atomization"
+              value={
+                project.venturi_atomization_mode ||
+                project.input.venturi_atomization_mode ||
+                ""
+              }
+              onChange={(e) => patch({ venturi_atomization_mode: e.target.value })}
+            >
+              <option value="">Auto / Fine Hydraulic Fog (50 µm @ ≥80 PSI)</option>
+              <option value="fine_hydraulic_fog">
+                Fine Hydraulic Fog (50 µm @ ≥80 PSI)
+              </option>
+              <option value="passive_throat_shear">
+                Passive Throat Gas-Shear (Nukiyama-Tanasawa @ 184°F)
+              </option>
+              <option value="twin_fluid_air">
+                Twin-Fluid Air-Atomizing (80 µm @ ALR 0.08)
+              </option>
+            </select>
+          </div>
+
+          <div className="control">
+            <label htmlFor="in-absorber-htu">Stage 3 Absorber HTU Basis</label>
+            <select
+              id="in-absorber-htu"
+              value={
+                project.absorber_htu_basis ||
+                project.input.absorber_htu_basis ||
+                "onda_central"
+              }
+              onChange={(e) => patch({ absorber_htu_basis: e.target.value })}
+            >
+              <option value="onda_central">
+                Onda (1968) Central HTU @ Hot Sump
+              </option>
+              <option value="onda_plus30">
+                Onda (1968) +30% Conservative Maldistribution Bound
+              </option>
+              <option value="empirical_cornell">
+                Empirical Cornell / Legacy Benchmark
+              </option>
+            </select>
+          </div>
+
+          <div className="control">
+            <label htmlFor="in-flooding-corr">Stage 3 Flooding Correlation</label>
+            <select
+              id="in-flooding-corr"
+              value={
+                project.flooding_correlation ||
+                project.input.flooding_correlation ||
+                "turton_leva"
+              }
+              onChange={(e) => patch({ flooding_correlation: e.target.value })}
+            >
+              <option value="turton_leva">Turton / Leva GPDC Cubic Fit</option>
+              <option value="epa_eq_1_19">U.S. EPA Cost Manual Eq. 1.19</option>
+            </select>
+          </div>
+
+          <label className="checkbox-row">
+            <input
+              id="in-credit-prescrub"
+              type="checkbox"
+              checked={
+                !!(
+                  project.credit_upstream_hcl_prescrub ||
+                  project.input.credit_upstream_hcl_prescrub
+                )
+              }
+              onChange={(e) =>
+                patch({ credit_upstream_hcl_prescrub: e.target.checked })
+              }
+            />
+            <span>Credit Stage 1/2 Upstream HCl Pre-Scrubbing</span>
           </label>
         </div>
       </details>

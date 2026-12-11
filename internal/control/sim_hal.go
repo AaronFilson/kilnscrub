@@ -20,8 +20,12 @@ type SimHALConfig struct {
 	NominalInletTemp model.Kelvin `json:"nominal_inlet_temp_k"`
 	// BaselineQuenchTemp is the adiabatic saturation equilibrium outlet temp at nominal load & flow.
 	BaselineQuenchTemp model.Kelvin `json:"baseline_quench_temp_k"`
-	// MaxWaterFlowGPM is the full-open (valve=1.0) quench spray water capacity in GPM.
+	// MaxWaterFlowGPM is the full-open (valve=1.0) total quench spray header capacity in GPM.
 	MaxWaterFlowGPM float64 `json:"max_water_flow_gpm"`
+	// PrimaryUnvalvedFlowGPM is the unvalved primary nozzle flow [GPM] when QuenchSprayMode is
+	// "primary_plus_trim" (0 for a single fully-valved header). Total delivered flow at valve
+	// position u in [0, 1] is PrimaryUnvalvedFlowGPM + u * (MaxWaterFlowGPM - PrimaryUnvalvedFlowGPM).
+	PrimaryUnvalvedFlowGPM float64 `json:"primary_unvalved_flow_gpm,omitempty"`
 	// NominalWaterFlowGPM is the steady-state spray flow at NominalInletTemp that maintains BaselineQuenchTemp.
 	NominalWaterFlowGPM float64 `json:"nominal_water_flow_gpm"`
 	// BlowerMaxSuctionPa is the positive suction magnitude produced at BlowerVFD = 1.0.
@@ -146,8 +150,16 @@ func NewSimHAL(cfg SimHALConfig) *SimHAL {
 	if initBlower > 1.0 {
 		initBlower = 1.0
 	}
-	initValve := cfg.NominalWaterFlowGPM / cfg.MaxWaterFlowGPM
-	if initValve > 1.0 {
+	initValve := 0.5
+	trimSpan := cfg.MaxWaterFlowGPM - cfg.PrimaryUnvalvedFlowGPM
+	if trimSpan > 1e-6 {
+		initValve = (cfg.NominalWaterFlowGPM - cfg.PrimaryUnvalvedFlowGPM) / trimSpan
+	} else if cfg.MaxWaterFlowGPM > 0 {
+		initValve = cfg.NominalWaterFlowGPM / cfg.MaxWaterFlowGPM
+	}
+	if initValve < 0 {
+		initValve = 0
+	} else if initValve > 1.0 {
 		initValve = 1.0
 	}
 	initDraft := model.Pascal(-cfg.BlowerMaxSuctionPa * initBlower)
@@ -222,6 +234,14 @@ func (s *SimHAL) ClearHeatSpike() {
 	s.spikeRemaining = 0
 }
 
+func (s *SimHAL) flowForValvePosLocked(pos float64) float64 {
+	if s.cfg.PrimaryUnvalvedFlowGPM <= 0 {
+		return pos * s.cfg.MaxWaterFlowGPM
+	}
+	trimSpan := math.Max(0, s.cfg.MaxWaterFlowGPM-s.cfg.PrimaryUnvalvedFlowGPM)
+	return s.cfg.PrimaryUnvalvedFlowGPM + pos*trimSpan
+}
+
 // InjectWaterLoss simulates quench supply water loss (true) or restoration (false).
 func (s *SimHAL) InjectWaterLoss(active bool) {
 	s.mu.Lock()
@@ -230,7 +250,7 @@ func (s *SimHAL) InjectWaterLoss(active bool) {
 	if active {
 		s.waterFlowGPM = 0
 	} else {
-		s.waterFlowGPM = s.sprayValvePos * s.cfg.MaxWaterFlowGPM
+		s.waterFlowGPM = s.flowForValvePosLocked(s.sprayValvePos)
 	}
 }
 
@@ -286,7 +306,7 @@ func (s *SimHAL) ClearAllFaults() {
 	s.spikePermanent = false
 	s.spikeRemaining = 0
 	s.waterLossActive = false
-	restoredFlow := s.sprayValvePos * s.cfg.MaxWaterFlowGPM
+	restoredFlow := s.flowForValvePosLocked(s.sprayValvePos)
 	if restoredFlow < s.cfg.NominalWaterFlowGPM {
 		restoredFlow = s.cfg.NominalWaterFlowGPM
 	}
@@ -487,7 +507,7 @@ func (s *SimHAL) stepLocked(dt time.Duration) {
 	if s.waterLossActive {
 		s.waterFlowGPM = 0
 	} else {
-		s.waterFlowGPM = s.sprayValvePos * s.cfg.MaxWaterFlowGPM
+		s.waterFlowGPM = s.flowForValvePosLocked(s.sprayValvePos)
 	}
 
 	// 3. Kiln draft dynamics: higher blower speed produces more negative draft (suction).

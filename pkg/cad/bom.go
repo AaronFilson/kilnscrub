@@ -145,6 +145,10 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 	demisterWeightKg := round2(math.Max(2.5, colAreaM2*g.demisterH*0.13*densityPP))
 
 	// --- Pumps, Spray Nozzles, Dosing ---
+	sh := design.Quench.SprayHardware
+	if sh.SprayMode == "" || sh.HeaderCapacityGPM <= 0 {
+		sh = model.ComputeQuenchSpraySpec(design.Quench.EvaporatedWaterGPM, design.Input.QuenchSprayMode)
+	}
 	sprayNozzleQty := float64(g.quenchNozz + 2) // quench nozzles + 2 venturi throat injection nozzles
 	sprayNozzleWeightKg := round2(sprayNozzleQty * 0.45)
 
@@ -283,7 +287,8 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			}(),
 			Quantity: sprayNozzleQty,
 			Unit:     "ea",
-			Spec:     fmt.Sprintf("%d quench full-cone (%.2f GPM total @ >=60 PSI constant-pressure header) + 2 venturi throat nozzles", g.quenchNozz, design.Quench.TotalSprayWaterGPM),
+			Spec: fmt.Sprintf("%d quench full-cone (mode=%s, %.2f GPM max header / %.2f GPM steady @ >=60 PSI) + 2 venturi throat nozzles (%.2f GPM total, %.2f GPM/nozzle)",
+				g.quenchNozz, sh.SprayMode, sh.HeaderCapacityGPM, sh.SteadySprayGPM, design.Venturi.LiquidFlowGPM, 0.5*design.Venturi.LiquidFlowGPM),
 			UnitCostUSD: func() float64 {
 				if isNickelSuperalloy(quenchMat) || isNickelSuperalloy(venturiMat) {
 					return 285.0
@@ -337,24 +342,42 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			WeightKg:    vfdWeightKg,
 		},
 		{
-			Category:    "Safety & Instrumentation",
-			Name:        "Fail-Safe Spring-Return Hot-Gas Bypass Damper",
-			Material:    "Refractory-Insulated 316L SS / 24VDC Spring-Return Actuator",
-			Quantity:    1,
-			Unit:        "ea",
-			Spec:        fmt.Sprintf("D=%.0fmm high-temp (>1800 F) bypass damper + Stage 1 fail-closed isolation linkage, fails OPEN on 200 F hardwired limit / <0.25 GPM / power loss (connect to NFPA 211 Class A auxiliary bypass stack)", g.ductDia*1000),
+			Category: "Safety & Instrumentation",
+			Name:     "Fail-Safe Spring-Return Hot-Gas Bypass Damper",
+			Material: "Refractory-Insulated 316L SS / 24VDC Spring-Return Actuator",
+			Quantity: 1,
+			Unit:     "ea",
+			Spec: fmt.Sprintf("D=%.0fmm high-temp (>1800 F) bypass damper + Stage 1 fail-closed isolation linkage (Belimo NFB24-SR-S w/ auxiliary proof switch), fails OPEN on 200 F hardwired limit / <%.2f GPM flow switch (%.2f GPM software trip) / power loss (connect to NFPA 211 Class A auxiliary bypass stack)",
+				g.ductDia*1000, sh.HardwareSwitchGPM, sh.SoftwareTripGPM),
 			UnitCostUSD: damperCost,
 			WeightKg:    damperWeightKg,
 		},
 		{
-			Category:    "Safety & Instrumentation",
-			Name:        "Process Instrumentation & Interlock Panel",
-			Material:    "316 SS / NEMA 4X",
-			Quantity:    1,
-			Unit:        "lot",
-			Spec:        "Independent hardwired 200 F manual-reset limit thermostat + 24VDC de-energize-to-trip latching safety relay (use UL-listed excess-temp limit controller + listed fuel-gas shutoff valve where NFPA 86 applies), Type-K inlet TC, Pt100 quench RTD, +/-2 inWC draft transmitter, 0.25 GPM flow switch",
-			UnitCostUSD: 1180.0,
-			WeightKg:    11.5,
+			Category: "Safety & Instrumentation",
+			Name:     "Process Instrumentation & Interlock Panel",
+			Material: "316 SS / NEMA 4X",
+			Quantity: 1,
+			Unit:     "lot",
+			Spec: func() string {
+				valveClause := "constant-pressure open-loop quench supply"
+				if sh.SprayMode != model.QuenchSprayFixedOpenLoop {
+					valveClause = "316SS 4-20 mA spring-return fail-OPEN linear proportional quench valve + inline Hall/vortex flowmeter"
+				}
+				return fmt.Sprintf("Independent hardwired 200 F manual-reset limit thermostat + 24VDC de-energize-to-trip latching safety relay (use UL-listed excess-temp limit controller + listed fuel-gas shutoff valve where NFPA 86 applies), Type-K inlet TC, Pt100 quench RTD, +/-2 inWC draft transmitter, %.2f GPM Gems FS-380 positive-displacement flow switch (%.2f GPM software trip), %s",
+					sh.HardwareSwitchGPM, sh.SoftwareTripGPM, valveClause)
+			}(),
+			UnitCostUSD: func() float64 {
+				if sh.SprayMode != model.QuenchSprayFixedOpenLoop {
+					return 1525.0
+				}
+				return 1180.0
+			}(),
+			WeightKg: func() float64 {
+				if sh.SprayMode != model.QuenchSprayFixedOpenLoop {
+					return 14.7
+				}
+				return 11.5
+			}(),
 		},
 		{
 			Category:    "Hardware & Seals",

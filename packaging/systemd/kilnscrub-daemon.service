@@ -40,7 +40,8 @@ User=kilnscrub
 Group=kilnscrub
 SupplementaryGroups=dialout
 WorkingDirectory=/var/lib/kilnscrub
-ExecStart=/usr/local/bin/kilnscrub daemon --config /etc/kilnscrub/daemon.json --log-interval 5s
+StateDirectory=kilnscrub
+ExecStart=/usr/local/bin/kilnscrub daemon --config /etc/kilnscrub/daemon.json --latch-file /var/lib/kilnscrub/interlock_latch.json --log-interval 5s
 
 Restart=always
 RestartSec=2s
