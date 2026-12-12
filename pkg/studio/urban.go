@@ -62,6 +62,9 @@ type PlumeAssessment struct {
 	BarePlumeHeightM         float64 `json:"bare_plume_height_m,omitempty"`
 	DilutedPlumeLengthFt     float64 `json:"diluted_plume_length_ft"`
 	DilutedPlumeLengthM      float64 `json:"diluted_plume_length_m,omitempty"`
+	DilutedPlumeHeightFt     float64 `json:"diluted_plume_height_ft,omitempty"`
+	DilutedPlumeHeightM      float64 `json:"diluted_plume_height_m,omitempty"`
+	DilutedPlumeArcFt        float64 `json:"diluted_plume_arc_ft,omitempty"`
 	HannaHeightLimitExceeded bool    `json:"hanna_height_limit_exceeded,omitempty"`
 	PlumeModelBasis          string  `json:"plume_model_basis,omitempty"`
 	SquirrelCageVerdict      string  `json:"squirrel_cage_verdict"`
@@ -757,26 +760,27 @@ func HannaEq11VisiblePlumeReach(
 }
 
 // CondensingMomentumJetVisibleReach integrates an impulse-conserving Lagrangian condensing
-// buoyant-momentum jet element in crosswind (Lee & Chu 2003, Turbulent Jets and Plumes: A Lagrangian
-// Approach, Ch. 7 JETLAG: axial shear alpha_s = sqrt(2)*0.057 = 0.0806, crossflow vortex entrainment,
-// crossflow-normal added mass k_n = 1.0; Schatzmann & Policastro 1984 latent-heat equilibrium;
-// Hanna 1982 moisture-plume centerline scalar scaling) for high-velocity dilution jets that lie
-// outside Hanna Eq. 11.8's buoyancy-dominated plume regime.
+// buoyant-momentum jet element in crosswind following the JETLAG Projected-Area Entrainment (PAE)
+// formulation of Lee & Chu (2003, Turbulent Jets and Plumes: A Lagrangian Approach, Ch. 7 & §2.2:
+// axial shear alpha_s = sqrt(2)*0.057 = 0.0806, windward projected-area forced entrainment
+// dM_f = 2*b*h*rho_a*U_a*|sin(phi)|*dt combined via dM = max(dM_s, dM_f), potential-core ZFE to
+// Gaussian ZEF centerline scalar ratio (1 + lambda^2)/lambda^2 = 1.694 at lambda = 1.2, and
+// cylindrical added mass k_n = 1.0 strictly normal to the trajectory with k_s = 0 tangentially)
+// coupled with Schatzmann & Policastro (1984) moist-enthalpy condensation equilibrium.
 func CondensingMomentumJetVisibleReach(
 	mDry0KgS, wTot0, hMoist0JPerKgDry, r0M, tAmbK, pAmbPa, wAmb, windSpeedMS float64,
 ) (xReachM, zReachM float64) {
-	if mDry0KgS <= 0 || r0M <= 0 || tAmbK <= 150 || pAmbPa <= 10000 || windSpeedMS <= 0 {
+	if mDry0KgS <= 0 || r0M <= 0 || tAmbK <= 150 || pAmbPa <= 10000 || windSpeedMS < 0 {
 		return 0, 0
 	}
 	const (
-		cpDryJ = 1006.0
-		cpVapJ = 1890.0
-		cpLiqJ = 4186.0
-		hFg0J  = 2501000.0
-		alphaS = 0.0806 // sqrt(2) * 0.057 Albertson/Lee-Chu top-hat shear entrainment
-		betaV  = 0.40   // bent-over crossflow scalar entrainment matched to Hanna 0.28 Gaussian visible scaling
-		peakR  = 2.0    // Gaussian centerline-to-top-hat concentration ratio
-		knAdd  = 1.0    // cylindrical crossflow added-mass coefficient
+		cpDryJ  = 1006.0
+		cpVapJ  = 1890.0
+		cpLiqJ  = 4186.0
+		hFg0J   = 2501000.0
+		alphaS  = 0.0806                        // sqrt(2) * 0.057 Albertson/Lee-Chu top-hat shear entrainment
+		peakZEF = (1.0 + 1.2*1.2) / (1.2 * 1.2) // 1.69444 Gaussian ZEF centerline-to-top-hat scalar ratio (lambda = 1.2, Lee & Chu Eq. 2.41)
+		knAdd   = 1.0                           // 2D cylindrical added-mass coefficient strictly normal to trajectory (Lee & Chu §7.2.3)
 	)
 	moistEnthalpy := func(tk, wTot float64) (hJ, wLiq float64) {
 		tc := tk - 273.15
@@ -821,23 +825,27 @@ func CondensingMomentumJetVisibleReach(
 	vel0 := q0 / (math.Pi * r0M * r0M)
 
 	const tauSlice = 0.01
-	mDry := mDry0KgS * tauSlice
+	mDry0Slice := mDry0KgS * tauSlice
+	mDry := mDry0Slice
 	mMoist := mTot0 * tauSlice
 	ux, uz := 0.0, vel0
 	x, z := 0.0, 0.0
 	b := r0M
 	condensedSeen := wl0 > 1e-6
 
-	for step := 0; step < 16000; step++ {
+	for step := 0; step < 24000; step++ {
 		uMag := math.Hypot(ux, uz)
 		if uMag < 1e-4 {
 			break
 		}
 		cosP, sinP := ux/uMag, uz/uMag
-		nAvg := math.Max(0, (mDry-mDry0KgS*tauSlice)/(mDry0KgS*tauSlice))
-		nCL := nAvg / peakR
-		wCL := (wTot0 + nCL*wAmb) / (1.0 + nCL)
-		hCL := (hMoist0JPerKgDry + nCL*hAmbJ) / (1.0 + nCL)
+		// Mass-conserving ZFE -> ZEF centerline jet dry-gas fraction f_CL:
+		// Inside potential core (1 + n_avg <= peakZEF), f_CL = 1.0 (undiluted core);
+		// in Gaussian established flow (1 + n_avg > peakZEF), f_CL = peakZEF / (1 + n_avg).
+		onePlusNAvg := math.Max(1.0, mDry/mDry0Slice)
+		fCL := math.Min(1.0, peakZEF/onePlusNAvg)
+		wCL := fCL*wTot0 + (1.0-fCL)*wAmb
+		hCL := fCL*hMoist0JPerKgDry + (1.0-fCL)*hAmbJ
 		_, wlCL, _ := solveState(hCL, wCL)
 		if wlCL > 1e-6 {
 			condensedSeen = true
@@ -845,8 +853,9 @@ func CondensingMomentumJetVisibleReach(
 			return x, z
 		}
 
-		wAv := (wTot0 + nAvg*wAmb) / (1.0 + nAvg)
-		hAv := (hMoist0JPerKgDry + nAvg*hAmbJ) / (1.0 + nAvg)
+		fAvg := 1.0 / onePlusNAvg
+		wAv := fAvg*wTot0 + (1.0-fAvg)*wAmb
+		hAv := fAvg*hMoist0JPerKgDry + (1.0-fAvg)*hAmbJ
 		_, _, rhoAv := solveState(hAv, wAv)
 
 		hElem := uMag * tauSlice
@@ -854,21 +863,26 @@ func CondensingMomentumJetVisibleReach(
 		b = math.Sqrt(math.Max(1e-8, vElem/(math.Pi*math.Max(hElem, 1e-8))))
 
 		dt := math.Min(0.025, math.Max(0.002, 0.08*b/math.Max(uMag, 0.5)))
-		ue := alphaS*math.Abs(uMag-windSpeedMS*cosP) + betaV*windSpeedMS*math.Abs(sinP)
-		dMMoist := (2.0 * math.Pi * b * hElem) * rhoAmb * ue * dt
+		// JETLAG PAE entrainment (Lee & Chu 2003 §7.2.2): max of axisymmetric shear and windward projected-area forced entrainment.
+		dMs := (2.0 * math.Pi * b * hElem) * rhoAmb * alphaS * math.Abs(uMag-windSpeedMS*cosP) * dt
+		dMf := (2.0 * b * hElem) * rhoAmb * windSpeedMS * math.Abs(sinP) * dt
+		dMMoist := math.Max(dMs, dMf)
 		dMDry := dMMoist / (1.0 + wAmb)
 
-		mEff := mMoist + knAdd*rhoAmb*vElem
-		dux := (dMMoist * (windSpeedMS - ux)) / mEff
-		duz := (9.80665*(rhoAmb-rhoAv)*vElem*dt - dMMoist*uz) / mEff
+		// Decompose impulse increment into tangential t = (cosP, sinP) [k_s = 0] and normal n = (-sinP, cosP) [k_n = 1.0].
+		impX := dMMoist * (windSpeedMS - ux)
+		impZ := 9.80665*(rhoAmb-rhoAv)*vElem*dt - dMMoist*uz
+		duT := (impX*cosP + impZ*sinP) / mMoist
+		mEffN := mMoist + knAdd*rhoAmb*vElem
+		duN := (-impX*sinP + impZ*cosP) / mEffN
 
-		ux += dux
-		uz += duz
+		ux += duT*cosP - duN*sinP
+		uz += duT*sinP + duN*cosP
 		mMoist += dMMoist
 		mDry += dMDry
 		x += ux * dt
 		z += uz * dt
-		if x > 1000.0 {
+		if x > 1000.0 || z > 1000.0 {
 			break
 		}
 	}
@@ -1022,8 +1036,11 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 	bareHeightM := 0.0
 	dilutedLenFt := 0.0
 	dilutedLenM := 0.0
+	dilutedHeightFt := 0.0
+	dilutedHeightM := 0.0
+	dilutedArcFt := 0.0
 	exceeds100m := false
-	plumeModelBasis := "Hanna, Briggs & Hosker (1982, DOE/TIC-11223 Eq. 11.4/11.7/11.8) buoyant condensing plume (limited to visible height z_l < 100 m); high-velocity dilution cone is momentum-dominated (outside Eq. 11.8's buoyant-plume basis) and modeled via Lee & Chu (2003, JETLAG) / Schatzmann (1984) impulse-conserving condensing momentum jet."
+	plumeModelBasis := "Hanna, Briggs & Hosker (1982, DOE/TIC-11223 Eq. 11.4/11.7/11.8) buoyant condensing plume (limited to visible height z_l < 100 m); high-velocity dilution cone is momentum-dominated (outside Eq. 11.8's buoyant-plume basis) and modeled via Lee & Chu (2003, JETLAG-PAE) / Schatzmann (1984) impulse-conserving condensing momentum jet (reporting both horizontal drift and vertical visible rise)."
 	isOffGrid := project.IsLocalCeramic() && project.ZeroElectricity
 	if !coldDilutionWorks && qAmbClearM3S > 0 {
 		qExhM3S := float64(design.OutletGas.VolumetricFlow)
@@ -1054,6 +1071,9 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 		if isOffGrid {
 			dilutedLenM = bareLenM
 			dilutedLenFt = bareLenFt
+			dilutedHeightM = bareHeightM
+			dilutedHeightFt = round1(model.Meters(zBareM).Feet())
+			dilutedArcFt = round1(math.Hypot(dilutedLenFt, dilutedHeightFt))
 		} else {
 			qDilM3S := float64(model.CFMToCubicMetersPerSec(dilutionCFM))
 			tExhC := float64(tExhK) - 273.15
@@ -1067,14 +1087,20 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 			wMix0 := (mDry*wExh + mDilDry*wAmb) / math.Max(mDryMix0, 1e-6)
 			hMix0J := (mDry*hExhJ + mDilDry*hAmbJ) / math.Max(mDryMix0, 1e-6)
 			r0ConeM := math.Max(0.05, 0.5*float64(model.InchesToMeters(coneIn)))
-			xDilM, _ := CondensingMomentumJetVisibleReach(mDryMix0, wMix0, hMix0J, r0ConeM, float64(tAmbK), pAmb, wAmb, windSpeedMS)
-			if xDilM <= 0 && qAmbClearM3S > qDilM3S {
+			xDilM, zDilM := CondensingMomentumJetVisibleReach(mDryMix0, wMix0, hMix0J, r0ConeM, float64(tAmbK), pAmb, wAmb, windSpeedMS)
+			if xDilM <= 0 && zDilM <= 0 && qAmbClearM3S > qDilM3S {
 				xDilM = 0.3
+				zDilM = 0.5
 			}
 			dilutedLenM = round1(xDilM)
+			dilutedHeightM = round1(zDilM)
 			if xDilM > 0 {
 				dilutedLenFt = round1(math.Max(0.5, model.Meters(xDilM).Feet()))
 			}
+			if zDilM > 0 {
+				dilutedHeightFt = round1(math.Max(0.5, model.Meters(zDilM).Feet()))
+			}
+			dilutedArcFt = round1(math.Hypot(dilutedLenFt, dilutedHeightFt))
 		}
 	}
 
@@ -1093,9 +1119,10 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 		squirrelVerdict = fmt.Sprintf(
 			"A 120V squirrel-cage blower CANNOT replace the main Stage 4 radial ID blower (%.1f inWC static pressure exceeds the ~1.5-2.5 inWC squirrel-cage stall limit), "+
 				"but it DOES hold up downstream at ~0.7-1.2 inWC in a stack mixing tee + %.0f\" high-velocity exit cone (~3,400 FPM). "+
-				"Unheated cold air alone stays supersaturated at the stack exit (cold_dilution_works=false), yet a %.0f CFM 120V squirrel-cage HV jet cuts visible winter plume reach from ~%.0f ft (%.1f m, Hanna Eq. 11.8 buoyant plume, z_l=%.1f m < 100 m limit%s) down to ~%.0f ft (%.1f m, Lee-Chu/Schatzmann condensing momentum jet — outside Eq. 11.8's buoyant-plume basis; vs your %.0f ft property line). "+
+				"Unheated cold air alone stays supersaturated at the stack exit (cold_dilution_works=false), yet a %.0f CFM 120V squirrel-cage HV jet cuts horizontal winter plume drift from ~%.0f ft (%.1f m, Hanna Eq. 11.8 buoyant plume, z_l=%.1f m < 100 m limit%s) down to ~%.0f ft downwind × ~%.0f ft vertical rise (%.1f m × %.1f m, ~%.0f ft visible trajectory, Lee-Chu JETLAG-PAE / Schatzmann condensing momentum jet in 5 mph crosswind; vs your %.0f ft property line). "+
 				"For 0 ft tangent-clear winter invisibility (%.1f kW equivalent), pull ~250 F waste heat from a kiln-jacket/flue shroud (~%.0f CFM, blower mounted on the cool intake side) — avoid electric duct heaters.",
-			design.Blower.TotalStaticPressureInWC, coneIn, dilutionCFM, bareLenFt, bareLenM, bareHeightM, limitNote, dilutedLenFt, dilutedLenM,
+			design.Blower.TotalStaticPressureInWC, coneIn, dilutionCFM, bareLenFt, bareLenM, bareHeightM, limitNote,
+			dilutedLenFt, dilutedHeightFt, dilutedLenM, dilutedHeightM, dilutedArcFt,
 			project.PropertyLineFt, qReheatKW, shroudCFM250,
 		)
 	}
@@ -1233,6 +1260,9 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 		BarePlumeHeightM:         bareHeightM,
 		DilutedPlumeLengthFt:     dilutedLenFt,
 		DilutedPlumeLengthM:      dilutedLenM,
+		DilutedPlumeHeightFt:     dilutedHeightFt,
+		DilutedPlumeHeightM:      dilutedHeightM,
+		DilutedPlumeArcFt:        dilutedArcFt,
 		HannaHeightLimitExceeded: exceeds100m,
 		PlumeModelBasis:          plumeModelBasis,
 		SquirrelCageVerdict:      squirrelVerdict,

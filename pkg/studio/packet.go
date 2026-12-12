@@ -114,6 +114,9 @@ func (e *Evaluator) Evaluate(project StudioProject) (StudioEvaluation, error) {
 			if edTmp.mixedOutletGas.MolarFlowMolPerSec > 0 {
 				design.OutletGas = edTmp.mixedOutletGas
 			}
+			if edTmp.stage2Venturi.ThroatDiameter > 0 {
+				design.Venturi = edTmp.stage2Venturi
+			}
 			design.Emissions = scrubber.ComputeStackEmissionsSummary(design.Input, design.QuenchedGas, design.OutletGas, design.Venturi, design.PackedBed)
 		}
 		if project.PackedBedLayout == PackedBedLayoutParallelManifold {

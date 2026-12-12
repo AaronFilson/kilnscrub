@@ -201,7 +201,9 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
       status: urban.plume.status,
       headline: `~${fmt(urban.plume.bare_plume_length_ft, 0)} ft${
         project.include_plume_diluter && !project.zero_electricity
-          ? ` → ${fmt(urban.plume.diluted_plume_length_ft, 0)} ft`
+          ? (urban.plume.diluted_plume_height_ft ?? 0) > 0
+            ? ` → ${fmt(urban.plume.diluted_plume_length_ft, 0)} ft × ${fmt(urban.plume.diluted_plume_height_ft, 0)} ft H`
+            : ` → ${fmt(urban.plume.diluted_plume_length_ft, 0)} ft`
           : ""
       }`,
       detail: urban.plume.summary,
@@ -895,7 +897,16 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
                     {fmt(design.emissions.dry_standard_flow_dscm_hr, 1)} dscm/hr dry (20°C, 101.3 kPa)
                   </span>
                 </div>
-                <div className="grid-3" style={{ gap: 8, marginTop: 4 }}>
+                <div
+                  className="grid-3"
+                  style={{
+                    gap: 8,
+                    marginTop: 4,
+                    gridTemplateColumns: design.emissions.bound_75_25
+                      ? "repeat(auto-fit, minmax(175px, 1fr))"
+                      : undefined,
+                  }}
+                >
                   <div>
                     <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
                       Active ({Math.round(design.emissions.active.nacl_fume_fraction * 100)}/
@@ -910,7 +921,7 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
                   </div>
                   <div>
                     <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                      90% Fume / 10% HCl Default
+                      90% Fume / 10% HCl (Seasoned)
                     </div>
                     <div style={{ fontSize: 12.5, fontWeight: 700, color: "#f8fafc" }}>
                       HCl {fmt(design.emissions.bound_90_10.hcl_stack_g_hr, 2)} g/hr ({fmt(design.emissions.bound_90_10.hcl_stack_mg_dscm, 1)} mg/dscm)
@@ -930,6 +941,19 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
                       NaCl fume {fmt(design.emissions.bound_96_4.nacl_fume_stack_g_hr, 1)} g/hr ({fmt(design.emissions.bound_96_4.nacl_fume_stack_mg_dscm, 0)} mg/dscm)
                     </div>
                   </div>
+                  {design.emissions.bound_75_25 && (
+                    <div>
+                      <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                        75% Fume / 25% HCl (New Brick)
+                      </div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "#f8fafc" }}>
+                        HCl {fmt(design.emissions.bound_75_25.hcl_stack_g_hr, 2)} g/hr ({fmt(design.emissions.bound_75_25.hcl_stack_mg_dscm, 1)} mg/dscm)
+                      </div>
+                      <div style={{ fontSize: 12, color: "#cbd5e1" }}>
+                        NaCl fume {fmt(design.emissions.bound_75_25.nacl_fume_stack_g_hr, 1)} g/hr ({fmt(design.emissions.bound_75_25.nacl_fume_stack_mg_dscm, 0)} mg/dscm)
+                      </div>
+                    </div>
+                  )}
                 </div>
                 {(design.emissions.batch_charge_peak_multiplier ?? 1) > 1.01 && (
                   <div style={{ fontSize: 11.5, color: "#fde68a", marginTop: 6 }}>

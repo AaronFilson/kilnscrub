@@ -28,6 +28,31 @@ const (
 	venturiWallThickM    = 0.003
 )
 
+// GasMeanFreePathM computes the kinetic-theory viscosity mean free path [m] for an arbitrary
+// multi-component moist gas mixture (Jennings 1988, J. Aerosol Sci. 19(2):159-166; Rader 1990,
+// J. Aerosol Sci. 21(2):161-168; Chapman-Enskog u = 0.4987445 convention paired with Davies 1945
+// Cunningham slip constants):
+//
+//	lambda = (sqrt(pi / 8) / 0.4987445) * mu_G / sqrt(rho_G * P)
+//
+// At the wood_salt_24 55.7%-H2O Stage 2 quench state (357.52 K, 101.325 kPa), low-viscosity steam
+// yields lambda ~ 70.7 nm (vs 83.8 nm dry air at 84.4 C), expanding to ~107.0 nm at 66.8 kPa altitude.
+// Falls back to DefaultMeanFreePathM (66 nm) when gas properties are unpopulated.
+func GasMeanFreePathM(gas model.GasComposition) float64 {
+	mu := float64(gas.Viscosity)
+	rho := float64(gas.Density)
+	p := float64(gas.Pressure)
+	if mu <= 0 || rho <= 0 || p <= 0 || math.IsNaN(mu) || math.IsNaN(rho) || math.IsNaN(p) {
+		return DefaultMeanFreePathM
+	}
+	const jenningsCoeff = 1.2564716455196557 // sqrt(pi / 8) / 0.4987445
+	lam := jenningsCoeff * mu / math.Sqrt(rho*p)
+	if lam <= 1e-10 || lam > 1e-4 || math.IsNaN(lam) || math.IsInf(lam, 0) {
+		return DefaultMeanFreePathM
+	}
+	return lam
+}
+
 // CunninghamSlip computes the Davies (1945, Proc. Phys. Soc. 57:259-270) Cunningham slip
 // correction factor for a spherical particle of physical diameter dParticle [m] in a gas with meanFreePath [m].
 func CunninghamSlip(dParticle, meanFreePath float64) float64 {
@@ -186,7 +211,8 @@ func NukiyamaTanasawaDropletDiameterAtTemp(vThroatMS, lgRatio float64, liquidTem
 }
 
 // VenturiDropletDragCoeff evaluates the standard sphere drag coefficient at the venturi throat
-// entrance per Yung, Calvert & Barbarika (EPA-600/2-77-172, Aug. 1977, Eq. 5-8, p. 34):
+// entrance per Yung, Calvert & Barbarika (EPA-600/2-77-172, Aug. 1977, Eq. 5-8, p. 64, attributed
+// to Dickinson & Marshall 1968, AIChE J. 14(4):541-552):
 //
 //	C_Do = 0.22 + (24 / Re_o) * (1 + 0.15 * Re_o^0.6)
 func VenturiDropletDragCoeff(re0 float64) float64 {
@@ -543,20 +569,22 @@ func SizeVenturi(
 	dimlessL := VenturiDimensionlessThroatLength(throatLen, dDropM, vThroat, rhoG, rhoL, muG)
 	wallFilmFrac := input.EffectiveVenturiWallFilmFraction(throatDiam)
 	coreLGRatio := lgRatio * math.Max(0.10, 1.0-wallFilmFrac)
+	mfp := GasMeanFreePathM(quenchedGas)
 
 	// Yung, Calvert & Barbarika (EPA-600/2-77-172 Eq. 5-45, Eq. 5-8 drag, no empirical f) evaluated on
-	// active core droplet liquid ratio (L/G)_core = (1 - f_film)*(L/G) (Viswanathan 1997; Pulley 1997),
+	// active core droplet liquid ratio (L/G)_core = (1 - f_film)*(L/G) (Viswanathan et al. 1997; Pulley 1997;
+	// Guerra et al. 2011) with dynamic moist-gas mean free path mfp (Jennings 1988; Rader 1990),
 	// alongside the zero-wall-film Eq. 5-45 theoretical ceiling (Parker, Le & Calvert 1982; Rudnick et al. 1986).
-	naclD50, err := YungCalvertFiniteThroatCutDiameter(throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), coreLGRatio, rhoL, DefaultMeanFreePathM)
+	naclD50, err := YungCalvertFiniteThroatCutDiameter(throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), coreLGRatio, rhoL, mfp)
 	if err != nil {
 		return model.VenturiResult{}, fmt.Errorf("NaCl finite-throat d50: %w", err)
 	}
-	ashD50, err := YungCalvertFiniteThroatCutDiameter(throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), coreLGRatio, rhoL, DefaultMeanFreePathM)
+	ashD50, err := YungCalvertFiniteThroatCutDiameter(throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), coreLGRatio, rhoL, mfp)
 	if err != nil {
 		return model.VenturiResult{}, fmt.Errorf("wood ash finite-throat d50: %w", err)
 	}
-	smokeD50, _ := YungCalvertFiniteThroatCutDiameter(throatLen, muG, rhoG, dDropM, vThroat, WoodSmokeSootDensityKgM3, coreLGRatio, rhoL, DefaultMeanFreePathM)
-	zeroFilmNaClD50, _ := YungCalvertFiniteThroatCutDiameter(throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), lgRatio, rhoL, DefaultMeanFreePathM)
+	smokeD50, _ := YungCalvertFiniteThroatCutDiameter(throatLen, muG, rhoG, dDropM, vThroat, WoodSmokeSootDensityKgM3, coreLGRatio, rhoL, mfp)
+	zeroFilmNaClD50, _ := YungCalvertFiniteThroatCutDiameter(throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), lgRatio, rhoL, mfp)
 
 	// Fractional collection efficiency curve across 0.1 - 2.0 um physical diameter.
 	diametersUm := []float64{
@@ -566,9 +594,9 @@ func SizeVenturi(
 	curve := make([]model.EfficiencyPoint, len(diametersUm))
 	for i, dUm := range diametersUm {
 		dM := float64(model.MicronsToMeters(dUm))
-		ashEff := YungCalvertFiniteThroatEfficiency(dM, throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), coreLGRatio, rhoL, DefaultMeanFreePathM)
-		naclEff := YungCalvertFiniteThroatEfficiency(dM, throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), coreLGRatio, rhoL, DefaultMeanFreePathM)
-		smokeEff := YungCalvertFiniteThroatEfficiency(dM, throatLen, muG, rhoG, dDropM, vThroat, WoodSmokeSootDensityKgM3, coreLGRatio, rhoL, DefaultMeanFreePathM)
+		ashEff := YungCalvertFiniteThroatEfficiency(dM, throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), coreLGRatio, rhoL, mfp)
+		naclEff := YungCalvertFiniteThroatEfficiency(dM, throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), coreLGRatio, rhoL, mfp)
+		smokeEff := YungCalvertFiniteThroatEfficiency(dM, throatLen, muG, rhoG, dDropM, vThroat, WoodSmokeSootDensityKgM3, coreLGRatio, rhoL, mfp)
 		curve[i] = model.EfficiencyPoint{
 			ParticleDiameter:        model.Meters(dM),
 			ParticleDiameterMicrons: dUm,
@@ -578,7 +606,10 @@ func SizeVenturi(
 		}
 	}
 
-	// Configurable aerosol size distributions (with documented physical/aerodynamic defaults and sensitivity bounds).
+	// Configurable aerosol size distributions with primary literature defaults:
+	//   - Submicron NaCl condensation/coagulation fume: d_g = 0.55 um, sigma_g = 1.8 (0.35 um uncoagulated
+	//     nuclei to 0.85 um saturated-quench deliquesced fume; Christensen, Stenholm & Livbjerg 1998,
+	//     Aerosol Sci. Technol. 29(5):421-444).
 	naclDgM := 0.55e-6
 	if input.NaClDryMedianMicrons > 0 {
 		naclDgM = float64(model.MicronsToMeters(input.NaClDryMedianMicrons))
@@ -599,20 +630,23 @@ func SizeVenturi(
 	if input.WoodSmokeAerodynamicMedianMicrons > 0 {
 		smokePhysDgM = AerodynamicToPhysicalDiameter(
 			float64(model.MicronsToMeters(input.WoodSmokeAerodynamicMedianMicrons)),
-			WoodSmokeSootDensityKgM3, DefaultMeanFreePathM,
+			WoodSmokeSootDensityKgM3, mfp,
 		)
 	}
-	kleemanLowPhysM := AerodynamicToPhysicalDiameter(0.25e-6, WoodSmokeSootDensityKgM3, DefaultMeanFreePathM)
+	kleemanLowPhysM := AerodynamicToPhysicalDiameter(0.25e-6, WoodSmokeSootDensityKgM3, mfp)
 
 	naclEffFn := func(dp float64) float64 {
-		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), coreLGRatio, rhoL, DefaultMeanFreePathM)
+		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), coreLGRatio, rhoL, mfp)
 	}
 	smokeEffFn := func(dp float64) float64 {
-		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, WoodSmokeSootDensityKgM3, coreLGRatio, rhoL, DefaultMeanFreePathM)
+		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, WoodSmokeSootDensityKgM3, coreLGRatio, rhoL, mfp)
 	}
 
+	// Bimodal wood-combustion coarse mineral fly-ash mode: d_g = 1.5 um, sigma_g = 2.0 conservatively
+	// models the fine micron-scale mineral-oxide tail surviving Stage 1 quench settling (U.S. EPA AP-42
+	// Sec. 1.6 Table 1.6-5, Sept. 2003; Nussbaumer 2003, Energy & Fuels 17(6):1510-1521; Tissari et al. 2008).
 	overallAsh := logNormalOverallEfficiency(1.5e-6, 2.0, func(dp float64) float64 {
-		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), coreLGRatio, rhoL, DefaultMeanFreePathM)
+		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), coreLGRatio, rhoL, mfp)
 	})
 	overallNaCl := logNormalOverallEfficiency(naclDgM, naclSigmaG, naclEffFn)
 	naclLow := logNormalOverallEfficiency(0.35e-6, naclSigmaG, naclEffFn)  // uncoagulated dry condensation nuclei
@@ -621,13 +655,13 @@ func SizeVenturi(
 	woodSmokeKleemanLow := logNormalOverallEfficiency(kleemanLowPhysM, smokeSigmaG, smokeEffFn)
 
 	zeroFilmNaCl := logNormalOverallEfficiency(naclDgM, naclSigmaG, func(dp float64) float64 {
-		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), lgRatio, rhoL, DefaultMeanFreePathM)
+		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), lgRatio, rhoL, mfp)
 	})
 	zeroFilmAsh := logNormalOverallEfficiency(1.5e-6, 2.0, func(dp float64) float64 {
-		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), lgRatio, rhoL, DefaultMeanFreePathM)
+		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), lgRatio, rhoL, mfp)
 	})
 	zeroFilmSmoke := logNormalOverallEfficiency(smokePhysDgM, smokeSigmaG, func(dp float64) float64 {
-		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, WoodSmokeSootDensityKgM3, lgRatio, rhoL, DefaultMeanFreePathM)
+		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, WoodSmokeSootDensityKgM3, lgRatio, rhoL, mfp)
 	})
 
 	// Throat pressure drop: droplet momentum acceleration (u_d* * rho_L * v_t^2 * L/G) evaluated on

@@ -127,8 +127,8 @@ func bindSizingFlags(fs *flag.FlagSet, defaults model.DesignInput) sizingFlags {
 		kilnConstruction:       fs.String("kiln-construction", defaults.KilnConstruction, "Kiln wall firing-rate basis: hard_brick (5400 W/ft3), soft_brick (4100 W/ft3), ceramic_fiber (2930 W/ft3)"),
 		heatLoadWattsCuFt:      fs.Float64("heat-load-w-cuft", defaults.CustomHeatLoadWattsPerCuFt, "Optional custom peak firing rate override in W/cu.ft. (0 = use kiln-construction)"),
 		quenchSprayMode:        fs.String("quench-spray-mode", defaults.QuenchSprayMode, "Stage 1 quench spray architecture: primary_plus_trim, fully_modulated, or fixed_open_loop"),
-		venturiAtomizationMode: fs.String("venturi-atomization-mode", defaults.VenturiAtomizationMode, "Stage 2 venturi atomization: fine_hydraulic_fog, passive_throat_shear, or twin_fluid_air"),
-		venturiWallFilm:        fs.Float64("venturi-wall-film", model.DefaultVenturiWallFilmFraction, "Stage 2 annular wall-film liquid fraction in [0, 0.75] (default 0.30 for <8 cm throats; 0 = zero-film Eq. 5-45 ceiling)"),
+		venturiAtomizationMode: fs.String("venturi-atomization-mode", defaults.VenturiAtomizationMode, "Stage 2 venturi atomization: passive_throat_shear (default), twin_fluid_air, or fine_hydraulic_fog"),
+		venturiWallFilm:        fs.Float64("venturi-wall-film", model.DefaultVenturiWallFilmFraction, "Stage 2 annular wall-film liquid fraction in [0, 0.75] (default 0.22 at L_t/D_t=1.5; 0 = zero-film Eq. 5-45 ceiling)"),
 		absorberHTUBasis:       fs.String("absorber-htu-basis", defaults.AbsorberHTUBasis, "Stage 3 absorber HTU correlation: onda_central, onda_plus30, billet_schultes_1999, or empirical_cornell"),
 		floodingCorrelation:    fs.String("flooding-correlation", defaults.FloodingCorrelation, "Stage 3 column flooding correlation: leva_1992 (alias turton_leva) or epa_eq_1_19"),
 		creditUpstreamHCl:      fs.Bool("credit-upstream-hcl", defaults.CreditUpstreamHClPreScrub, "Credit unvalidated Stage 2 alkaline throat HCl pre-scrubbing estimate when sizing Stage 3 bed height"),
@@ -404,7 +404,7 @@ func printDesignSummary(w io.Writer, d model.ScrubberDesign) {
 		d.Venturi.ZeroFilmNaClEfficiency*100.0,
 		d.Venturi.OverallWoodAshEfficiency*100.0, d.Venturi.OverallWoodSmokePM25Efficiency*100.0, d.Venturi.WoodSmokeCaptureKleemanLowEfficiency*100.0,
 		d.Venturi.PressureDropInWC, d.Venturi.PressureDrop)
-	fmt.Fprintf(w, "  Pilot-Test Basis Note     : EPA-600/2-77-172 Eq. 5-45 zero-film theory predicts cut diameters ~20%% smaller than measured in Parker, Le & Calvert (1982) & Rudnick et al. (1986) pilot tests; %.0f%% annular wall-film bypass (Viswanathan 1997 / Pulley 1997) accounts for small-throat film loss.\n\n",
+	fmt.Fprintf(w, "  Pilot-Test Basis Note     : EPA-600/2-77-172 Eq. 5-45 zero-film theory predicts cut diameters ~20%% smaller than measured in Parker, Le & Calvert (1982) & Rudnick et al. (1986) pilot tests; %.0f%% annular wall-film bypass (McCoy & Hanratty 1977; Guerra et al. 2011; Viswanathan 1997) accounts for small-throat film loss.\n\n",
 		d.Venturi.WallFilmFraction*100.0)
 
 	fmt.Fprintf(w, "Stage 3 - Packed-Bed HCl Absorber & Demister (%s)\n", d.PackedBed.Material)
@@ -423,7 +423,7 @@ func printDesignSummary(w io.Writer, d model.ScrubberDesign) {
 		float64(d.PackedBed.HTU), float64(d.PackedBed.HTUBilletSchultes), d.PackedBed.WettedAreaFraction*100.0, preScrubClause,
 		d.PackedBed.NaHCO3ConsumptionKgPerHr, d.PackedBed.RecirculationFlowGPM,
 		d.PackedBed.LiquidFluxM3M2Hr, d.PackedBed.PerrysMWRM3M2Hr)
-	fmt.Fprintf(w, "  HTU & Diffusivity Basis   : Onda et al. (1968) fitted ceramic/glass/PVC/paraffin-coated Raschig rings, Berl saddles, spheres & rods (no PP or Pall rings; iPP sigma_c=30.8 mN/m default vs Billet & Schultes 1999 measured 25mm PP Pall C_V=0.446); Brokaw (1969) HCl-N2 p*D vs Tang, Cox & Kalberer (2014, Table 6) across 296-523 K: 296K 131.9 vs 118 (+11.8%%), 324K 155.6 vs 132 (+17.8%%), 373K 200.4 vs 198 (+1.2%%), 423K 250.5 vs 259 (-3.3%%), 474K 305.9 vs 318 (-3.8%%), 523K 363.1 vs 370 (-1.9%%) Torr*cm2/s (HCl-H2O pair unmeasured).\n")
+	fmt.Fprintf(w, "  HTU & Diffusivity Basis   : Onda et al. (1968) fitted ceramic/glass/PVC/paraffin-coated Raschig rings, Berl saddles, spheres & rods (no PP or Pall rings; iPP sigma_c=30.5 mN/m default vs Billet & Schultes 1999 measured 25mm PP Pall C_V=0.446); Brokaw (1969) HCl-N2 p*D vs Tang, Cox & Kalberer (2014, Table 6) across 296-523 K: 296K 131.9 vs 118 (+11.8%%), 324K 155.6 vs 132 (+17.8%%), 373K 200.4 vs 198 (+1.2%%), 423K 250.5 vs 259 (-3.3%%), 474K 305.9 vs 318 (-3.8%%), 523K 363.1 vs 370 (-1.9%%) Torr*cm2/s (HCl-H2O pair unmeasured).\n")
 	fmt.Fprintf(w, "  Pressure Drop             : Bed %.2f inWC + Demister %.2f inWC = %.2f inWC (%.0f Pa)\n\n",
 		d.PackedBed.BedPressureDrop.InWC(), d.PackedBed.DemisterPressureDrop.InWC(),
 		d.PackedBed.TotalPressureDropInWC, d.PackedBed.TotalPressureDrop)
@@ -455,6 +455,11 @@ func printDesignSummary(w io.Writer, d model.ScrubberDesign) {
 		fmt.Fprintf(w, "  96/4 High-Fume Bound      : HCl %.2f g/hr (%.1f mg/dscm, %.2f ppm wet) | NaCl fume %.1f g/hr (%.0f mg/dscm)\n",
 			d.Emissions.Bound96_4.HClStackGramsPerHr, d.Emissions.Bound96_4.HClStackMgPerDSCM, d.Emissions.Bound96_4.HClStackPPM,
 			d.Emissions.Bound96_4.NaClFumeStackGramsPerHr, d.Emissions.Bound96_4.NaClFumeStackMgPerDSCM)
+		if d.Emissions.Bound75_25.HClFraction > 0 {
+			fmt.Fprintf(w, "  75/25 Unseasoned Brick    : HCl %.2f g/hr (%.1f mg/dscm, %.2f ppm wet) | NaCl fume %.1f g/hr (%.0f mg/dscm)\n",
+				d.Emissions.Bound75_25.HClStackGramsPerHr, d.Emissions.Bound75_25.HClStackMgPerDSCM, d.Emissions.Bound75_25.HClStackPPM,
+				d.Emissions.Bound75_25.NaClFumeStackGramsPerHr, d.Emissions.Bound75_25.NaClFumeStackMgPerDSCM)
+		}
 		if d.Emissions.BatchChargePeakMultiplier > 1.01 {
 			fmt.Fprintf(w, "  Batch-Packet Peak (~%.1fx) : HCl %.2f g/hr | NaCl fume %.1f g/hr (transient post-charge burst)\n",
 				d.Emissions.BatchChargePeakMultiplier, d.Emissions.PeakHClStackGramsPerHr, d.Emissions.PeakNaClFumeStackGramsPerHr)

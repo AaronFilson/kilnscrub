@@ -69,7 +69,7 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 			d.PackedBed.ColumnDiameter.Millimeters(), d.PackedBed.ColumnHeight.Millimeters(),
 			c.ActualPercentOfFlood)
 	}
-	fmt.Fprintf(&b, "| Packing Bed Depth & Media | %.1f\" depth (%s) | %.0f mm (%.2f m) | voidage %.0f%%, %.2f inWC Ergun dP |\n",
+	fmt.Fprintf(&b, "| Packing Bed Depth & Media | %.1f\" depth (%s) | %.0f mm (%.2f m) | voidage %.0f%%, %.2f inWC Robbins dP |\n",
 		d.PackedBed.PackingHeight.Inches(), a.PackingMedia.Label, d.PackedBed.PackingHeight.Millimeters(), float64(d.PackedBed.PackingHeight),
 		a.PackingMedia.Voidage*100.0, a.PackingMedia.BedDPInWC)
 	if a.Eductor.Enabled && p.BlowerDriveOption == BlowerDriveIndustrialRadialVFD {
@@ -243,7 +243,7 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 			c.PackingMedia.Name, d.PackedBed.PackingHeight.Inches(), float64(d.PackedBed.PackingHeight))
 		fmt.Fprintf(&b, "4. Mount the top liquid distributor nozzle/header (`%.1f GPM` counter-current recirculation = `%.1f m3/(m2*h)` liquid flux vs `%.1f m3/(m2*h)` Perry's Table 14-16 minimum wetting rate, via a 50-mesh inline Y-strainer).\n",
 			d.PackedBed.RecirculationFlowGPM, d.PackedBed.LiquidFluxM3M2Hr, d.PackedBed.PerrysMWRM3M2Hr)
-		fmt.Fprintf(&b, "   - **Mass-Transfer & Diffusivity Basis Note:** Onda, Takeuchi & Okumoto (1968) fitted ceramic, glass, PVC, and paraffin-coated Raschig rings, Berl saddles, spheres, and rods (not polypropylene or Pall rings; virgin iPP `sigma_c = 30.8 mN/m` gives `HTU = %.2f m`, vs `%.2f m` on Billet & Schultes 1999 measured `25 mm` PP Pall ring `C_V = 0.446`). Brokaw (1969) polar `HCl-N2` binary diffusivity vs Tang, Cox & Kalberer (2014, Table 6) measurements across `296–523 K`: `296 K: 131.9 vs 118 (+11.8%%)`, `324 K: 155.6 vs 132 (+17.8%%)`, `373 K: 200.4 vs 198 (+1.2%%)`, `423 K: 250.5 vs 259 (-3.3%%)`, `474 K: 305.9 vs 318 (-3.8%%)`, `523 K: 363.1 vs 370 (-1.9%%) Torr*cm2/s` (`HCl-H2O` binary pair unmeasured).\n",
+		fmt.Fprintf(&b, "   - **Mass-Transfer & Diffusivity Basis Note:** Onda, Takeuchi & Okumoto (1968) fitted ceramic, glass, PVC, and paraffin-coated Raschig rings, Berl saddles, spheres, and rods (not polypropylene or Pall rings; virgin iPP `sigma_c = 30.5 mN/m` gives `HTU = %.2f m`, vs `%.2f m` on Billet & Schultes 1999 measured `25 mm` PP Pall ring `C_V = 0.446`). Brokaw (1969) polar `HCl-N2` binary diffusivity vs Tang, Cox & Kalberer (2014, Table 6) measurements across `296–523 K`: `296 K: 131.9 vs 118 (+11.8%%)`, `324 K: 155.6 vs 132 (+17.8%%)`, `373 K: 200.4 vs 198 (+1.2%%)`, `423 K: 250.5 vs 259 (-3.3%%)`, `474 K: 305.9 vs 318 (-3.8%%)`, `523 K: 363.1 vs 370 (-1.9%%) Torr*cm2/s` (`HCl-H2O` binary pair unmeasured).\n",
 			float64(d.PackedBed.HTUCentral), float64(d.PackedBed.HTUBilletSchultes))
 	}
 	if p.PackingMediaOption == PackingMediaDIYCeramicRings {
@@ -297,7 +297,13 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 			u.Plume.MinStackHeightFt)
 	}
 	if d.Emissions.SaltFeedLbsPerHr > 0 {
-		fmt.Fprintf(&b, "   - **Stack Mass Emissions (`%s`, `%.1f dscm/hr` dry @ 20 C, 101.325 kPa):** Active `%.0f/%.0f` NaCl-fume/HCl split -> **`%.2f g/hr` HCl (`%.1f mg/dscm`)** & **`%.1f g/hr` NaCl fume (`%.0f mg/dscm`)** | `90/10` empirical default -> `%.2f g/hr` HCl (`%.1f mg/dscm`) & `%.1f g/hr` NaCl fume (`%.0f mg/dscm`) | `96/4` high-fume bound -> `%.2f g/hr` HCl (`%.1f mg/dscm`) & `%.1f g/hr` NaCl fume (`%.0f mg/dscm`). *%s*\n",
+		b75Clause := ""
+		if d.Emissions.Bound75_25.HClFraction > 0 {
+			b75Clause = fmt.Sprintf(" | `75/25` unseasoned-brick bound -> `%.2f g/hr` HCl (`%.1f mg/dscm`) & `%.1f g/hr` NaCl fume (`%.0f mg/dscm`)",
+				d.Emissions.Bound75_25.HClStackGramsPerHr, d.Emissions.Bound75_25.HClStackMgPerDSCM,
+				d.Emissions.Bound75_25.NaClFumeStackGramsPerHr, d.Emissions.Bound75_25.NaClFumeStackMgPerDSCM)
+		}
+		fmt.Fprintf(&b, "   - **Stack Mass Emissions (`%s`, `%.1f dscm/hr` dry @ 20 C, 101.325 kPa):** Active `%.0f/%.0f` NaCl-fume/HCl split -> **`%.2f g/hr` HCl (`%.1f mg/dscm`)** & **`%.1f g/hr` NaCl fume (`%.0f mg/dscm`)** | `90/10` empirical default -> `%.2f g/hr` HCl (`%.1f mg/dscm`) & `%.1f g/hr` NaCl fume (`%.0f mg/dscm`) | `96/4` high-fume bound -> `%.2f g/hr` HCl (`%.1f mg/dscm`) & `%.1f g/hr` NaCl fume (`%.0f mg/dscm`)%s. *%s*\n",
 			d.Emissions.AveragingBasis, d.Emissions.DryStandardFlowDSCMPerHr,
 			d.Emissions.Active.NaClFumeFraction*100.0, d.Emissions.Active.HClFraction*100.0,
 			d.Emissions.Active.HClStackGramsPerHr, d.Emissions.Active.HClStackMgPerDSCM,
@@ -306,15 +312,16 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 			d.Emissions.Bound90_10.NaClFumeStackGramsPerHr, d.Emissions.Bound90_10.NaClFumeStackMgPerDSCM,
 			d.Emissions.Bound96_4.HClStackGramsPerHr, d.Emissions.Bound96_4.HClStackMgPerDSCM,
 			d.Emissions.Bound96_4.NaClFumeStackGramsPerHr, d.Emissions.Bound96_4.NaClFumeStackMgPerDSCM,
+			b75Clause,
 			d.Emissions.ResearchNote)
 	}
 	if c.PlumeDiluter != nil {
-		fmt.Fprintf(&b, "5. **Optional Squirrel-Cage Plume Dilution Assembly (`%s`):** Install the **%s** strictly **downstream** of the Stage 4 blower (never in place of the %.1f inWC radial blower) via a **CPVC/FRP/316L** Y/tee mixing plenum (never galvanized steel in wet HCl exhaust) topped with the **%.0f\" high-velocity exit cone (`~3,400 FPM`)**. This shortens horizontal winter steam reach from **~%.0f ft (`%.1f m`, Hanna Eq. 11.8 buoyant plume, `< 100 m` height limit) down to ~%.0f ft (`%.1f m`, Lee-Chu/Schatzmann condensing momentum jet — outside Eq. 11.8's buoyant-plume basis)** vs your %.0f ft property line. *Optional Waste-Heat Upgrade:* Mount the squirrel-cage blower on the **cool intake side** blowing ambient air through a sheet-metal shroud around the kiln exterior/hot flue into the mixing tee to recover free kiln heat and shrink the steam cloud even further!\n\n",
+		fmt.Fprintf(&b, "5. **Optional Squirrel-Cage Plume Dilution Assembly (`%s`):** Install the **%s** strictly **downstream** of the Stage 4 blower (never in place of the %.1f inWC radial blower) via a **CPVC/FRP/316L** Y/tee mixing plenum (never galvanized steel in wet HCl exhaust) topped with the **%.0f\" high-velocity exit cone (`~3,400 FPM`)**. This shortens horizontal winter steam drift from **~%.0f ft (`%.1f m`, Hanna Eq. 11.8 buoyant plume, `< 100 m` height limit) down to ~%.0f ft downwind × ~%.0f ft vertical rise (`%.1f m × %.1f m`, Lee-Chu JETLAG-PAE / Schatzmann condensing momentum jet)** vs your %.0f ft property line. *Optional Waste-Heat Upgrade:* Mount the squirrel-cage blower on the **cool intake side** blowing ambient air through a sheet-metal shroud around the kiln exterior/hot flue into the mixing tee to recover free kiln heat and shrink the steam cloud even further!\n\n",
 			c.PlumeDiluter.SKU, c.PlumeDiluter.Name, d.Blower.TotalStaticPressureInWC, c.PlumeDiluter.NominalIn,
-			u.Plume.BarePlumeLengthFt, u.Plume.BarePlumeLengthM, u.Plume.DilutedPlumeLengthFt, u.Plume.DilutedPlumeLengthM, p.PropertyLineFt)
+			u.Plume.BarePlumeLengthFt, u.Plume.BarePlumeLengthM, u.Plume.DilutedPlumeLengthFt, u.Plume.DilutedPlumeHeightFt, u.Plume.DilutedPlumeLengthM, u.Plume.DilutedPlumeHeightM, p.PropertyLineFt)
 	} else {
-		fmt.Fprintf(&b, "5. **Plume Note:** Bare winter steam reach is ~%.0f ft (`%.1f m`, Hanna Eq. 11.8 buoyant plume, `z_l = %.1f m < 100 m` height limit). If your neighbor's fence is close, enable `include_plume_diluter` for a 120V %.0f CFM squirrel-cage dilution blower + CPVC/FRP/316L mixing tee & high-velocity exit cone (~%.0f ft / `%.1f m` diluted reach via Lee-Chu/Schatzmann condensing momentum jet, outside Eq. 11.8's buoyant-plume basis).\n\n",
-			u.Plume.BarePlumeLengthFt, u.Plume.BarePlumeLengthM, u.Plume.BarePlumeHeightM, u.Plume.DilutionCFMNeeded, u.Plume.DilutedPlumeLengthFt, u.Plume.DilutedPlumeLengthM)
+		fmt.Fprintf(&b, "5. **Plume Note:** Bare winter steam reach is ~%.0f ft (`%.1f m`, Hanna Eq. 11.8 buoyant plume, `z_l = %.1f m < 100 m` height limit). If your neighbor's fence is close, enable `include_plume_diluter` for a 120V %.0f CFM squirrel-cage dilution blower + CPVC/FRP/316L mixing tee & high-velocity exit cone (~%.0f ft downwind × ~%.0f ft vertical rise / `%.1f m × %.1f m` via Lee-Chu JETLAG-PAE / Schatzmann condensing momentum jet).\n\n",
+			u.Plume.BarePlumeLengthFt, u.Plume.BarePlumeLengthM, u.Plume.BarePlumeHeightM, u.Plume.DilutionCFMNeeded, u.Plume.DilutedPlumeLengthFt, u.Plume.DilutedPlumeHeightFt, u.Plume.DilutedPlumeLengthM, u.Plume.DilutedPlumeHeightM)
 	}
 
 	b.WriteString("### Step 5 — NFPA 86 Independent Hardwired Safety Loop & Fail-Safe Bypass Damper\n")

@@ -35,17 +35,21 @@ const (
 	QuenchSprayFullyModulated  = "fully_modulated"   // Single spring-return fail-OPEN 4-20 mA valved header (MinOutput >= 0.55)
 	QuenchSprayFixedOpenLoop   = "fixed_open_loop"   // Unvalved constant-pressure 2.0x header (electromechanical / off-grid)
 
-	// Stage 2 Venturi liquid atomization modes (D5).
-	VenturiAtomizationFineHydraulicFog   = "fine_hydraulic_fog"   // >=80 PSI fine-atomizing header (50 um reference SMD)
-	VenturiAtomizationPassiveThroatShear = "passive_throat_shear" // 15 PSI recirc feed sheared at throat (Nukiyama-Tanasawa at T_sump ~90.9 um)
-	VenturiAtomizationTwinFluidAir       = "twin_fluid_air"       // Twin-fluid internal/external-mix air-atomizing (80 um SMD at ALR ~0.08)
+	// Stage 2 Venturi liquid atomization modes (D5):
+	//   - passive_throat_shear (default): 15 PSI clog-resistant radial-jet feed sheared aerodynamically
+	//     in the throat per EPA-600/2-77-172 p. 64 Assumption (7) & Nukiyama-Tanasawa (1939) at hot T_sump.
+	//   - twin_fluid_air: Twin-fluid air-atomizing nozzle (~80 um SMD at ALR ~0.08; Lorenzetto & Lefebvre 1977).
+	//   - fine_hydraulic_fog: High-pressure (>=150-500 PSI) clean-water fine-mist reference (50 um SMD; clogs on recirculated brine).
+	VenturiAtomizationFineHydraulicFog   = "fine_hydraulic_fog"
+	VenturiAtomizationPassiveThroatShear = "passive_throat_shear"
+	VenturiAtomizationTwinFluidAir       = "twin_fluid_air"
 
 	// Stage 3 Packed-Bed mass-transfer & flooding correlation bases (D4, D9).
-	AbsorberHTUOndaCentral       = "onda_central"         // Onda, Takeuchi & Okumoto (1968) central HTU_G at hot-sump T_sat (modern iPP sigma_c=0.0308 N/m)
+	AbsorberHTUOndaCentral       = "onda_central"         // Onda, Takeuchi & Okumoto (1968) central HTU_G at hot-sump T_sat (virgin iPP Zisman sigma_c=0.0305 N/m, Polymer Handbook 4th ed.)
 	AbsorberHTUOndaPlus30        = "onda_plus30"          // Onda (1968) +30% upper uncertainty bound for small-column maldistribution
-	AbsorberHTUBilletSchultes    = "billet_schultes_1999" // Billet & Schultes (1999) / Flagiello et al. (2021) measured 25 mm PP Pall ring rate-based HTU_G
-	AbsorberHTUEmpiricalCornell  = "empirical_cornell"    // Legacy empirical HTU benchmark
-	FloodingCorrelationLeva1992  = "leva_1992"            // Leva (1992) via Seider, Seader & Lewin (3rd ed., Eq. 19.15-19.18) cubic flooding correlation
+	AbsorberHTUBilletSchultes    = "billet_schultes_1999" // Billet & Schultes (1999) / Flagiello et al. (2021, Table 4) size-specific random-packing rate-based HTU_G
+	AbsorberHTUEmpiricalCornell  = "empirical_cornell"    // Cornell, Knapp & Fair (1960, CEP 56(7):68-74) / Bolles & Fair (1982) gas-film HTU_G
+	FloodingCorrelationLeva1992  = "leva_1992"            // Leva (Jan. 1992, CEP 88(1):65-72) via Seider, Seader, Lewin & Widagdo (3rd ed., Eq. 19.15-19.18) cubic flooding correlation
 	FloodingCorrelationTurton    = "turton_leva"          // Backward-compatible alias for FloodingCorrelationLeva1992
 	FloodingCorrelationEPAEq1_19 = "epa_eq_1_19"          // U.S. EPA Cost Manual (EPA/452/B-02-001) Sec. 5.2 Ch. 1 Eq. 1.19
 
@@ -133,10 +137,11 @@ type DesignInput struct {
 	// QuenchSprayMode selects Stage 1 spray hardware ("primary_plus_trim" default, "fully_modulated", "fixed_open_loop").
 	QuenchSprayMode string `json:"quench_spray_mode,omitempty"`
 
-	// VenturiAtomizationMode selects Stage 2 spray atomization ("fine_hydraulic_fog", "passive_throat_shear", "twin_fluid_air").
+	// VenturiAtomizationMode selects Stage 2 spray atomization ("passive_throat_shear" default, "twin_fluid_air", "fine_hydraulic_fog").
 	VenturiAtomizationMode string `json:"venturi_atomization_mode,omitempty"`
 	// VenturiWallFilmFraction specifies the fraction of injected Stage 2 liquid flowing on the throat wall
-	// as an inactive annular film (default 0.30 for < 8 cm circular throats per Viswanathan 1997 / Pulley 1997).
+	// as an inactive annular film (default 0.22 for radial jets near optimal penetration l_max/D_t in [0.25, 0.40]
+	// per Guerra et al. 2011; Viswanathan, Gnyp & St. Pierre 1985, 1997; Azzopardi et al. 1991, Trans IChemE 69(B4):237-245).
 	// Set VenturiZeroWallFilm = true to evaluate the unattenuated zero-wall-film Yung-Calvert Eq. 5-45 ceiling.
 	VenturiWallFilmFraction float64 `json:"venturi_wall_film_fraction,omitempty"`
 	VenturiZeroWallFilm     bool    `json:"venturi_zero_wall_film,omitempty"`
@@ -153,8 +158,9 @@ type DesignInput struct {
 	PackingSpecificArea           float64 `json:"packing_specific_area_m2_m3,omitempty"`
 	PackingCriticalSurfaceTension float64 `json:"packing_critical_surface_tension_n_m,omitempty"`
 
-	// NaCl chlorine partitioning fractions (defaulting to 90% NaCl fume / 10% HCl gas per D13;
-	// Meanley & Byers 1996, Shynkaruk 1997, Stengel 2010), plus total salt mass and salting schedule.
+	// NaCl chlorine partitioning fractions (defaulting to 90% NaCl fume / 10% HCl gas for seasoned studio kilns:
+	// NIST-JANAF 1998 equilibria; Wang, Glarborg et al. 2018, Energy & Fuels 32:3566 & Chen et al. 2017 product-layer
+	// diffusion kinetics over ~1.5 s chamber residence time; Dungworth & Cromwell 2006 SEM-EDS glaze mass balance).
 	SaltToHClFraction     float64 `json:"salt_to_hcl_fraction,omitempty"`
 	SaltToFumeFraction    float64 `json:"salt_to_fume_fraction,omitempty"`
 	SaltRetainedFraction  float64 `json:"salt_retained_fraction,omitempty"`
@@ -165,40 +171,55 @@ type DesignInput struct {
 	SaltChargeIntervalMin float64 `json:"salt_charge_interval_min,omitempty"`
 }
 
-// DefaultSaltToHClFraction and DefaultSaltToFumeFraction define the empirical studio salt-kiln
-// chlorine partition (90% condensable submicron NaCl fume / 10% HCl gas), reported alongside
-// the 96% NaCl fume / 4% HCl high-fume literature bound (Meanley & Byers 1996; Shynkaruk 1997; Stengel 2010).
+// Seasoned vs. unseasoned studio salt-kiln chlorine partition bounds:
+//   - Seasoned kiln default (90% condensable submicron NaCl fume / 10% HCl gas) & high-fume bound (96% / 4%):
+//     grounded on NIST-JANAF (Chase 1998) homogeneous hydrolysis (4.6%-6.5% at 1500-1600 K) + heterogeneous
+//     Na2Si2O5(l) equilibria throttled by ~1.5 s residence-time molten product-layer diffusion (Wang, Glarborg
+//     et al. 2018, Energy & Fuels 32:3566; Chen et al. 2017) and SEM-EDS stoneware glaze mass balance
+//     (20-100 um, 6.5-11 wt% Na2O, <0.2 wt% Cl => ~3%-13% HCl; Dungworth & Cromwell 2006).
+//   - Unseasoned new-firebrick first-firing bound (75% NaCl fume / 25% HCl gas): fresh porous aluminosilicate
+//     firebrick walls and shelves absorb additional Na2O during initial seasoning firings.
 const (
-	DefaultSaltToHClFraction   = 0.10
-	DefaultSaltToFumeFraction  = 0.90
-	HighFumeSaltToHClFraction  = 0.04
-	HighFumeSaltToFumeFraction = 0.96
-	DefaultSaltingWindowHours  = 3.0
+	DefaultSaltToHClFraction          = 0.10
+	DefaultSaltToFumeFraction         = 0.90
+	HighFumeSaltToHClFraction         = 0.04
+	HighFumeSaltToFumeFraction        = 0.96
+	UnseasonedBrickSaltToHClFraction  = 0.25
+	UnseasonedBrickSaltToFumeFraction = 0.75
+	DefaultSaltingWindowHours         = 3.0
 )
 
-// DefaultVenturiDropletMicrons is the reference Stage 2 fine-atomized venturi droplet Sauter
-// mean diameter [um] (U.S. EPA Air Pollution Control Cost Manual, EPA/452/B-02-001, Sec. 6 Ch. 2);
-// setting VenturiDropletDiameter = 0 selects passive Nukiyama-Tanasawa (1939) gas-shear sizing.
+// DefaultVenturiDropletMicrons is the clean-water high-pressure (>=150-500 PSI, <0.5 mm pin-orifice)
+// reference droplet SMD [um] used only when VenturiAtomizationFineHydraulicFog is explicitly selected
+// (Lefebvre 1989, Atomization and Sprays, Ch. 6; Jasuja 1979). Default Stage 2 sizing uses
+// VenturiAtomizationPassiveThroatShear (VenturiDropletDiameter = 0 -> Nukiyama-Tanasawa 1939 aerodynamic
+// gas-shear breakup per Yung, Calvert & Barbarika, EPA-600/2-77-172, p. 64, Assumption 7).
 const DefaultVenturiDropletMicrons = 50.0
 
-// DefaultVenturiWallFilmFraction is the baseline annular wall-film liquid fraction in small (< 8 cm)
-// circular venturi throats (Viswanathan et al. 1983, 1997; Azzopardi et al. 1991; Pulley 1997),
-// mechanistically accounting for the ~20% larger measured cut diameters reported by Parker, Le & Calvert (1982)
-// and Rudnick et al. (1986) relative to zero-film Yung-Calvert Eq. 5-45 theory.
-const DefaultVenturiWallFilmFraction = 0.30
+// DefaultVenturiWallFilmFraction is the baseline annular wall-film liquid fraction (0.22) for circular
+// venturi throats with radial jets sized near optimal penetration l_max/D_t in [0.25, 0.40] (Guerra et al. 2011,
+// J. Braz. Soc. Mech. Sci. Eng. 33:233-236; Viswanathan, Gnyp & St. Pierre 1985, 1997; Azzopardi et al. 1991,
+// Trans IChemE 69(B4):237-245; Pulley 1997). Accounting for Davies (1945) Cunningham slip variation across
+// Kn ~ 0.7-0.9 (K_po ~ d_p^1.43), f_film = 0.22 shifts d_50 by +20% relative to zero-film Eq. 5-45 theory,
+// matching Parker, Le & Calvert (1982, EPA-600/9-82-005c, p. 54) and Rudnick et al. (1986, ES&T 20:237).
+const DefaultVenturiWallFilmFraction = 0.22
 
 // DefaultSaltKilnInput returns the reference 24 cu.ft. wood/salt kiln
 // operating at 2400 F peak exit temperature and 2 lbs NaCl/hr salt introduction.
 func DefaultSaltKilnInput() DesignInput {
 	return DesignInput{
-		KilnVolumeCuFt:         24.0,
-		PeakExitTempF:          2400.0,
-		SaltRateLbsPerHr:       2.0,
-		ExcessAirFraction:      0.30,
-		FuelType:               FuelWoodSalt,
-		VenturiThroatVelocity:  70.0,
+		KilnVolumeCuFt:    24.0,
+		PeakExitTempF:     2400.0,
+		SaltRateLbsPerHr:  2.0,
+		ExcessAirFraction: 0.30,
+		FuelType:          FuelWoodSalt,
+		// 78 m/s throat velocity sits within the submicron-fume Venturi design band (60-120 m/s, 15-25 inWC;
+		// U.S. EPA Air Pollution Control Cost Manual, 6th ed., EPA/452/B-02-001, Sec. 6 Ch. 2 Table 2.1;
+		// Calvert, Goldshmid, Leith & Mehta 1972, Scrubber Handbook, EPA-R2-72-118a), delivering ~77-80%
+		// submicron NaCl capture under clog-resistant passive Nukiyama-Tanasawa (1939) gas-shear atomization.
+		VenturiThroatVelocity:  78.0,
 		VenturiLGRatio:         0.0012,
-		VenturiDropletDiameter: MicronsToMeters(DefaultVenturiDropletMicrons),
+		VenturiDropletDiameter: 0, // 0 selects Nukiyama-Tanasawa (1939) passive aerodynamic throat shear (EPA-600/2-77-172 p. 64 Assumption 7)
 		TargetHClRemoval:       0.99,
 		PackingDiameter:        InchesToMeters(1.0),
 		PackingVoidage:         0.90,
@@ -395,8 +416,14 @@ func (d DesignInput) Validate() error {
 }
 
 // EffectiveVenturiWallFilmFraction returns the annular wall-film liquid fraction f_film in [0, 0.75]
-// for Stage 2 venturi particle-impaction sizing (0 when VenturiZeroWallFilm is set; explicit
-// VenturiWallFilmFraction when > 0; otherwise 0.30 for <= 8 cm circular throats, scaling down for larger throats).
+// for Stage 2 venturi particle-impaction sizing:
+//   - 0 when VenturiZeroWallFilm is set;
+//   - explicit VenturiWallFilmFraction when > 0;
+//   - otherwise derived from turbulent droplet deposition 1 - (1 - F_0)*exp(-4*(k_D/V_g)*(L_t/D_t))
+//     (McCoy & Hanratty 1977, Int. J. Multiphase Flow 3:319-331; Hay, Liu & Hanratty 1996, IJMF 22(5):829-848)
+//     for throat length L_t = max(0.08 m, 1.5*D_t). For D_t >= 5.33 cm (constant aspect ratio L_t/D_t = 1.5),
+//     this equals DefaultVenturiWallFilmFraction (0.22); smaller throats hitting the 8 cm minimum length have
+//     longer dimensionless residence L_t/D_t > 1.5 and correspondingly higher axial droplet deposition.
 func (d DesignInput) EffectiveVenturiWallFilmFraction(throatDiamM float64) float64 {
 	if d.VenturiZeroWallFilm {
 		return 0.0
@@ -404,10 +431,25 @@ func (d DesignInput) EffectiveVenturiWallFilmFraction(throatDiamM float64) float
 	if isFinite(d.VenturiWallFilmFraction) && d.VenturiWallFilmFraction > 0 {
 		return math.Min(0.75, d.VenturiWallFilmFraction)
 	}
-	if throatDiamM > 0.08 {
-		return math.Max(0.08, DefaultVenturiWallFilmFraction*(0.08/throatDiamM))
+	if !isFinite(throatDiamM) || throatDiamM <= 0 {
+		return DefaultVenturiWallFilmFraction
 	}
-	return DefaultVenturiWallFilmFraction
+	// Reference aspect ratio L_t/D_t = 1.5 yields F = DefaultVenturiWallFilmFraction (0.22),
+	// decomposed into initial radial-jet wall impingement F_0 = 0.14 (optimal penetration l_max/D_t in [0.25, 0.40],
+	// Guerra et al. 2011) plus axial turbulent deposition 4*(k_D/V_g) = 0.065 per L_t/D_t (McCoy & Hanratty 1977:
+	// k_D/u* ~ 0.15, u*/V_g ~ 0.043 => 4*k_D/V_g ~ 0.026-0.065).
+	const (
+		f0JetImpinge   = 0.14
+		kDepPerOverD   = 0.06506 // calibrated so 1 - (1 - 0.14)*exp(-0.06506 * 1.5) == 0.2200 at L_t/D_t = 1.5
+		minThroatLenM  = 0.08
+		stdAspectRatio = 1.5
+	)
+	aspect := stdAspectRatio
+	if throatDiamM > 0 && minThroatLenM/throatDiamM > stdAspectRatio {
+		aspect = minThroatLenM / throatDiamM
+	}
+	f := 1.0 - (1.0-f0JetImpinge)*math.Exp(-kDepPerOverD*aspect)
+	return math.Min(0.75, math.Max(0.0, f))
 }
 
 // EffectiveHeatLoadWattsPerCuFt returns the nominal reference peak thermal heat load [W/ft^3]
@@ -571,13 +613,14 @@ type COTSFlowSwitchProduct struct {
 
 var cotsFlowSwitchCatalog = []COTSFlowSwitchProduct{
 	{
-		// Gems FS-925 brass/316SS inline piston switch: +/-10% accuracy, calibrated on increasing flow, -20..300 F.
+		// Gems FS-925 inline piston switch: +/-10% accuracy, 15% max differential, calibrated on increasing flow;
+		// -20..+225 F with polysulfone piston (standard brass water units; 300 F only with brass/316SS piston).
 		Model:                "Gems FS-925",
 		PortSize:             `1/4" NPT`,
-		MaxTempF:             300.0,
+		MaxTempF:             225.0,
 		CalibrationDirection: "increasing_flow",
 		AccuracyFrac:         0.10,
-		MaxDifferentialFrac:  0.20,
+		MaxDifferentialFrac:  0.15,
 		IsAdjustable:         false,
 		FixedSettingsGPM:     []float64{0.10, 0.25, 0.50, 0.75, 1.00, 1.50},
 	},
@@ -605,11 +648,12 @@ var cotsFlowSwitchCatalog = []COTSFlowSwitchProduct{
 		FixedSettingsGPM:     []float64{0.50, 1.00, 1.50, 2.00, 3.00},
 	},
 	{
-		// Gems FS-10798 adjustable brass/316SS piston switch (30-JUL-14 datasheet):
-		// 0.5-20 GPM, 1/2" NPT, +/-10% accuracy, 15% max differential, up to 300 F.
+		// Gems FS-10798 adjustable piston switch (30-JUL-14 datasheet): 0.5-20 GPM, 1/2" NPT,
+		// +/-10% max accuracy, 15% max differential; -20..+225 F with polysulfone piston (standard brass
+		// water switch; 316SS housing/piston variant rated to +300 F).
 		Model:                "Gems FS-10798",
 		PortSize:             `1/2" NPT`,
-		MaxTempF:             300.0,
+		MaxTempF:             225.0,
 		CalibrationDirection: "increasing_flow",
 		AccuracyFrac:         0.10,
 		MaxDifferentialFrac:  0.15,
@@ -636,7 +680,7 @@ func COTSFlowSwitchCatalog() []COTSFlowSwitchProduct {
 // (or the explicit field-calibration notice when no blind factory-preset catalog switch fits).
 func (s QuenchSpraySpec) FormatSwitchDevice() string {
 	if !s.CatalogSwitchFits {
-		return "no catalog part fits blind factory tolerance (field-calibrate Dwyer V6 0.04-0.75 GPM against flowmeter)"
+		return "no catalog part fits blind factory tolerance (field-calibrate Low-Flow Dwyer Series V6 Flotect 0.04-0.75 GPM [-4..220 F, Bulletin DS-V6] against flowmeter)"
 	}
 	return fmt.Sprintf("%.2f GPM %s Flow Switch (set %.2f GPM rising; band %.2f-%.2f GPM)",
 		s.HardwareSwitchGPM, s.HardwareSwitchModel, s.HardwareSwitchSettingGPM, s.HardwareSwitchMinReleaseGPM, s.HardwareSwitchMaxActuateGPM)
@@ -688,7 +732,7 @@ func (s QuenchSpraySpec) FormatHierarchy(evapGPM float64) string {
 		out += t.label
 	}
 	if !s.CatalogSwitchFits {
-		out += " (" + NoCatalogFlowSwitchFitsMsg + "; field-calibrate Dwyer V6 0.04-0.75 GPM against inline flowmeter or use flowmeter + 200 F snap-disc)"
+		out += " (" + NoCatalogFlowSwitchFitsMsg + "; field-calibrate Low-Flow Dwyer V6 0.04-0.75 GPM [Bulletin DS-V6, 220 F max] against inline flowmeter or use flowmeter + 200 F snap-disc)"
 	}
 	return out
 }
@@ -1019,8 +1063,8 @@ type CurvePoint struct {
 }
 
 // PressureDropBreakdown itemizes static pressure losses across the scrubber train.
-// PackedBed / PackedBedInWC hold the Ergun packing-bed pressure drop ONLY (excluding Demister)
-// so Demister is not double-counted when summing.
+// PackedBed / PackedBedInWC hold the Robbins (1991, CEP 87(5):87-91; Perry's 8th ed. Eq. 14-149)
+// irrigated packing-bed pressure drop ONLY (excluding Demister) so Demister is not double-counted when summing.
 // KilnDraft / KilnDraftInWC store the positive suction magnitude abs(TargetKilnDraft) needed to
 // maintain the negative kiln draft setpoint, so summing all terms equals TotalStaticPressure.
 type PressureDropBreakdown struct {
@@ -1101,7 +1145,8 @@ type SaltPartitionEmissionBound struct {
 
 // StackEmissionsSummary reports salting-window time-average and batch-packet transient stack mass
 // emissions [g/hr and mg/dscm at 20 C, 101.325 kPa dry] across the active partition and the
-// 90/10 and 96/4 studio salt-kiln empirical bounds (omitting unvalidated opacity models).
+// 90/10 seasoned default, 96/4 high-fume bound, and 75/25 unseasoned-brick bound (Wang, Glarborg
+// et al. 2018; Dungworth & Cromwell 2006; NIST-JANAF 1998).
 type StackEmissionsSummary struct {
 	AveragingBasis                string                     `json:"averaging_basis"`
 	SaltFeedLbsPerHr              float64                    `json:"salt_feed_lbs_per_hr"`
@@ -1114,6 +1159,7 @@ type StackEmissionsSummary struct {
 	Active                        SaltPartitionEmissionBound `json:"active"`
 	Bound90_10                    SaltPartitionEmissionBound `json:"bound_90_10"`
 	Bound96_4                     SaltPartitionEmissionBound `json:"bound_96_4"`
+	Bound75_25                    SaltPartitionEmissionBound `json:"bound_75_25,omitempty"`
 	BatchChargePeakMultiplier     float64                    `json:"batch_charge_peak_multiplier,omitempty"`
 	PeakHClStackGramsPerHr        float64                    `json:"peak_hcl_stack_g_hr,omitempty"`
 	PeakNaClFumeStackGramsPerHr   float64                    `json:"peak_nacl_fume_stack_g_hr,omitempty"`

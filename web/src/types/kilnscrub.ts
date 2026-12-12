@@ -197,6 +197,7 @@ export interface StackEmissionsSummary {
   active: SaltPartitionEmissionBound;
   bound_90_10: SaltPartitionEmissionBound;
   bound_96_4: SaltPartitionEmissionBound;
+  bound_75_25?: SaltPartitionEmissionBound;
   batch_charge_peak_multiplier?: number;
   peak_hcl_stack_g_hr?: number;
   peak_nacl_fume_stack_g_hr?: number;
@@ -467,7 +468,13 @@ export interface UrbanAssessment {
     dilution_reheat_kw: number;
     cold_dilution_works: boolean;
     bare_plume_length_ft: number;
+    bare_plume_length_m?: number;
+    bare_plume_height_m?: number;
     diluted_plume_length_ft: number;
+    diluted_plume_length_m?: number;
+    diluted_plume_height_ft?: number;
+    diluted_plume_height_m?: number;
+    diluted_plume_arc_ft?: number;
     squirrel_cage_verdict: string;
     summary: string;
   };

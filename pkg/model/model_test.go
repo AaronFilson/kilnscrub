@@ -618,18 +618,20 @@ func TestFuelSaltPartitionWallFilmAndValveFlowHelpers(t *testing.T) {
 		t.Errorf("custom heat load override mismatch")
 	}
 
-	if in.EffectiveVenturiWallFilmFraction(0.047) != DefaultVenturiWallFilmFraction {
-		t.Errorf("expected default 0.30 wall film for <8 cm throat")
+	if in.EffectiveVenturiWallFilmFraction(0.044) <= DefaultVenturiWallFilmFraction {
+		t.Errorf("expected elevated McCoy-Hanratty wall film (> %.2f) for <5.33 cm throat hitting 8 cm min length, got %.4f",
+			DefaultVenturiWallFilmFraction, in.EffectiveVenturiWallFilmFraction(0.044))
 	}
-	if in.EffectiveVenturiWallFilmFraction(0.20) >= DefaultVenturiWallFilmFraction {
-		t.Errorf("expected scaled-down wall film for >8 cm throat")
+	if !almostEqual(in.EffectiveVenturiWallFilmFraction(0.08), DefaultVenturiWallFilmFraction, 1e-4) {
+		t.Errorf("expected default %.2f wall film at L_t/D_t = 1.5 (D_t >= 5.33 cm), got %.4f",
+			DefaultVenturiWallFilmFraction, in.EffectiveVenturiWallFilmFraction(0.08))
 	}
-	in.VenturiWallFilmFraction = 0.22
-	if in.EffectiveVenturiWallFilmFraction(0.047) != 0.22 {
+	in.VenturiWallFilmFraction = 0.28
+	if in.EffectiveVenturiWallFilmFraction(0.044) != 0.28 {
 		t.Errorf("explicit VenturiWallFilmFraction override mismatch")
 	}
 	in.VenturiZeroWallFilm = true
-	if in.EffectiveVenturiWallFilmFraction(0.047) != 0.0 {
+	if in.EffectiveVenturiWallFilmFraction(0.044) != 0.0 {
 		t.Errorf("expected 0.0 wall film when VenturiZeroWallFilm=true")
 	}
 
@@ -762,5 +764,35 @@ func TestFuelSaltPartitionWallFilmAndValveFlowHelpers(t *testing.T) {
 	cfg.Safety.MinWaterFlow = GPMToCubicMetersPerSec(0.45)
 	if err := cfg.Validate(); err == nil {
 		t.Error("expected Validate error when Safety.MinWaterFlow <= DesignEvaporationGPM")
+	}
+
+	// 5. Part 4 Science Review catalog & partition bounds (H1, H10):
+	//    - Unseasoned brick 75/25 bound constants sum to 1.0
+	//    - Gems FS-925 catalog differential <= 15% and standard brass polysulfone temp rating = 225 F
+	//    - Low-flow switch guidance specifies Dwyer Series V6 Flotect
+	if !almostEqual(UnseasonedBrickSaltToHClFraction+UnseasonedBrickSaltToFumeFraction, 1.0, 1e-9) ||
+		UnseasonedBrickSaltToHClFraction != 0.25 {
+		t.Errorf("unexpected unseasoned-brick partition constants: %.2f / %.2f",
+			UnseasonedBrickSaltToHClFraction, UnseasonedBrickSaltToFumeFraction)
+	}
+	specLow := ComputeQuenchSpraySpec(0.22, QuenchSprayPrimaryPlusTrim)
+	if specLow.CatalogSwitchFits || !strings.Contains(specLow.FormatSwitchDevice(), "Dwyer Series V6 Flotect") {
+		t.Errorf("expected low-flow switch guidance to specify Dwyer Series V6 Flotect, got fits=%v dev=%q",
+			specLow.CatalogSwitchFits, specLow.FormatSwitchDevice())
+	}
+	found925 := false
+	for _, sw := range cotsFlowSwitchCatalog {
+		if strings.HasPrefix(sw.Model, "Gems FS-925") {
+			found925 = true
+			if sw.MaxDifferentialFrac != 0.15 {
+				t.Errorf("%s MaxDifferentialFrac = %.2f, want 0.15 per Gems datasheet", sw.Model, sw.MaxDifferentialFrac)
+			}
+			if sw.MaxTempF != 225.0 {
+				t.Errorf("%s MaxTempF = %.1f, want 225.0 F (standard brass polysulfone piston)", sw.Model, sw.MaxTempF)
+			}
+		}
+	}
+	if !found925 {
+		t.Error("expected Gems FS-925 entries in cotsFlowSwitchCatalog")
 	}
 }

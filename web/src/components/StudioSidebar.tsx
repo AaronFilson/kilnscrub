@@ -465,9 +465,9 @@ export function StudioSidebar({
               <div className="seg-group" role="group" aria-label="Salt to HCl Partition">
                 {(
                   [
-                    { hcl: 0.10, fume: 0.90, label: "90/10", sub: "Empirical default" },
+                    { hcl: 0.10, fume: 0.90, label: "90/10", sub: "Seasoned default" },
                     { hcl: 0.04, fume: 0.96, label: "96/4", sub: "High-fume bound" },
-                    { hcl: 0.25, fume: 0.75, label: "75/25", sub: "Wet wood / steam" },
+                    { hcl: 0.25, fume: 0.75, label: "75/25", sub: "New brick / steam" },
                   ] as const
                 ).map((opt) => {
                   const activeHCl = project.input.salt_to_hcl_fraction || 0.10;
@@ -804,6 +804,7 @@ export function StudioSidebar({
                         onChange(
                           reconcileProject({
                             ...project,
+                            informative_case: "",
                             studio_name: "Khurja Coal-Salt Pottery Cluster",
                             build_path: "local_ceramic_masonry",
                             zero_electricity: true,
@@ -812,8 +813,10 @@ export function StudioSidebar({
                             local_region: "khurja_dhaka",
                             local_alkali: "slaked_lime",
                             local_draft_mode: "steam_ejector_hp",
+                            local_boiler_source: "dedicated_hearth",
                             local_pump_mode: "sump_pool_no_pump",
                             local_afterburner: true,
+                            ambient_winter_f: 54,
                             input: { ...project.input, fuel_type: "coal_salt", salt_rate_lbs_per_hr: 2.0 },
                           })
                         )
@@ -828,6 +831,7 @@ export function StudioSidebar({
                         onChange(
                           reconcileProject({
                             ...project,
+                            informative_case: "",
                             studio_name: "Cusco 3,400m Andean Peat Studio",
                             build_path: "local_ceramic_masonry",
                             zero_electricity: true,
@@ -836,8 +840,10 @@ export function StudioSidebar({
                             local_region: "cusco_andes",
                             local_alkali: "slaked_lime",
                             local_draft_mode: "steam_ejector_lp",
+                            local_boiler_source: "dedicated_hearth",
                             local_pump_mode: "manual_treadle",
                             local_afterburner: true,
+                            ambient_winter_f: 38,
                             input: { ...project.input, fuel_type: "peat", salt_rate_lbs_per_hr: 0.0 },
                           })
                         )
@@ -852,6 +858,7 @@ export function StudioSidebar({
                         onChange(
                           reconcileProject({
                             ...project,
+                            informative_case: "",
                             studio_name: "Lagos / Accra PKS + Kanwa Studio",
                             build_path: "local_ceramic_masonry",
                             zero_electricity: true,
@@ -860,8 +867,10 @@ export function StudioSidebar({
                             local_region: "lagos_accra",
                             local_alkali: "trona_kanwa",
                             local_draft_mode: "steam_ejector_subsonic",
+                            local_boiler_source: "dedicated_hearth",
                             local_pump_mode: "manual_treadle",
                             local_afterburner: true,
+                            ambient_winter_f: 78,
                             input: { ...project.input, fuel_type: "biomass_ag_salt", salt_rate_lbs_per_hr: 1.5 },
                           })
                         )
@@ -876,6 +885,7 @@ export function StudioSidebar({
                         onChange(
                           reconcileProject({
                             ...project,
+                            informative_case: "",
                             studio_name: "Highland Peat & Seaweed-Salt Kiln",
                             build_path: "local_ceramic_masonry",
                             zero_electricity: true,
@@ -884,6 +894,7 @@ export function StudioSidebar({
                             local_region: "highland_peat",
                             local_alkali: "wood_ash_lye",
                             local_draft_mode: "natural_chimney",
+                            local_boiler_source: "dedicated_hearth",
                             local_pump_mode: "manual_treadle",
                             local_afterburner: true,
                             ambient_winter_f: 36,
@@ -1503,15 +1514,17 @@ export function StudioSidebar({
               }
               onChange={(e) => patch({ venturi_atomization_mode: e.target.value })}
             >
-              <option value="">Auto / Fine Hydraulic Fog (50 µm @ ≥80 PSI)</option>
-              <option value="fine_hydraulic_fog">
-                Fine Hydraulic Fog (50 µm @ ≥80 PSI)
+              <option value="">
+                Auto / Passive Throat Gas-Shear (Nukiyama–Tanasawa Default)
               </option>
               <option value="passive_throat_shear">
-                Passive Throat Gas-Shear (Nukiyama-Tanasawa @ 184°F)
+                Passive Throat Gas-Shear (Nukiyama–Tanasawa @ 184°F · 15 PSI Open Ports)
               </option>
               <option value="twin_fluid_air">
-                Twin-Fluid Air-Atomizing (80 µm @ ALR 0.08)
+                Twin-Fluid Air-Atomizing (80 µm @ ALR 0.08 · 100%-Duty Air)
+              </option>
+              <option value="fine_hydraulic_fog">
+                Fine Hydraulic Fog (50 µm @ ≥80 PSI · High Plugging Risk)
               </option>
             </select>
           </div>
@@ -1528,16 +1541,16 @@ export function StudioSidebar({
               onChange={(e) => patch({ absorber_htu_basis: e.target.value })}
             >
               <option value="onda_central">
-                Onda (1968) Central HTU @ Hot Sump (iPP 30.8 mN/m)
+                Onda (1968) Central HTU @ Hot Sump (iPP 30.5 mN/m)
               </option>
               <option value="onda_plus30">
                 Onda (1968) +30% Conservative Maldistribution Bound
               </option>
               <option value="billet_schultes_1999">
-                Billet &amp; Schultes (1999) Measured 25 mm PP Pall Ring
+                Billet &amp; Schultes (1999) Size-Specific PP Pall / Raschig
               </option>
               <option value="empirical_cornell">
-                Empirical Cornell / Legacy Benchmark
+                Cornell, Knapp &amp; Fair (1960) / Bolles &amp; Fair (1982) Gas-Film HTU
               </option>
             </select>
           </div>

@@ -520,7 +520,7 @@ func selectSprayNozzle(project StudioProject, design model.ScrubberDesign) COTSP
 
 	ventMode := design.Venturi.AtomizationMode
 	if ventMode == "" {
-		ventMode = model.VenturiAtomizationFineHydraulicFog
+		ventMode = model.VenturiAtomizationPassiveThroatShear
 	}
 	var ventNozzDesc string
 	switch ventMode {

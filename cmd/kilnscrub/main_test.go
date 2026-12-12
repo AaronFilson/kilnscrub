@@ -1815,15 +1815,16 @@ func TestCLIDesignPrintsStandardAirAndHClCaveat(t *testing.T) {
 		t.Fatalf("kilnscrub design failed: %v (stderr=%s)", err, stderr.String())
 	}
 	out := stdout.String()
-	if !strings.Contains(out, "33.6 inWC") || !strings.Contains(strings.ToLower(out), "standard air") {
-		t.Errorf("CLI design summary missing 33.6 inWC standard-air blower rating:\n%s", out)
+	if !strings.Contains(out, "34.6 inWC") || !strings.Contains(strings.ToLower(out), "standard air") {
+		t.Errorf("CLI design summary missing 34.6 inWC standard-air blower rating:\n%s", out)
 	}
 	lower := strings.ToLower(out)
 	if !strings.Contains(lower, "onda") || !strings.Contains(lower, "maldistribution") || !strings.Contains(lower, "salting-window") {
 		t.Errorf("CLI design summary missing Stage 3 Onda maldistribution band / salting-window label:\n%s", out)
 	}
-	if !strings.Contains(out, "90/10 Empirical Default") || !strings.Contains(out, "96/4 High-Fume Bound") || !strings.Contains(lower, "scarce") {
-		t.Errorf("CLI design summary missing 90/10 + 96/4 stack mass emission bounds or salt-kiln research note:\n%s", out)
+	if !strings.Contains(out, "90/10 Empirical Default") || !strings.Contains(out, "96/4 High-Fume Bound") ||
+		!strings.Contains(out, "75/25 Unseasoned Brick") || !strings.Contains(lower, "method 26a") {
+		t.Errorf("CLI design summary missing 90/10 + 96/4 + 75/25 stack mass emission bounds or salt-kiln research note:\n%s", out)
 	}
 
 	// Verify standalone --chlorine-hcl-fraction 0.5 auto-derives remainder (closes G14), plus salt mass & timing flags.

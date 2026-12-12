@@ -3559,16 +3559,18 @@ func TestGeneratedConfigClosedLoop(t *testing.T) {
 						finalSt.Readings.WaterFlowGPM, 1.75*evap)
 				}
 
-				// Phase 4 (fully_modulated): cold light-off closed-loop check constrains MinOutput floor.
+				// Phase 4 (fully_modulated): 100 F (310.9 K > 300 K SimHAL guard) low-temp light-off closed-loop check
+				// constrains MinOutput floor (err = 80 F - 188 F = -60 K drives unsaturated PI command deeply negative,
+				// proving MinOutput prevents QUENCH_WATER_LOSS trip across all presets).
 				if mode == model.QuenchSprayFullyModulated {
 					coldSim := dcfg.Sim
 					if coldSim.KilnInput != nil {
 						inCopy := *coldSim.KilnInput
-						inCopy.PeakExitTempF = 450.0
+						inCopy.PeakExitTempF = 100.0
 						coldSim.KilnInput = &inCopy
 					}
-					coldSim.NominalInletTemp = model.FahrenheitToKelvin(450.0)
-					coldSim.BaselineQuenchTemp = model.FahrenheitToKelvin(125.0)
+					coldSim.NominalInletTemp = model.FahrenheitToKelvin(100.0)
+					coldSim.BaselineQuenchTemp = model.FahrenheitToKelvin(80.0)
 					coldSim.ValveTimeConst = 3 * time.Second
 					coldHal := control.NewSimHAL(coldSim)
 					coldHal.SetManualStepping(true)
@@ -3582,10 +3584,44 @@ func TestGeneratedConfigClosedLoop(t *testing.T) {
 							t.Fatalf("cold tick %d: %v", i, tickErr)
 						}
 						if st.InterlockActive || st.Commands.BypassDamperOpen {
-							t.Fatalf("cold light-off tripped without protective floor at tick %d: reason=%s flow=%.3f GPM",
+							t.Fatalf("100 F cold light-off tripped without protective floor at tick %d: reason=%s flow=%.3f GPM",
 								i, st.Commands.TripReason, st.Readings.WaterFlowGPM)
 						}
+						if st.Commands.QuenchSprayValve < dcfg.Control.QuenchPID.MinOutput-1e-6 {
+							t.Fatalf("100 F cold light-off violated MinOutput floor: got %.4f < %.4f",
+								st.Commands.QuenchSprayValve, dcfg.Control.QuenchPID.MinOutput)
+						}
 						coldHal.Step(dt)
+					}
+				}
+
+				// Phase 5 (modulating modes): Pure outlet-temperature feedback excursion with zero feedforward boost
+				// (QuenchInletTemp == DesignInletTempK and WaterFlowGPM == 1.92*evap -> ffBoost == 0), proving
+				// stepQuenchOverrideLocked alone drives QuenchSprayValve open and kills constant-output mutants.
+				if mode != model.QuenchSprayFixedOpenLoop {
+					fbCtrl, err := control.NewController(dcfg.Control)
+					if err != nil {
+						t.Fatalf("NewController(feedback): %v", err)
+					}
+					baseRead := finalSt.Readings
+					baseRead.DraftPa = dcfg.Control.TargetDraftPa
+					baseRead.DraftInWC = dcfg.Control.TargetDraftPa.InWC()
+					baseRead.QuenchInletTemp = dcfg.Control.DesignInletTempK
+					baseRead.QuenchOutletTemp = dcfg.Control.QuenchSetpoint
+					baseRead.SumpPH = 8.0
+					baseRead.Timestamp = time.Now()
+					nomCmd := fbCtrl.Step(baseRead, nil, time.Second, baseRead.Timestamp)
+					hotRead := baseRead
+					hotTargetK := math.Min(float64(dcfg.Control.QuenchSetpoint)+3.5, float64(dcfg.Control.Safety.MaxQuenchOutletTemp)-1.0)
+					hotRead.QuenchOutletTemp = model.Kelvin(math.Max(float64(dcfg.Control.QuenchSetpoint)+1.5, hotTargetK))
+					var hotCmd model.ActuatorCommands
+					for k := 1; k <= 15; k++ {
+						hotRead.Timestamp = baseRead.Timestamp.Add(time.Duration(k) * time.Second)
+						hotCmd = fbCtrl.Step(hotRead, nil, time.Second, hotRead.Timestamp)
+					}
+					if hotCmd.BypassDamperOpen || hotCmd.QuenchSprayValve < nomCmd.QuenchSprayValve+0.12 {
+						t.Errorf("pure outlet-temp feedback (ffBoost=0) failed to open quench valve: hot=%.4f vs nom=%.4f (trip=%v)",
+							hotCmd.QuenchSprayValve, nomCmd.QuenchSprayValve, hotCmd.BypassDamperOpen)
 					}
 				}
 			})
@@ -4705,9 +4741,58 @@ func TestReadmeNumbersMatchTool(t *testing.T) {
 		"docs/SCIENCE_REVIEW_PART2_PLAN.md",
 		"docs/SCIENCE_REVIEW_PART3_PLAN.md",
 		"docs/part-3-working-notes.md",
+		"docs/SCIENCE_REVIEW_PART4.md",
+		"docs/SALT_GLAZE_PARTITION_RESEARCH.md",
 	} {
 		if !strings.Contains(readme, docLink) {
 			t.Errorf("README.md missing link to %q", docLink)
 		}
+	}
+}
+
+func TestEductorStage2AerosolAndJetlagPAEPlume(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	baseProj := DefaultProject()
+	baseEv, err := eval.Evaluate(baseProj)
+	if err != nil {
+		t.Fatalf("baseline evaluate: %v", err)
+	}
+
+	// H8: Coaxial eductor_dry_fan (~32 m/s mixing tube, diluted L/G, coarse NT droplets) must recompute
+	// Stage 2 submicron NaCl fume capture honestly rather than inheriting the 78 m/s inline Venturi capture.
+	edProj := baseProj
+	edProj.StageAlignment = StageAlignmentEductorDryFan
+	edEv, err := eval.Evaluate(edProj)
+	if err != nil {
+		t.Fatalf("eductor evaluate: %v", err)
+	}
+	if edEv.Design.Venturi.OverallNaClFumeEfficiency >= baseEv.Design.Venturi.OverallNaClFumeEfficiency-0.35 {
+		t.Errorf("expected eductor Stage 2 NaCl fume capture (%.1f%% @ %.1f m/s) << inline Venturi (%.1f%% @ %.1f m/s)",
+			edEv.Design.Venturi.OverallNaClFumeEfficiency*100.0, edEv.Design.Venturi.ThroatVelocity,
+			baseEv.Design.Venturi.OverallNaClFumeEfficiency*100.0, baseEv.Design.Venturi.ThroatVelocity)
+	}
+	if edEv.Design.Emissions.Active.NaClFumeStackGramsPerHr < 2.2*baseEv.Design.Emissions.Active.NaClFumeStackGramsPerHr {
+		t.Errorf("expected eductor stack NaCl fume mass emission (%.1f g/hr) > 2.2x inline Venturi (%.1f g/hr)",
+			edEv.Design.Emissions.Active.NaClFumeStackGramsPerHr, baseEv.Design.Emissions.Active.NaClFumeStackGramsPerHr)
+	}
+
+	// H3: Lee & Chu (2003) JETLAG-PAE condensing momentum jet reports both horizontal drift and vertical
+	// visible rise in 5 mph winter crosswind, and resolves a tall vertical steam pillar in calm 0 mph wind.
+	pl := baseEv.Urban.Plume
+	if pl.DilutedPlumeLengthFt < 5.0 || pl.DilutedPlumeLengthFt >= 15.0 {
+		t.Errorf("DilutedPlumeLengthFt = %.1f ft, want in [5.0, 15.0) ft", pl.DilutedPlumeLengthFt)
+	}
+	if pl.DilutedPlumeHeightFt <= pl.DilutedPlumeLengthFt || pl.DilutedPlumeHeightFt < 14.0 {
+		t.Errorf("expected vertical momentum-jet rise DilutedPlumeHeightFt (%.1f ft) > DilutedPlumeLengthFt (%.1f ft) and >= 14 ft",
+			pl.DilutedPlumeHeightFt, pl.DilutedPlumeLengthFt)
+	}
+	if pl.DilutedPlumeArcFt <= pl.DilutedPlumeHeightFt {
+		t.Errorf("expected DilutedPlumeArcFt (%.1f ft) > DilutedPlumeHeightFt (%.1f ft)",
+			pl.DilutedPlumeArcFt, pl.DilutedPlumeHeightFt)
+	}
+	// Calm-wind (0 m/s) limit: zero horizontal drift and tall vertical visible steam pillar (> 15 m).
+	xCalm, zCalm := CondensingMomentumJetVisibleReach(0.28, 0.25, 720000.0, 0.0889, 274.8, 101325.0, 0.0025, 0.0)
+	if math.Abs(xCalm) > 1e-6 || zCalm < 15.0 {
+		t.Errorf("calm-wind JETLAG-PAE = (x=%.3f m, z=%.2f m), want x=0 and z >= 15.0 m", xCalm, zCalm)
 	}
 }

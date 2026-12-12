@@ -76,9 +76,10 @@ const (
 	hclMWKgPerMol  = 0.0364609
 )
 
-// StudioSaltKilnResearchNote is attached to salt-firing designs per D13, highlighting the scarcity
-// of primary EPA-method stack tests on studio salt kilns and recommending field tuning.
-const StudioSaltKilnResearchNote = "Primary stack-emission measurements on studio salt kilns remain scarce (Meanley & Byers 1996; Shynkaruk 1997; Stengel 2010); field tuning of sump pH/alkali reserve and Stage 2 throat dP is recommended."
+// StudioSaltKilnResearchNote summarizes the physical basis and uncertainty bounds of the studio
+// salt-kiln chlorine partition (NIST-JANAF equilibria, Wang & Glarborg 2018 residence-time kinetics,
+// and Dungworth & Cromwell 2006 SEM-EDS glaze mass balance; regulatory exemptions 40 CFR 63.11444 / UK PG 3/02).
+const StudioSaltKilnResearchNote = "Seasoned studio salt-kiln chlorine split (~3-13% HCl / 87-97% submicron NaCl fume; ~15-25%+ HCl on unseasoned new firebrick) is bounded by NIST-JANAF Na2Si2O5(l) equilibria, ~1.5 s residence-time product-layer diffusion kinetics (Wang, Glarborg et al. 2018, Energy & Fuels 32:3566), and SEM-EDS glaze mass balance (Dungworth & Cromwell 2006); audited EPA Method 26A studio tests are absent (40 CFR 63.11444 exemption), so field verification of sump pH reserve and Stage 2 throat dP is recommended."
 
 // Exact reference firing temperature rise from 20 C (68 F / 293.15 K) to 2400 F (1588.7056 K).
 var refPeakDeltaTK = float64(model.FahrenheitToKelvin(2400.0)) - 293.15
@@ -227,8 +228,8 @@ func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []strin
 				saltRate, schedNote, fHCl*100.0, fFume*100.0, fRetained*100.0, fFume*100.0, fHCl*100.0))
 		}
 		if fHCl < 0.50 {
-			warnings = append(warnings, fmt.Sprintf("ALKALI UNDER-STOCKING CAUTION (SaltToHClFraction=%.2f < 0.50): High kiln steam or damper reduction can hydrolyze more than %.0f%% of NaCl into HCl — stage >=75%%-100%% stoichiometric NaHCO3 reserve on site so sump pH never drops below 7.0!",
-				fHCl, fHCl*100.0))
+			warnings = append(warnings, fmt.Sprintf("ALKALI UNDER-STOCKING CAUTION (SaltToHClFraction=%.2f < 0.50): Fresh unseasoned firebrick or wet steam firings can convert 15-25%%+ of NaCl into HCl (vs 4-10%% in seasoned kilns) — stage >=75%%-100%% stoichiometric NaHCO3 reserve on site so sump pH never drops below 7.5!",
+				fHCl))
 		}
 		if input.SaltChargeMassLbs > 0 && input.SaltChargeIntervalMin > 0 {
 			warnings = append(warnings, fmt.Sprintf("BATCH SALT CHARGING SCHEDULE (%.2f lbs NaCl every %.0f min = %.2f lbs/hr time-avg): Transient HCl concentration spikes 2-3x during the first 2-4 min after each salt packet — divide charges into smaller, more frequent scoops to limit peak stack HCl.",
@@ -340,6 +341,9 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 	if venturiRes.ThroatVelocity < 50.0 || venturiRes.ThroatVelocity > 90.0 {
 		warnings = append(warnings, fmt.Sprintf("Venturi throat velocity (%.1f m/s) is outside the recommended studio range of 50-90 m/s.", venturiRes.ThroatVelocity))
 	}
+	if venturiRes.AtomizationMode == model.VenturiAtomizationFineHydraulicFog {
+		warnings = append(warnings, "FINE HYDRAULIC FOG PLUGGING CAUTION (fine_hydraulic_fog ~50 um): Achieving ~50 um droplets hydraulically requires >=150-500 PSI clean-water feed through <0.5 mm pin-orifices (Lefebvre 1989; Jasuja 1979), which plug rapidly on recirculated wood-ash/salt brine — prefer passive_throat_shear (15 PSI open radial-jet throat nozzles sheared by throat gas) for recirculating sumps.")
+	}
 	if packedRes.PercentOfFlood > 70.0 {
 		warnings = append(warnings, fmt.Sprintf("Packed-bed superficial velocity is %.1f%% of flooding (approaching 75%% upper design limit).", packedRes.PercentOfFlood))
 	}
@@ -358,6 +362,10 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 	if packedRes.SO2InletPPM > 10.0 {
 		warnings = append(warnings, fmt.Sprintf("SULFUR / H2SO4 DEW POINT (%.0f ppm SO2 in -> %.0f ppm out, %.1f%% capture): ~1.5%% SO2->SO3 oxidation raises the sulfuric-acid dew point to ~%.0f F (vs 184 F water/HCl) — protect pre-quench flues with refractory masonry or ceramic coating and neutralize sulfite/bisulfite in an alkaline pH 7.5-8.5 sump.",
 			packedRes.SO2InletPPM, packedRes.SO2OutletPPM, packedRes.SO2RemovalEfficiency*100.0, packedRes.SulfurAcidDewPointF))
+		if input.SumpPHTarget < 7.5 {
+			warnings = append(warnings, fmt.Sprintf("SO2 LOW-PH EQUILIBRIUM PINCH WARNING (SumpPHTarget=%.1f < 7.5, Goldberg & Parker 1985): At ~184 F hot-sump conditions (H_SO2=0.213 M/atm, pKa2=7.54), bisulfite HSO3- exerts high equilibrium SO2 back-pressure below pH 7.2 (210+ ppmv at pH 6.0) — maintain sump pH >= 7.8-8.2 for effective SO2 scrubbing!",
+				input.SumpPHTarget))
+		}
 	}
 	if model.IsSolidDirtyFuel(input.FuelType) {
 		warnings = append(warnings, fmt.Sprintf("TAR & HEAVY FLY-ASH FOULING GUARD (%s): Coal, peat/turf, and ag-biomass emit sticky phenolic/coal tars and 8-20%% fly ash that plug fine packing — install a hot (>750 C) secondary-air masonry smoke-burner/afterburner throat ahead of Stage 1 and skim tar/ash from Sump Pool #1.", input.FuelType))
@@ -521,12 +529,16 @@ func ComputeStackEmissionsSummary(
 	fHClAct, fFumeAct, fRetAct := input.EffectiveChlorineSplit()
 	rem := math.Max(0, 1.0-fRetAct)
 	activeBound := evalBound(fmt.Sprintf("%.0f/%.0f active split", fFumeAct*100.0, fHClAct*100.0), fHClAct, fFumeAct, fRetAct)
-	bound90 := evalBound("90% NaCl fume / 10% HCl default", model.DefaultSaltToHClFraction*rem, model.DefaultSaltToFumeFraction*rem, fRetAct)
+	bound90 := evalBound("90% NaCl fume / 10% HCl seasoned default", model.DefaultSaltToHClFraction*rem, model.DefaultSaltToFumeFraction*rem, fRetAct)
 	bound96 := evalBound("96% NaCl fume / 4% HCl high-fume bound", model.HighFumeSaltToHClFraction*rem, model.HighFumeSaltToFumeFraction*rem, fRetAct)
+	bound75 := evalBound("75% NaCl fume / 25% HCl unseasoned new-firebrick bound", model.UnseasonedBrickSaltToHClFraction*rem, model.UnseasonedBrickSaltToFumeFraction*rem, fRetAct)
 
 	peakMult := 1.0
 	if input.SaltChargeMassLbs > 0 && input.SaltChargeIntervalMin > 0 {
-		// Batch salt packets flash-volatilize over the initial ~5 min post-charge window (Troy, Studio Potter).
+		// Radiative + convective vaporization of a ~0.5 lb (227 g) NaCl packet at 2400 F (1589 K):
+		// NIST-JANAF enthalpy demand ~1,054 kJ divided by blackbody firebox radiant flux (79-147 kW/m^2
+		// onto a 1350-1475 K molten salt pool across 0.04-0.06 m^2) yields a 2.0-5.6 min (~5.0 min upper)
+		// volatilization window.
 		peakMult = math.Min(4.0, math.Max(1.25, input.SaltChargeIntervalMin/5.0))
 	}
 
@@ -542,6 +554,7 @@ func ComputeStackEmissionsSummary(
 		Active:                        activeBound,
 		Bound90_10:                    bound90,
 		Bound96_4:                     bound96,
+		Bound75_25:                    bound75,
 		BatchChargePeakMultiplier:     peakMult,
 		PeakHClStackGramsPerHr:        activeBound.HClStackGramsPerHr * peakMult,
 		PeakNaClFumeStackGramsPerHr:   activeBound.NaClFumeStackGramsPerHr * peakMult,

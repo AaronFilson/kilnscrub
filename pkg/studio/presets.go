@@ -192,7 +192,10 @@ func Presets() []StudioPreset {
 	sodaIn.SaltRateLbsPerHr = 0.0
 	sodaIn.FuelType = model.FuelGas
 	sodaIn.KilnConstruction = model.KilnConstructionSoftBrick
-	sodaIn.VenturiThroatVelocity = 65.0
+	// 74 m/s passive Nukiyama-Tanasawa (1939) aerodynamic shear achieves submicron Na2CO3/NaOH soda-glaze
+	// fume impaction cut diameter d50 < 0.25 um (Yung, Calvert & Barbarika 1977, EPA-600/2-77-172 Eq. 5-45)
+	// within a 1.0 HP single-phase VFD radial blower budget (~16 inWC Venturi dP; EPA/452/B-02-001 Sec. 6 Ch. 2).
+	sodaIn.VenturiThroatVelocity = 74.0
 
 	woodSaltIn := model.DefaultSaltKilnInput()
 	woodSaltIn.KilnVolumeCuFt = 24.0
