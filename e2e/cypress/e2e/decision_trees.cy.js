@@ -24,7 +24,7 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
 
     // Switch Guided Setup <-> All Controls mode.
     cy.contains("button", "All Controls").click();
-    cy.get("#in-studio-name").should("be.visible");
+    cy.get("#in-studio-name").scrollIntoView().should("be.visible");
     cy.get("#in-blower-drive").scrollIntoView().should("be.visible");
     cy.contains("button", "Guided Setup").scrollIntoView().click();
   });
@@ -33,7 +33,7 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
     // 1. Pro Deluxe unlocks eco upgrades & disables parallel_manifold.
     cy.get('[data-build-path="custom_fab_deluxe"]').click();
     cy.waitForEvalOK();
-    cy.get("#panel-deluxe-eco-settings").should("be.visible");
+    cy.get("#panel-deluxe-eco-settings").scrollIntoView().should("be.visible");
     cy.get("#in-deluxe-condensing").check();
     cy.waitForEvalOK();
     cy.get("#in-deluxe-var-throat").check();
