@@ -206,7 +206,7 @@ Per **NEC 400.12**, flexible extension cords are strictly prohibited for permane
    - Carries `240VAC` `#10 AWG` THWN-2 feeder from studio subpanel to through-door disconnect, and `#12/4` shielded VFD motor cable (`U/V/W/PE`) from VFD to the Stage 4 blower motor peckerhead (finish the last `18"`–`24"` at the motor with a slack loop of `LFNC-B` for vibration decoupling!).
    - Also carries the dedicated `120VAC` recirculation pump circuit (GFCI protected, `14/3` or `#12 AWG` THWN-2).
 2. **Conduit B — Hardwired `24 VDC` NFPA 86 Safety Loop (`1/2"` Sch 80 PVC / LFNC-B):**
-   - Carries `18 AWG` stranded MTW/THWN conductors for the **de-energize-to-trip safety string**: `E-Stop (NC)` → `200°F` Manual-Reset Snap-Disc (`NC` at quench exit) → Scaled `>= 1.15× Evap` Gems `FS-380` Brass/316SS Flow Switch (`0.75 GPM` on `24 cu.ft.`, `NC` on quench header) → `K_SAFE` latching coil → `Belimo NFB24-SR-S` spring-return fail-open bypass damper + VFD hardwired `STO/DI1`.
+   - Carries `18 AWG` stranded MTW/THWN conductors for the **de-energize-to-trip safety string**: `E-Stop (NC)` → `200°F` Manual-Reset Snap-Disc (`NC` at quench exit) → Scaled Gems `FS-10798` Brass/316SS Flow Switch (`0.81 GPM` rising / `0.69 GPM` falling trip on `24 cu.ft.`, `NC` on quench header) → `K_SAFE` latching coil → `Belimo NFB24-SR-S` spring-return fail-open bypass damper + VFD hardwired `STO/DI1`.
    - Physically separated **`>= 6 inches` (`150 mm`)** from Conduit A along all parallel runs.
 3. **Conduit C — Low-Voltage Instrumentation & RS-485 Modbus (`1/2"` Sch 80 PVC / LFNC-B):**
    - Carries `Belden 3105A` (`22 AWG` shielded twisted pair + `120Ω` terminators at both bus ends) for RS-485 Modbus RTU, shielded `20 AWG` twisted pairs for `4–20 mA` transmitters (Dwyer `±2 inWC` draft, isolated sump pH, Hall flowmeter), Type-K thermocouple extension wire (yellow/red ANSI color code — never splice with copper!), and 3-wire shielded Pt100 RTD cable.
@@ -281,12 +281,12 @@ Assemble the pump station in this exact hydraulic order using **Schedule 80 CPVC
      │
      ├─► [1" Discharge Isolation Ball Valve (V2)] -> [1" Sch 80 CPVC 3-BRANCH HEADER]
              │
-             ├── Branch 1 (Stage 1 Quench):   3/4" CPVC / 60-80 PSI Quench Booster -> 50-Mesh Fine Strainer -> Unvalved Primary Nozzle (1.35x evap = 0.78 GPM) + Fail-OPEN 4-20 mA Trim Branch (up to 1.15x evap = 0.66 GPM; 1.44 GPM max header)
-             │                                -> Hardwired 0.75 GPM Gems FS-380 Brass/316SS Flow Switch (NFPA 86; 0.66 GPM software trip)
+             ├── Branch 1 (Stage 1 Quench):   3/4" CPVC / 60-80 PSI Quench Booster -> 50-Mesh Fine Strainer -> Unvalved Primary Nozzle (1.45x evap = 0.84 GPM) + Fail-OPEN 4-20 mA Trim Branch (up to 1.05x evap = 0.61 GPM; 1.45 GPM max header, 0.95 GPM floor)
+             │                                -> Hardwired Gems FS-10798 Brass/316SS Flow Switch (set 0.81 GPM rising / 0.69 GPM falling trip; 0.67 GPM software trip)
              │                                -> Convoluted PTFE/SS Hose -> Stage 1 Spray Header (>=60 psig constant atomization)
              │                                (*Note: Keep primary Stage 1 quench nozzle unvalved at constant >=60 PSI so droplets stay
              │                                 <=200 um across turndown — a 15-20 PSI recirc pump alone produces coarse >500 um
-             │                                 drops, and unvalved 0.78 GPM primary flow stays strictly above the 0.75 GPM FS-380 switch!)
+             │                                 drops, and 0.95 GPM floor spray stays strictly above the 0.89 GPM worst-case FS-10798 rising reset!)
              │
              ├── Branch 2 (Stage 2 Venturi):  3/4" CPVC -> Throttle Valve + Rotameter (2.30 GPM)
              │                                -> Braided EPDM Hose -> Opposed Venturi Throat Ports

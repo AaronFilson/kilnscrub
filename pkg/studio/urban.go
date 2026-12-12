@@ -49,18 +49,23 @@ type NoiseAssessment struct {
 // PlumeAssessment evaluates cold-weather visible steam condensation, stack height,
 // psychrometric dilution/reheat demand, and squirrel-cage plume-shortening performance.
 type PlumeAssessment struct {
-	Status               string  `json:"status"`
-	ExhaustTempF         float64 `json:"exhaust_temp_f"`
-	DewPointF            float64 `json:"dew_point_f"`
-	VisiblePlumeRisk     string  `json:"visible_plume_risk"`
-	MinStackHeightFt     float64 `json:"min_stack_height_ft"`
-	DilutionCFMNeeded    float64 `json:"dilution_cfm_needed"`
-	DilutionReheatKW     float64 `json:"dilution_reheat_kw"`
-	ColdDilutionWorks    bool    `json:"cold_dilution_works"`
-	BarePlumeLengthFt    float64 `json:"bare_plume_length_ft"`
-	DilutedPlumeLengthFt float64 `json:"diluted_plume_length_ft"`
-	SquirrelCageVerdict  string  `json:"squirrel_cage_verdict"`
-	Summary              string  `json:"summary"`
+	Status                   string  `json:"status"`
+	ExhaustTempF             float64 `json:"exhaust_temp_f"`
+	DewPointF                float64 `json:"dew_point_f"`
+	VisiblePlumeRisk         string  `json:"visible_plume_risk"`
+	MinStackHeightFt         float64 `json:"min_stack_height_ft"`
+	DilutionCFMNeeded        float64 `json:"dilution_cfm_needed"`
+	DilutionReheatKW         float64 `json:"dilution_reheat_kw"`
+	ColdDilutionWorks        bool    `json:"cold_dilution_works"`
+	BarePlumeLengthFt        float64 `json:"bare_plume_length_ft"`
+	BarePlumeLengthM         float64 `json:"bare_plume_length_m,omitempty"`
+	BarePlumeHeightM         float64 `json:"bare_plume_height_m,omitempty"`
+	DilutedPlumeLengthFt     float64 `json:"diluted_plume_length_ft"`
+	DilutedPlumeLengthM      float64 `json:"diluted_plume_length_m,omitempty"`
+	HannaHeightLimitExceeded bool    `json:"hanna_height_limit_exceeded,omitempty"`
+	PlumeModelBasis          string  `json:"plume_model_basis,omitempty"`
+	SquirrelCageVerdict      string  `json:"squirrel_cage_verdict"`
+	Summary                  string  `json:"summary"`
 }
 
 // DrainAssessment sizes bulk 15-lb bags / 50-lb sacks of baking soda (NaHCO3) for the
@@ -694,13 +699,180 @@ func waterPsatSafePa(tK model.Kelvin) float64 {
 	return 611.657 * math.Exp(22.452*(t-273.16)/math.Max(t-0.61, 1.0))
 }
 
+// ashraeHumidityMW Ratio = M_H2O / M_dry_air = 18.015268 / 28.966 = 0.621945
+// (ASHRAE Handbook — Fundamentals, 2017, Ch. 1 Psychrometrics, Eq. 8 & 20).
+const ashraeHumidityMWRatio = 0.621945
+
 func humidityRatioSat(tK model.Kelvin, pAmbPa float64) float64 {
 	ps := waterPsatSafePa(tK)
 	if ps >= 0.99*pAmbPa {
 		ps = 0.99 * pAmbPa
 	}
 	y := ps / pAmbPa
-	return 0.6245 * y / math.Max(1.0-y, 1e-6)
+	return ashraeHumidityMWRatio * y / math.Max(1.0-y, 1e-6)
+}
+
+// HannaEq11VisiblePlumeReach evaluates Hanna, Briggs & Hosker (1982), Handbook on Atmospheric
+// Diffusion, DOE/TIC-11223, Ch. 11, pp. 76-77, Eq. 11.4, 11.7 & 11.8 for a buoyant bent-over
+// condensing plume in crosswind windSpeedMS [m/s]:
+//
+//	V/V_0 = [1 + 0.28 * (z / R_0) * (u / w_0)^(1/2)]^2                             (Eq. 11.4)
+//	z_l   = 3.6 * R_0 * (w_0 / u)^(1/2) * [(V/V_0)_req^(1/2) - 1]                  (Eq. 11.7)
+//	x_l   = 3.4 * R_0^(3/2) * u^(3/4) * w_0^(3/4) * F_0^(-1/2) * [(V/V_0)_req^(1/2) - 1]^(3/2)  (Eq. 11.8)
+//
+// where F_0 = g * ((rho_amb - rho_exit) / rho_amb) * w_0 * R_0^2 is initial buoyancy flux [m^4/s^3].
+// Note (Hanna p. 77): Eq. 11.7-11.8 assume a buoyancy-dominated bent-over plume and are limited
+// to visible plume heights z_l < ~100 m; momentum-dominated dilution jets (F_m >> F_0) fall outside Eq. 11.8's basis.
+func HannaEq11VisiblePlumeReach(
+	r0M, w0MS, windSpeedMS, rhoExitKgM3, rhoAmbKgM3, volRatioReq float64,
+) (xReachM, zReachM float64, exceeds100mLimit, momentumDominated bool) {
+	if volRatioReq <= 1.02 || r0M <= 0 || w0MS <= 0 || windSpeedMS <= 0 || rhoAmbKgM3 <= 0 {
+		return 0, 0, false, false
+	}
+	sqrtRatioMinus1 := math.Sqrt(volRatioReq) - 1.0
+	if sqrtRatioMinus1 <= 0 {
+		return 0, 0, false, false
+	}
+	zReachM = 3.6 * r0M * math.Sqrt(w0MS/windSpeedMS) * sqrtRatioMinus1
+	exceeds100mLimit = zReachM > 100.0
+
+	fm := (math.Max(rhoExitKgM3, 0.1) / rhoAmbKgM3) * w0MS * w0MS * r0M * r0M
+	f0 := 0.0
+	if rhoAmbKgM3 > rhoExitKgM3 {
+		f0 = 9.80665 * ((rhoAmbKgM3 - rhoExitKgM3) / rhoAmbKgM3) * w0MS * r0M * r0M
+	}
+	momentumDominated = f0 <= 1e-6 || fm > 5.0*f0
+	if f0 <= 1e-9 {
+		// Non-buoyant limit: fall back to pure momentum-jet trajectory z^3 = (3/beta_j^2)*(F_m/u^2)*x.
+		betaJ := (1.0 / 3.0) + (windSpeedMS / w0MS)
+		bLin := (3.0 / (betaJ * betaJ)) * (fm / (windSpeedMS * windSpeedMS))
+		if bLin > 1e-9 {
+			xReachM = (zReachM * zReachM * zReachM) / bLin
+		}
+		return xReachM, zReachM, exceeds100mLimit, true
+	}
+	xReachM = 3.4 * math.Pow(r0M, 1.5) * math.Pow(windSpeedMS, 0.75) * math.Pow(w0MS, 0.75) *
+		(1.0 / math.Sqrt(f0)) * math.Pow(sqrtRatioMinus1, 1.5)
+	return xReachM, zReachM, exceeds100mLimit, momentumDominated
+}
+
+// CondensingMomentumJetVisibleReach integrates an impulse-conserving Lagrangian condensing
+// buoyant-momentum jet element in crosswind (Lee & Chu 2003, Turbulent Jets and Plumes: A Lagrangian
+// Approach, Ch. 7 JETLAG: axial shear alpha_s = sqrt(2)*0.057 = 0.0806, crossflow vortex entrainment,
+// crossflow-normal added mass k_n = 1.0; Schatzmann & Policastro 1984 latent-heat equilibrium;
+// Hanna 1982 moisture-plume centerline scalar scaling) for high-velocity dilution jets that lie
+// outside Hanna Eq. 11.8's buoyancy-dominated plume regime.
+func CondensingMomentumJetVisibleReach(
+	mDry0KgS, wTot0, hMoist0JPerKgDry, r0M, tAmbK, pAmbPa, wAmb, windSpeedMS float64,
+) (xReachM, zReachM float64) {
+	if mDry0KgS <= 0 || r0M <= 0 || tAmbK <= 150 || pAmbPa <= 10000 || windSpeedMS <= 0 {
+		return 0, 0
+	}
+	const (
+		cpDryJ = 1006.0
+		cpVapJ = 1890.0
+		cpLiqJ = 4186.0
+		hFg0J  = 2501000.0
+		alphaS = 0.0806 // sqrt(2) * 0.057 Albertson/Lee-Chu top-hat shear entrainment
+		betaV  = 0.40   // bent-over crossflow scalar entrainment matched to Hanna 0.28 Gaussian visible scaling
+		peakR  = 2.0    // Gaussian centerline-to-top-hat concentration ratio
+		knAdd  = 1.0    // cylindrical crossflow added-mass coefficient
+	)
+	moistEnthalpy := func(tk, wTot float64) (hJ, wLiq float64) {
+		tc := tk - 273.15
+		ws := humidityRatioSat(model.Kelvin(tk), pAmbPa)
+		if wTot <= ws {
+			return cpDryJ*tc + wTot*(hFg0J+cpVapJ*tc), 0
+		}
+		wl := wTot - ws
+		return cpDryJ*tc + ws*(hFg0J+cpVapJ*tc) + wl*(cpLiqJ*tc), wl
+	}
+	solveState := func(hTar, wTot float64) (tk, wLiq, rhoKgM3 float64) {
+		lo, hi := math.Max(200.0, tAmbK-20.0), 372.5
+		for i := 0; i < 34; i++ {
+			mid := 0.5 * (lo + hi)
+			hMid, _ := moistEnthalpy(mid, wTot)
+			if hMid < hTar {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		tk = 0.5 * (lo + hi)
+		_, wLiq = moistEnthalpy(tk, wTot)
+		wVap := math.Max(0, wTot-wLiq)
+		rhoKgM3 = (pAmbPa / (model.UniversalGasConst * tk)) * ((1.0 + wTot) / (1.0/0.028966 + wVap/0.01801528))
+		return tk, wLiq, rhoKgM3
+	}
+
+	hAmbJ, _ := moistEnthalpy(tAmbK, wAmb)
+	rhoAmb := (pAmbPa / (model.UniversalGasConst * tAmbK)) * ((1.0 + wAmb) / (1.0/0.028966 + wAmb/0.01801528))
+	_, wl0, rho0 := solveState(hMoist0JPerKgDry, wTot0)
+	if wl0 <= 1e-6 {
+		// Check whether initial mixing with ambient air crosses into supersaturation before clearing.
+		wProbe := (wTot0 + 2.0*wAmb) / 3.0
+		hProbe := (hMoist0JPerKgDry + 2.0*hAmbJ) / 3.0
+		if _, wlP, _ := solveState(hProbe, wProbe); wlP <= 1e-6 {
+			return 0, 0
+		}
+	}
+	mTot0 := mDry0KgS * (1.0 + wTot0)
+	q0 := mTot0 / math.Max(rho0, 0.2)
+	vel0 := q0 / (math.Pi * r0M * r0M)
+
+	const tauSlice = 0.01
+	mDry := mDry0KgS * tauSlice
+	mMoist := mTot0 * tauSlice
+	ux, uz := 0.0, vel0
+	x, z := 0.0, 0.0
+	b := r0M
+	condensedSeen := wl0 > 1e-6
+
+	for step := 0; step < 16000; step++ {
+		uMag := math.Hypot(ux, uz)
+		if uMag < 1e-4 {
+			break
+		}
+		cosP, sinP := ux/uMag, uz/uMag
+		nAvg := math.Max(0, (mDry-mDry0KgS*tauSlice)/(mDry0KgS*tauSlice))
+		nCL := nAvg / peakR
+		wCL := (wTot0 + nCL*wAmb) / (1.0 + nCL)
+		hCL := (hMoist0JPerKgDry + nCL*hAmbJ) / (1.0 + nCL)
+		_, wlCL, _ := solveState(hCL, wCL)
+		if wlCL > 1e-6 {
+			condensedSeen = true
+		} else if condensedSeen && step > 3 {
+			return x, z
+		}
+
+		wAv := (wTot0 + nAvg*wAmb) / (1.0 + nAvg)
+		hAv := (hMoist0JPerKgDry + nAvg*hAmbJ) / (1.0 + nAvg)
+		_, _, rhoAv := solveState(hAv, wAv)
+
+		hElem := uMag * tauSlice
+		vElem := mMoist / math.Max(rhoAv, 0.2)
+		b = math.Sqrt(math.Max(1e-8, vElem/(math.Pi*math.Max(hElem, 1e-8))))
+
+		dt := math.Min(0.025, math.Max(0.002, 0.08*b/math.Max(uMag, 0.5)))
+		ue := alphaS*math.Abs(uMag-windSpeedMS*cosP) + betaV*windSpeedMS*math.Abs(sinP)
+		dMMoist := (2.0 * math.Pi * b * hElem) * rhoAmb * ue * dt
+		dMDry := dMMoist / (1.0 + wAmb)
+
+		mEff := mMoist + knAdd*rhoAmb*vElem
+		dux := (dMMoist * (windSpeedMS - ux)) / mEff
+		duz := (9.80665*(rhoAmb-rhoAv)*vElem*dt - dMMoist*uz) / mEff
+
+		ux += dux
+		uz += duz
+		mMoist += dMMoist
+		mDry += dMDry
+		x += ux * dt
+		z += uz * dt
+		if x > 1000.0 {
+			break
+		}
+	}
+	return x, z
 }
 
 func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssessment {
@@ -733,7 +905,7 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 	}
 
 	yWAmb := math.Min(0.95, rhAmb*waterPsatSafePa(tAmbK)/pAmb)
-	wAmb := 0.6245 * yWAmb / math.Max(1.0-yWAmb, 1e-6)
+	wAmb := ashraeHumidityMWRatio * yWAmb / math.Max(1.0-yWAmb, 1e-6)
 
 	mH2O := design.OutletGas.MolarFlowMolPerSec * design.OutletGas.H2O * 0.01801528
 	mTotal := float64(design.OutletGas.MassFlow)
@@ -838,47 +1010,20 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 		}
 	}
 
-	// 4. Visible horizontal plume reach via Hanna, Briggs & Hosker (1982), Handbook on Atmospheric
-	// Diffusion, DOE/TIC-11223, §2-3 & §11-2 (Eq. 2.13, 2.18, 11.7; Briggs 1975) in 5 mph (2.235 m/s)
-	// Neutral Class D crosswind:
-	//   z(x)^3 = (3 / beta_j^2)*(F_m / u^2)*x + (3 / (2*beta_b^2))*(F_b / u^3)*x^2
-	//   R(x)   = R_0 + beta_b * z(x),   V(x)/V_0 = (u * R(x)^2) / (w_0 * R_0^2)
-	// with Briggs jet entrainment beta_j = 1/3 + u/w_0 and buoyant entrainment beta_b = 0.60.
+	// 4. Visible horizontal plume reach:
+	//   - Bare stack: Hanna, Briggs & Hosker (1982), DOE/TIC-11223, Ch. 11 pp. 76-77 Eq. 11.4, 11.7 & 11.8
+	//     for a buoyancy-dominated bent-over plume in 5 mph (2.2352 m/s) crosswind (valid for visible height z_l < ~100 m).
+	//   - High-velocity squirrel-cage dilution cone: momentum-dominated jet (F_m >> F_0, outside Eq. 11.8's
+	//     buoyant-plume basis), evaluated via exact moist-enthalpy tee equilibrium + Lee & Chu (2003, JETLAG) /
+	//     Schatzmann & Policastro (1984) impulse-conserving condensing buoyant-momentum jet integration (D12).
 	const windSpeedMS = 2.2352 // 5.0 mph neutral crosswind
-	solveHannaBriggsReachFt := func(qExitM3S, rhoExit, stackDiamIn, volRatioReq float64) float64 {
-		if volRatioReq <= 1.02 || qExitM3S <= 0 {
-			return 0.0
-		}
-		r0 := math.Max(0.05, 0.5*float64(model.InchesToMeters(stackDiamIn)))
-		w0 := math.Max(0.5, qExitM3S/(math.Pi*r0*r0))
-		rClear := r0 * math.Sqrt(volRatioReq*(w0/windSpeedMS))
-		if rClear <= r0 {
-			return 0.5
-		}
-		const betaB = 0.60
-		zReq := (rClear - r0) / betaB
-		z3Req := zReq * zReq * zReq
-
-		betaJ := (1.0 / 3.0) + (windSpeedMS / w0)
-		fm := (rhoExit / math.Max(rhoAmb, 0.5)) * w0 * w0 * r0 * r0
-		fb := 0.0
-		if rhoAmb > rhoExit {
-			fb = 9.80665 * ((rhoAmb - rhoExit) / rhoAmb) * w0 * r0 * r0
-		}
-		aQuad := (3.0 / (2.0 * betaB * betaB)) * (fb / (windSpeedMS * windSpeedMS * windSpeedMS))
-		bLin := (3.0 / (betaJ * betaJ)) * (fm / (windSpeedMS * windSpeedMS))
-		var xM float64
-		if aQuad > 1e-9 {
-			disc := math.Max(0.0, bLin*bLin+4.0*aQuad*z3Req)
-			xM = (-bLin + math.Sqrt(disc)) / (2.0 * aQuad)
-		} else if bLin > 1e-9 {
-			xM = z3Req / bLin
-		}
-		return round1(math.Max(0.5, model.Meters(xM).Feet()))
-	}
-
 	bareLenFt := 0.0
+	bareLenM := 0.0
+	bareHeightM := 0.0
 	dilutedLenFt := 0.0
+	dilutedLenM := 0.0
+	exceeds100m := false
+	plumeModelBasis := "Hanna, Briggs & Hosker (1982, DOE/TIC-11223 Eq. 11.4/11.7/11.8) buoyant condensing plume (limited to visible height z_l < 100 m); high-velocity dilution cone is momentum-dominated (outside Eq. 11.8's buoyant-plume basis) and modeled via Lee & Chu (2003, JETLAG) / Schatzmann (1984) impulse-conserving condensing momentum jet."
 	isOffGrid := project.IsLocalCeramic() && project.ZeroElectricity
 	if !coldDilutionWorks && qAmbClearM3S > 0 {
 		qExhM3S := float64(design.OutletGas.VolumetricFlow)
@@ -897,22 +1042,38 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 				bareStackIn = math.Max(8.0, fr.BedDiameterIn*0.45)
 			}
 		}
+		r0BareM := math.Max(0.05, 0.5*float64(model.InchesToMeters(bareStackIn)))
+		w0BareMS := math.Max(0.5, qExhM3S/(math.Pi*r0BareM*r0BareM))
 		bareVolRatio := 1.0 + qAmbClearM3S/math.Max(qExhM3S, 1e-4)
-		bareLenFt = solveHannaBriggsReachFt(qExhM3S, rhoExh, bareStackIn, bareVolRatio)
+		xBareM, zBareM, over100, _ := HannaEq11VisiblePlumeReach(r0BareM, w0BareMS, windSpeedMS, rhoExh, rhoAmb, bareVolRatio)
+		bareLenM = round1(xBareM)
+		bareHeightM = round1(zBareM)
+		exceeds100m = over100
+		bareLenFt = round1(math.Max(0.5, model.Meters(xBareM).Feet()))
 
 		if isOffGrid {
+			dilutedLenM = bareLenM
 			dilutedLenFt = bareLenFt
 		} else {
 			qDilM3S := float64(model.CFMToCubicMetersPerSec(dilutionCFM))
-			if qAmbClearM3S <= qDilM3S {
-				// Stack exit tee itself remains locally foggy when coldDilutionWorks == false,
-				// clearing within ~0.5-1.5 ft of the HV exit cone lip.
-				dilutedLenFt = 1.0
-			} else {
-				qExitDil := qExhM3S + qDilM3S
-				rhoExitDil := (mDry + mH2O + qDilM3S*rhoAmb) / math.Max(qExitDil, 1e-4)
-				remVolRatio := (qExhM3S + qAmbClearM3S) / math.Max(qExitDil, 1e-4)
-				dilutedLenFt = solveHannaBriggsReachFt(qExitDil, rhoExitDil, coneIn, remVolRatio)
+			tExhC := float64(tExhK) - 273.15
+			tAmbC := float64(tAmbK) - 273.15
+			hExhJ := 1006.0*tExhC + wExh*(2501000.0+1890.0*tExhC)
+			hAmbJ := 1006.0*tAmbC + wAmb*(2501000.0+1890.0*tAmbC)
+			rhoAmbMoist := (pAmb / (model.UniversalGasConst * float64(tAmbK))) * ((1.0 + wAmb) / (1.0/0.028966 + wAmb/0.01801528))
+			mDilMoist := qDilM3S * rhoAmbMoist
+			mDilDry := mDilMoist / (1.0 + wAmb)
+			mDryMix0 := mDry + mDilDry
+			wMix0 := (mDry*wExh + mDilDry*wAmb) / math.Max(mDryMix0, 1e-6)
+			hMix0J := (mDry*hExhJ + mDilDry*hAmbJ) / math.Max(mDryMix0, 1e-6)
+			r0ConeM := math.Max(0.05, 0.5*float64(model.InchesToMeters(coneIn)))
+			xDilM, _ := CondensingMomentumJetVisibleReach(mDryMix0, wMix0, hMix0J, r0ConeM, float64(tAmbK), pAmb, wAmb, windSpeedMS)
+			if xDilM <= 0 && qAmbClearM3S > qDilM3S {
+				xDilM = 0.3
+			}
+			dilutedLenM = round1(xDilM)
+			if xDilM > 0 {
+				dilutedLenFt = round1(math.Max(0.5, model.Meters(xDilM).Feet()))
 			}
 		}
 	}
@@ -925,12 +1086,16 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 			minStackFt, bareLenFt, project.AmbientWinterF, project.PropertyLineFt,
 		)
 	} else {
+		limitNote := ""
+		if exceeds100m {
+			limitNote = " [WARNING: visible height z_l exceeds Hanna Eq. 11.7's 100 m validity ceiling]"
+		}
 		squirrelVerdict = fmt.Sprintf(
 			"A 120V squirrel-cage blower CANNOT replace the main Stage 4 radial ID blower (%.1f inWC static pressure exceeds the ~1.5-2.5 inWC squirrel-cage stall limit), "+
 				"but it DOES hold up downstream at ~0.7-1.2 inWC in a stack mixing tee + %.0f\" high-velocity exit cone (~3,400 FPM). "+
-				"Unheated cold air alone stays supersaturated at the stack exit (cold_dilution_works=false), yet a %.0f CFM 120V squirrel-cage HV jet cuts visible winter plume reach from ~%.0f ft bare down to ~%.0f ft (vs your %.0f ft property line). "+
+				"Unheated cold air alone stays supersaturated at the stack exit (cold_dilution_works=false), yet a %.0f CFM 120V squirrel-cage HV jet cuts visible winter plume reach from ~%.0f ft (%.1f m, Hanna Eq. 11.8 buoyant plume, z_l=%.1f m < 100 m limit%s) down to ~%.0f ft (%.1f m, Lee-Chu/Schatzmann condensing momentum jet — outside Eq. 11.8's buoyant-plume basis; vs your %.0f ft property line). "+
 				"For 0 ft tangent-clear winter invisibility (%.1f kW equivalent), pull ~250 F waste heat from a kiln-jacket/flue shroud (~%.0f CFM, blower mounted on the cool intake side) — avoid electric duct heaters.",
-			design.Blower.TotalStaticPressureInWC, coneIn, dilutionCFM, bareLenFt, dilutedLenFt,
+			design.Blower.TotalStaticPressureInWC, coneIn, dilutionCFM, bareLenFt, bareLenM, bareHeightM, limitNote, dilutedLenFt, dilutedLenM,
 			project.PropertyLineFt, qReheatKW, shroudCFM250,
 		)
 	}
@@ -947,8 +1112,16 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 	hasHazardSO2 := so2OutPPM > 5.0
 	var exhaustSafetyNote string
 	var setbackActionNeeded bool
-	hclHTUCaveat := fmt.Sprintf(" (salting-window time-avg; Onda 1968 central/+30%% maldistribution band %.1f-%.1f ppm, Stage 2 alkaline throat pre-scrubs ~%.0f%%)",
-		design.PackedBed.HClOutletCentralPPM, design.PackedBed.HClOutletPlus30PPM, design.PackedBed.UpstreamHClPreScrubEfficiency*100.0)
+	preScrubClause := ""
+	if design.Input.CreditUpstreamHClPreScrub && design.PackedBed.UpstreamHClPreScrubEfficiency > 0 {
+		preScrubClause = fmt.Sprintf(", unvalidated Stage 2 pre-scrub estimate ~%.0f%% credited", design.PackedBed.UpstreamHClPreScrubEfficiency*100.0)
+	}
+	massClause := ""
+	if design.Emissions.SaltFeedLbsPerHr > 0 {
+		massClause = fmt.Sprintf(", %.2f g/hr HCl / %.1f g/hr NaCl fume", design.Emissions.Active.HClStackGramsPerHr, design.Emissions.Active.NaClFumeStackGramsPerHr)
+	}
+	hclHTUCaveat := fmt.Sprintf(" (salting-window time-avg%s; Onda 1968 central/+30%% maldistribution band %.1f-%.1f ppm%s)",
+		massClause, design.PackedBed.HClOutletCentralPPM, design.PackedBed.HClOutletPlus30PPM, preScrubClause)
 	hclOSHA := "exceeds OSHA 29 CFR 1910.1000 5 ppm ceiling PEL"
 	if hclOutPPM <= 5.0 {
 		hclOSHA = "within OSHA 29 CFR 1910.1000 5 ppm ceiling PEL as a time-average, though batch salt spikes/maldistribution can exceed 5 ppm"
@@ -1047,18 +1220,23 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 	}
 
 	return PlumeAssessment{
-		Status:               status,
-		ExhaustTempF:         exhaustF,
-		DewPointF:            dewF,
-		VisiblePlumeRisk:     risk,
-		MinStackHeightFt:     minStackFt,
-		DilutionCFMNeeded:    dilutionCFM,
-		DilutionReheatKW:     qReheatKW,
-		ColdDilutionWorks:    coldDilutionWorks,
-		BarePlumeLengthFt:    bareLenFt,
-		DilutedPlumeLengthFt: dilutedLenFt,
-		SquirrelCageVerdict:  squirrelVerdict,
-		Summary:              summary,
+		Status:                   status,
+		ExhaustTempF:             exhaustF,
+		DewPointF:                dewF,
+		VisiblePlumeRisk:         risk,
+		MinStackHeightFt:         minStackFt,
+		DilutionCFMNeeded:        dilutionCFM,
+		DilutionReheatKW:         qReheatKW,
+		ColdDilutionWorks:        coldDilutionWorks,
+		BarePlumeLengthFt:        bareLenFt,
+		BarePlumeLengthM:         bareLenM,
+		BarePlumeHeightM:         bareHeightM,
+		DilutedPlumeLengthFt:     dilutedLenFt,
+		DilutedPlumeLengthM:      dilutedLenM,
+		HannaHeightLimitExceeded: exceeds100m,
+		PlumeModelBasis:          plumeModelBasis,
+		SquirrelCageVerdict:      squirrelVerdict,
+		Summary:                  summary,
 	}
 }
 

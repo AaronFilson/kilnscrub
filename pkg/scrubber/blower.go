@@ -36,23 +36,25 @@ const (
 //
 //	DR_inlet = DR_gas * ((atm + inletSP) / atm)
 //	SP_std   = actualSP / DR_inlet
-func StandardAirStaticPressure(actualSP, gasDensityRatio, inletSP, atm float64) (inletDensityRatio, stdSP float64) {
+//
+// Returns a non-nil error if atm > 0 and atm + inletSP <= 0 (unphysical total vacuum singularity).
+func StandardAirStaticPressure(actualSP, gasDensityRatio, inletSP, atm float64) (inletDensityRatio, stdSP float64, err error) {
+	if atm > 0 && atm+inletSP <= 0 {
+		return 0, 0, fmt.Errorf("fan inlet absolute pressure atm+inletSP = %.3f <= 0 (total vacuum at atm=%.3f, inletSP=%.3f)", atm+inletSP, atm, inletSP)
+	}
 	if gasDensityRatio <= 0 || actualSP <= 0 {
-		return 0, 0
+		return 0, 0, nil
 	}
 	suctionFactor := 1.0
 	if atm > 0 {
-		if atm+inletSP <= 0 {
-			return 0, 0
-		}
 		suctionFactor = (atm + inletSP) / atm
 	}
 	inletDensityRatio = gasDensityRatio * suctionFactor
 	if inletDensityRatio <= 0 {
-		return 0, 0
+		return 0, 0, fmt.Errorf("non-positive fan inlet density ratio %.6f", inletDensityRatio)
 	}
 	stdSP = actualSP / inletDensityRatio
-	return inletDensityRatio, stdSP
+	return inletDensityRatio, stdSP, nil
 }
 
 var standardMotorHPs = []float64{
@@ -170,7 +172,10 @@ func SizeBlower(
 	rhoOp := float64(outletGas.Density) * densityRatio
 	qOp := model.CubicMetersPerSec(float64(outletGas.VolumetricFlow) / densityRatio)
 	drGasStd := float64(outletGas.Density) / AMCAStandardAirDensityKgM3
-	drInletStd, stdSPPaVal := StandardAirStaticPressure(float64(totalSP), drGasStd, -(pAmb - pIn), pAmb)
+	drInletStd, stdSPPaVal, err := StandardAirStaticPressure(float64(totalSP), drGasStd, -(pAmb - pIn), pAmb)
+	if err != nil {
+		return model.BlowerResult{}, fmt.Errorf("standard-air static pressure conversion: %w", err)
+	}
 	stdSPPa := model.Pascal(stdSPPaVal)
 
 	eta := blowerStaticEfficiency

@@ -395,47 +395,163 @@ export function StudioSidebar({
         </div>
 
         {project.vapor_glaze_mode === "salt" && (
-          <div className="seg-grid-2x2">
-            <div className="control">
-              <div className="control-row">
-                <label htmlFor="in-salt-rate">Salt Rate</label>
-                <span className="control-val">
-                  {project.input.salt_rate_lbs_per_hr.toFixed(1)} lb/hr
-                </span>
+          <>
+            <div className="seg-grid-2x2">
+              <div className="control">
+                <div className="control-row">
+                  <label htmlFor="in-salt-rate" title="Salting-window time average NaCl feed rate">
+                    Salt Rate (Time Avg)
+                  </label>
+                  <span className="control-val">
+                    {project.input.salt_rate_lbs_per_hr.toFixed(1)} lb/hr
+                  </span>
+                </div>
+                <input
+                  id="in-salt-rate"
+                  type="range"
+                  min={0.5}
+                  max={8}
+                  step={0.5}
+                  value={project.input.salt_rate_lbs_per_hr}
+                  onChange={(e) => {
+                    const rate = parseFloat(e.target.value);
+                    patchInput({
+                      salt_rate_lbs_per_hr: rate,
+                      total_salt_lbs: parseFloat((rate * project.salting_hours).toFixed(2)),
+                      salt_charge_mass_lbs: 0,
+                      salt_charge_interval_min: 0,
+                    });
+                  }}
+                />
               </div>
-              <input
-                id="in-salt-rate"
-                type="range"
-                min={0.5}
-                max={8}
-                step={0.5}
-                value={project.input.salt_rate_lbs_per_hr}
-                onChange={(e) =>
-                  patchInput({ salt_rate_lbs_per_hr: parseFloat(e.target.value) })
-                }
-              />
+
+              <div className="control">
+                <div className="control-row">
+                  <label htmlFor="in-salting-hours">Salt Window</label>
+                  <span className="control-val">
+                    {project.salting_hours.toFixed(1)} hr ({(project.input.salt_rate_lbs_per_hr * project.salting_hours).toFixed(1)} lb)
+                  </span>
+                </div>
+                <input
+                  id="in-salting-hours"
+                  type="range"
+                  min={0.5}
+                  max={Math.max(1, Math.min(12, project.firing_duration_hours))}
+                  step={0.5}
+                  value={project.salting_hours}
+                  onChange={(e) => {
+                    const hrs = parseFloat(e.target.value);
+                    patch({
+                      salting_hours: hrs,
+                      input: {
+                        ...project.input,
+                        salting_window_hours: hrs,
+                        total_salt_lbs: parseFloat((project.input.salt_rate_lbs_per_hr * hrs).toFixed(2)),
+                      },
+                    });
+                  }}
+                />
+              </div>
             </div>
 
             <div className="control">
               <div className="control-row">
-                <label htmlFor="in-salting-hours">Salt Window</label>
+                <label htmlFor="in-salt-hcl-frac">NaCl → Fume / HCl Split</label>
                 <span className="control-val">
-                  {project.salting_hours.toFixed(1)} hr
+                  {Math.round(((project.input.salt_to_fume_fraction ?? (1 - (project.input.salt_to_hcl_fraction || 0.10) - (project.input.salt_retained_fraction || 0)))) * 100)}% fume /{" "}
+                  {Math.round((project.input.salt_to_hcl_fraction || 0.10) * 100)}% HCl
                 </span>
               </div>
+              <div className="seg-group" role="group" aria-label="Salt to HCl Partition">
+                {(
+                  [
+                    { hcl: 0.10, fume: 0.90, label: "90/10", sub: "Empirical default" },
+                    { hcl: 0.04, fume: 0.96, label: "96/4", sub: "High-fume bound" },
+                    { hcl: 0.25, fume: 0.75, label: "75/25", sub: "Wet wood / steam" },
+                  ] as const
+                ).map((opt) => {
+                  const activeHCl = project.input.salt_to_hcl_fraction || 0.10;
+                  return (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      className={`seg-btn ${Math.abs(activeHCl - opt.hcl) < 0.005 ? "active" : ""}`}
+                      onClick={() =>
+                        patchInput({
+                          salt_to_hcl_fraction: opt.hcl,
+                          salt_to_fume_fraction: opt.fume,
+                          salt_retained_fraction: 0,
+                        })
+                      }
+                    >
+                      {opt.label}
+                      <span className="seg-sub">{opt.sub}</span>
+                    </button>
+                  );
+                })}
+              </div>
               <input
-                id="in-salting-hours"
+                id="in-salt-hcl-frac"
                 type="range"
-                min={0.5}
-                max={Math.max(1, Math.min(12, project.firing_duration_hours))}
-                step={0.5}
-                value={project.salting_hours}
-                onChange={(e) =>
-                  patch({ salting_hours: parseFloat(e.target.value) })
-                }
+                min={0.02}
+                max={1.0}
+                step={0.02}
+                value={project.input.salt_to_hcl_fraction || 0.10}
+                onChange={(e) => {
+                  const hcl = parseFloat(e.target.value);
+                  const ret = Math.min(1 - hcl, project.input.salt_retained_fraction || 0);
+                  patchInput({
+                    salt_to_hcl_fraction: hcl,
+                    salt_to_fume_fraction: parseFloat(Math.max(0, 1 - hcl - ret).toFixed(4)),
+                    salt_retained_fraction: ret,
+                  });
+                }}
               />
             </div>
-          </div>
+
+            {isAll && (
+              <div className="seg-grid-2x2">
+                <div className="control">
+                  <label htmlFor="in-salting-start-cone">Salting Start Cone</label>
+                  <select
+                    id="in-salting-start-cone"
+                    value={project.input.salting_start_cone || "Cone 8"}
+                    onChange={(e) => patchInput({ salting_start_cone: e.target.value })}
+                  >
+                    <option value="Cone 8">Cone 8 (~2,305°F)</option>
+                    <option value="Cone 9">Cone 9 (~2,336°F)</option>
+                    <option value="Cone 10">Cone 10 (~2,381°F)</option>
+                  </select>
+                </div>
+
+                <div className="control">
+                  <label htmlFor="in-salt-interval">Packet Interval</label>
+                  <select
+                    id="in-salt-interval"
+                    value={project.input.salt_charge_interval_min || 0}
+                    onChange={(e) => {
+                      const mins = parseFloat(e.target.value);
+                      if (mins <= 0) {
+                        patchInput({ salt_charge_mass_lbs: 0, salt_charge_interval_min: 0 });
+                      } else {
+                        const rate = project.input.salt_rate_lbs_per_hr || 2.0;
+                        patchInput({
+                          salt_charge_interval_min: mins,
+                          salt_charge_mass_lbs: parseFloat(((rate * mins) / 60).toFixed(3)),
+                        });
+                      }
+                    }}
+                  >
+                    <option value={0}>ContinuousAvg</option>
+                    <option value={10}>Every 10 min</option>
+                    <option value={15}>Every 15 min</option>
+                    <option value={20}>Every 20 min</option>
+                    <option value={30}>Every 30 min</option>
+                  </select>
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         {isAll && (
@@ -1412,10 +1528,13 @@ export function StudioSidebar({
               onChange={(e) => patch({ absorber_htu_basis: e.target.value })}
             >
               <option value="onda_central">
-                Onda (1968) Central HTU @ Hot Sump
+                Onda (1968) Central HTU @ Hot Sump (iPP 30.8 mN/m)
               </option>
               <option value="onda_plus30">
                 Onda (1968) +30% Conservative Maldistribution Bound
+              </option>
+              <option value="billet_schultes_1999">
+                Billet &amp; Schultes (1999) Measured 25 mm PP Pall Ring
               </option>
               <option value="empirical_cornell">
                 Empirical Cornell / Legacy Benchmark
@@ -1428,13 +1547,17 @@ export function StudioSidebar({
             <select
               id="in-flooding-corr"
               value={
-                project.flooding_correlation ||
-                project.input.flooding_correlation ||
-                "turton_leva"
+                (project.flooding_correlation ||
+                  project.input.flooding_correlation ||
+                  "leva_1992") === "turton_leva"
+                  ? "leva_1992"
+                  : project.flooding_correlation ||
+                    project.input.flooding_correlation ||
+                    "leva_1992"
               }
               onChange={(e) => patch({ flooding_correlation: e.target.value })}
             >
-              <option value="turton_leva">Turton / Leva GPDC Cubic Fit</option>
+              <option value="leva_1992">Leva (1992) / Seider Eq. 19.15–19.18 Cubic Fit</option>
               <option value="epa_eq_1_19">U.S. EPA Cost Manual Eq. 1.19</option>
             </select>
           </div>

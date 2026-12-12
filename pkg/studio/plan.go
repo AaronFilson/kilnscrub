@@ -386,12 +386,18 @@ func buildElectricalSchedule(
 	if sh.HeaderCapacityGPM <= 0 {
 		sh = model.ComputeQuenchSpraySpec(design.Quench.EvaporatedWaterGPM, design.Input.QuenchSprayMode)
 	}
-	safetyFrom := fmt.Sprintf("200 F Manual-Reset Limit + %.2f GPM Gems FS-380 Flow Switch + NEMA 4X E-Stop", sh.HardwareSwitchGPM)
+	safetyFrom := fmt.Sprintf("200 F Manual-Reset Limit + %s + NEMA 4X E-Stop", sh.FormatSwitchDevice())
 	safetyTo := "24VDC Latching Safety Relay -> Fail-Open Bypass Damper + Stage 1 Isolation & VFD STO"
-	safetyNotes := fmt.Sprintf("De-energize-to-trip hardwired safety loop (non-listed studio kit; formal NFPA 86 code compliance requires a UL-listed excess-temperature limit controller & listed fuel-gas shutoff valve); overrides software/PLC so power loss, >200 F quench outlet, or <%.2f GPM mechanical switch (<%.2f GPM inline flowmeter software trip) immediately springs bypass damper OPEN and stops VFD.",
-		sh.HardwareSwitchGPM, sh.SoftwareTripGPM)
+	var safetyNotes string
+	if sh.CatalogSwitchFits {
+		safetyNotes = fmt.Sprintf("De-energize-to-trip hardwired safety loop (non-listed studio kit; formal NFPA 86 code compliance requires a UL-listed excess-temperature limit controller & listed fuel-gas shutoff valve); overrides software/PLC so power loss, >200 F quench outlet, or <%.2f GPM %s mechanical switch (<%.2f GPM inline flowmeter software trip) immediately springs bypass damper OPEN and stops VFD.",
+			sh.HardwareSwitchGPM, sh.HardwareSwitchModel, sh.SoftwareTripGPM)
+	} else {
+		safetyNotes = fmt.Sprintf("De-energize-to-trip hardwired safety loop (non-listed studio kit; formal NFPA 86 code compliance requires a UL-listed excess-temperature limit controller & listed fuel-gas shutoff valve); overrides software/PLC so power loss, >200 F quench outlet, or <%.2f GPM inline flowmeter trip (%s) immediately springs bypass damper OPEN and stops VFD.",
+			sh.SoftwareTripGPM, sh.FormatSwitchDevice())
+	}
 	if isDeluxe {
-		safetyFrom = fmt.Sprintf("FM/UL-Listed NFPA 86 1/16-DIN 200 F Excess-Temp Limit + %.2f GPM Flow Transmitter / %.2f GPM Backup Switch + E-Stop", sh.SoftwareTripGPM, sh.HardwareSwitchGPM)
+		safetyFrom = fmt.Sprintf("FM/UL-Listed NFPA 86 1/16-DIN 200 F Excess-Temp Limit + %.2f GPM Flow Transmitter / %s + E-Stop", sh.SoftwareTripGPM, sh.FormatSwitchDevice())
 		safetyTo = "Certified UL 508A Latching Safety Relay -> Fail-Open Bypass Damper, VFD STO & Stack Alarm Horn"
 		safetyNotes = "Independent FM/UL-listed NFPA 86 1/16-DIN 200 F excess-temperature limit controller + hardwired 24VDC de-energize-to-trip safety relay drives spring-return fail-open bypass damper (+ linked fail-closed Stage 1 isolation), VFD Safe-Torque-Off, and pilot stack light/alarm horn."
 	}
@@ -641,8 +647,8 @@ func buildPlumbingSchedule(
 			Material:       quenchHoseMat,
 			FlowGPM:        design.Quench.SprayHardware.HeaderCapacityGPM,
 			PressurePSI:    65.0,
-			ValvesFittings: fmt.Sprintf("Check Valve, %.2f GPM Gems FS-380 Safety Switch, Inline Flowmeter (%.2f GPM Trip), 0-100 PSI Gauge, %s", design.Quench.SprayHardware.HardwareSwitchGPM, design.Quench.SprayHardware.SoftwareTripGPM, design.Quench.SprayHardware.ValveCharacteristic),
-			Notes:          fmt.Sprintf("Stage 1 spray mode=%s: %.2f GPM unvalved primary (>=60 PSI fine atomization) + %.2f GPM fail-OPEN valved trim (floor %.2f GPM = %.2fx evap > %.2f GPM software trip > %.2f GPM COTS switch > %.2f GPM evap).", design.Quench.SprayHardware.SprayMode, design.Quench.SprayHardware.PrimaryUnvalvedGPM, design.Quench.SprayHardware.TrimMaxGPM, design.Quench.SprayHardware.FloorSprayGPM, design.Quench.SprayHardware.FloorMultipleOfEvap, design.Quench.SprayHardware.SoftwareTripGPM, design.Quench.SprayHardware.HardwareSwitchGPM, design.Quench.EvaporatedWaterGPM),
+			ValvesFittings: fmt.Sprintf("Check Valve, %s, Inline Flowmeter (%.2f GPM Trip), 0-100 PSI Gauge, %s", design.Quench.SprayHardware.FormatSwitchDevice(), design.Quench.SprayHardware.SoftwareTripGPM, design.Quench.SprayHardware.ValveCharacteristic),
+			Notes:          fmt.Sprintf("Stage 1 spray mode=%s: %.2f GPM unvalved primary (>=60 PSI fine atomization) + %.2f GPM fail-OPEN valved trim (%s).", design.Quench.SprayHardware.SprayMode, design.Quench.SprayHardware.PrimaryUnvalvedGPM, design.Quench.SprayHardware.TrimMaxGPM, design.Quench.SprayHardware.FormatHierarchy(design.Quench.EvaporatedWaterGPM)),
 		},
 		{
 			ID:             "P4",
@@ -1517,8 +1523,8 @@ func BuildShopPlan(
 			SKU:          cots.SensorKit.SKU,
 			Qty:          1,
 			CostUSD:      cots.SensorKit.UnitCostUSD,
-			Notes: fmt.Sprintf("Control tier: %s. Includes mandatory NFPA 86 hardwired 200 F snap-disc/high-limit, %.2f GPM COTS mechanical flow switch (paired with %.2f GPM inline flowmeter software trip) & latching safety relay.",
-				p.ControlTier, design.Quench.SprayHardware.HardwareSwitchGPM, design.Quench.SprayHardware.SoftwareTripGPM),
+			Notes: fmt.Sprintf("Control tier: %s. Includes mandatory NFPA 86 hardwired 200 F snap-disc/high-limit, %s (paired with %.2f GPM inline flowmeter software trip) & latching safety relay.",
+				p.ControlTier, design.Quench.SprayHardware.FormatSwitchDevice(), design.Quench.SprayHardware.SoftwareTripGPM),
 		},
 		{
 			Num:          8,
@@ -1590,11 +1596,35 @@ func BuildShopPlan(
 
 	if arch.Eductor.Enabled {
 		edIn := arch.Eductor.CyclonicSweepElbowIn
+		edJetIn := arch.Eductor.MotiveNozzleDiameterIn
+		edThroatIn := arch.Eductor.MixingThroatDiameterIn
+		if edJetIn <= 0 {
+			edJetIn = 1.95
+		}
+		if edThroatIn <= 0 {
+			edThroatIn = 4.50
+		}
+		motiveSupplyIn := math.Max(4.0, math.Ceil(edJetIn*2.0))
+		nozzLenIn := round1(math.Max(4.0, (motiveSupplyIn-edJetIn)*1.8))
+		mixSpoolLenIn := round1(math.Max(12.0, 5.5*edThroatIn))
+		edDiffLenIn := round1(math.Max(10.0, (edIn-edThroatIn)/(2.0*math.Tan(3.5*math.Pi/180.0))))
 		cutList = append(cutList,
-			buildFrustumCutItem(3, "Downflow Eductor Converging Cone", design.Venturi.Material, edIn, ventThIn, ventConvIn, 1,
-				fmt.Sprintf(`Vertical downflow cone %.1f" -> %.2f" throat (unfolded annular sector).`, edIn, ventThIn)),
-			buildFrustumCutItem(3, "Downflow Eductor Diffuser Cone", design.Venturi.Material, ventThIn, edIn, ventDivIn, 1,
-				fmt.Sprintf(`Vertical downflow diffuser %.2f" -> %.1f" into 90° cyclonic sweep elbow.`, ventThIn, edIn)),
+			buildFrustumCutItem(3, "Eductor Dry-Air Motive Jet Nozzle Cone", design.Venturi.Material, motiveSupplyIn, edJetIn, nozzLenIn, 1,
+				fmt.Sprintf(`Coaxial dry-air motive nozzle %.1f" -> %.2f" jet tip (drives %.0f CFM motive air into %.2f" mixing throat).`, motiveSupplyIn, edJetIn, arch.Eductor.MotiveAirCFM, edThroatIn)),
+			buildFrustumCutItem(3, "Downflow Eductor Converging Suction Bellmouth", design.Venturi.Material, edIn, edThroatIn, ventConvIn, 1,
+				fmt.Sprintf(`Vertical downflow suction cone %.1f" -> %.2f" mixing throat around coaxial %.2f" motive jet.`, edIn, edThroatIn, edJetIn)),
+			CutSheetItem{
+				PartNum:      3,
+				Name:         "Downflow Eductor Constant-Area Mixing Throat Spool",
+				Shape:        "cylinder",
+				Material:     design.Venturi.Material,
+				FlatWidthIn:  round2(math.Pi * edThroatIn),
+				FlatHeightIn: mixSpoolLenIn,
+				Qty:          1,
+				Notes:        fmt.Sprintf(`%.2f" ID × %.1f" L mixing tube downstream of %.2f" motive nozzle tip with radial wash-spray boss.`, edThroatIn, mixSpoolLenIn, edJetIn),
+			},
+			buildFrustumCutItem(3, "Downflow Eductor Diffuser Cone", design.Venturi.Material, edThroatIn, edIn, edDiffLenIn, 1,
+				fmt.Sprintf(`Vertical downflow 7° recovery diffuser %.2f" -> %.1f" into 90° cyclonic sweep elbow.`, edThroatIn, edIn)),
 			CutSheetItem{
 				PartNum:      3,
 				Name:         `90° Long-Radius Cyclonic Sweep Elbow`,
@@ -1789,8 +1819,9 @@ func BuildShopPlan(
 				Notes:        "[CONCEPT TRADE STUDY — REQUIRES ASME BPVC SEC. I / VIII STAMPED FABRICATOR] Any pressurized (>15 psig) kiln-flue water jacket exposed to 2400 F gas is a fired pressure vessel; hydronic flow switch MUST trip E3 bypass interlock to prevent stagnant boiling.",
 			})
 			nextNum++
+			s1PlumbID := fmt.Sprintf("P%d", len(plumbing)+1)
 			plumbing = append(plumbing, PlumbingLine{
-				ID:             "P8",
+				ID:             s1PlumbID,
 				Label:          fmt.Sprintf("Stage 1 Hydronic Jacket Supply & Return Loop (~%.1f kW Recovery)", eco.s1KW),
 				Fluid:          "Closed-Loop Glycol/Water Hydronic Medium (<=195 F)",
 				From:           "Studio Hydronic Circulator / Buffer Tank",
@@ -1818,21 +1849,10 @@ func BuildShopPlan(
 				Notes:        "Vitreous ceramic-enamel / SiC tubes resist warm pH 2.5-3.5 HCl condensate (ZERO bare 316L SS); routes acidic condensate via CPVC trap to alkaline sump and rejects heat to outdoor closed-loop dry-cooler.",
 			})
 			nextNum++
-			plumbing = append(plumbing, PlumbingLine{
-				ID:             "P9",
-				Label:          fmt.Sprintf("Ceramic Condenser Acid-Condensate Return & Outdoor Dry-Cooler Loop (~%.1f kW)", eco.condKW),
-				Fluid:          "Acidic Condensate (pH 2.5-3.5 -> Sump) + Closed-Loop Dry-Cooler Coolant",
-				From:           "Ceramic-Coated / SiC Stack Condenser Boot & Outdoor Dry-Cooler",
-				To:             "Alkaline Neutralizing Sump (CPVC P-Trap) / Closed-Loop Heat Rejection",
-				SizeIn:         1.0,
-				Material:       `3/4" Sch 80 CPVC Condensate Drain (ZERO Metal!) + 1" Insulated Dry-Cooler Loop`,
-				FlowGPM:        round2(math.Max(0.25, design.Quench.EvaporatedWaterGPM*0.55)),
-				PressurePSI:    15.0,
-				ValvesFittings: "CPVC Barometric P-Trap, Outdoor Dry-Cooler Circulator, Balancing Valve",
-				Notes:          "Condensate from salt firings is acidic (pH 2.5-3.5) — return strictly via Sch 80 CPVC into the alkaline sump for immediate NaHCO3 neutralization!",
-			})
+			// Note: P8 (acidic condensate return) and P9 (closed-loop hydronic glycol dry-cooler loop)
+			// are already populated in buildPlumbingSchedule above (G13: never duplicate plumbing IDs).
 			bracing = append(bracing, BracingMember{
-				ID:         "B6",
+				ID:         fmt.Sprintf("B%d", len(bracing)+1),
 				Component:  "Ceramic-Coated / SiC Stack Condenser Support Frame & Outdoor Dry-Cooler Pad",
 				MemberSpec: `Welded 2"×2"×3/16" Steel Upper Stack Support Saddle + Outdoor Dry-Cooler Base`,
 				Mounting:   "Tied to Stage 3 Column Cage & Skid Frame (Above Stack Silencer)",
@@ -1856,7 +1876,7 @@ func BuildShopPlan(
 				Notes:        "Widens single-throat venturi during non-salting ramp/cooldown (dP ~19 -> ~3.8 inWC), throttling VFD to ~48% RPM for ~55-68% electricity savings.",
 			})
 			electrical = append(electrical, ElectricalCircuit{
-				ID:           "E7",
+				ID:           "E8",
 				Label:        "24VDC Variable-Throat Venturi Modulating Actuator & VFD Turndown Interlock",
 				From:         "UL 508A NEMA 4X Control Panel (24VDC / 4-20 mA)",
 				To:           "Stage 2 Single-Throat Flooded-Disc Linear Actuator",

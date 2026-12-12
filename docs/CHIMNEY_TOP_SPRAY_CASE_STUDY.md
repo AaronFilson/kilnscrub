@@ -183,13 +183,13 @@ Small portable wood kilns (`~6 cu.ft.`) that reach **Cone 10 (`2381 °F`) in jus
 | :--- | :---: | :---: | :--- |
 | **Peak Heat Release & Hot Inlet Flow** | `~107 kW` · `474.6 ACFM` | **`~108 kW` (`3.33×` fast-fire) · `447.1 ACFM`** | Fast-fire compresses fuel burn into 3 hrs → peak hourly GPM/CFM stays high! |
 | **Peak Evaporative Quench Rate** | `0.45 GPM` (`102 L/hr`) | **`0.41 GPM` (`93.9 L/hr`)** | `3.3×` higher than naive `0.14 GPM` linear volume scaling |
-| **Total Firing Water Budget** | `~1,350 L` *(14 hrs)* | **`~297 L` (`78–105 US gal` over 3 hrs)** | **`4.5×` less total water** than 14-hr firing — **requires `1×` mid-firing `200 L` drum refill @ `~1.5 hr`!** |
+| **Total Firing Water Budget** | `~952 L` *(14 hrs @ 0.62 load factor)* | **`~218 L` (`~58 US gal` over 3 hrs @ 0.72 fast-fire load factor)** | **`4.4×` less total water** than 14-hr firing — **requires `1×` mid-firing `200 L` drum refill @ `~1.9 hr`!** |
 | **Symmetric Wood-Smoke $\text{PM}_{2.5}$ (`f=0.25`)** | **`67.4%`** *(Kusakabe `>750 °C` + wet bed)* | **`15.8%`** hydraulic `65 m/s` (`>55%` w/ `25 µm` air-atomize) · **`95.7%` fly-ash** | Pair wet Venturi with `25 µm` twin-fluid nozzle or `>750 °C` secondary air for hydrophobic soot! |
 | **Blower Motor, Circuit & 3-Hr Energy** | `520 W` hybrid *(or `0 W`)* | **`1.5 HP` VFD (`240V 30A`, `0.94 HP` hot / `1.45 HP` cold start → `~4.5 kWh` total)** | Only `~4.5 kWh` over 3 hours (`4.7×` less battery energy than a 14-hr Venturi!) |
 | **Property-Line Noise (`50 ft`, Silenced)** | `35.5 dBA` @ `80 ft` | **`39.7 dBA` @ `50 ft`** | Neighbor-friendly rural/suburban acoustic level |
 
 - **Why the Potter Needs to Know About the `1×` Mid-Firing `200 L` Drum Refill:**
-  A standard **`200 L` (`55 gal`) rainwater drum** must retain at least a **`50 L` (`13 gal`) submerged suction heel** so the recirculation pump never cavitates or ingests settled bottom ash/tar sludge — leaving **`150 L` of safe usable drawdown per fill**. Because `portable_wood_6` consumes **`~297 L`** over its hard 3-hour climb (`~282 L` evaporated + sump losses), starting with a full `200 L` drum **will hit the `50 L` low-water mark around hour `1.5` (`MidFiringDrumRefills = 1`)** unless the potter either tops up the drum once mid-firing (~`150 L` hose/bucket refill at `1.5 hrs`) or links two `200 L` drums together (`400 L` capacity = zero mid-firing refills!).
+  A standard **`200 L` (`55 gal`) rainwater drum** must retain at least a **`50 L` (`13 gal`) submerged suction heel** so the recirculation pump never cavitates or ingests settled bottom ash/tar sludge — leaving **`150 L` of safe usable drawdown per fill**. Because `portable_wood_6` consumes **`~218 L`** over its hard 3-hour climb (`~203 L` evaporated at the `0.72` fast-fire load factor + amortized sump losses), starting with a full `200 L` drum **will hit the `50 L` low-water mark around hour `1.9` (`MidFiringDrumRefills = 1`)** unless the potter either tops up the drum once mid-firing (~`150 L` hose/bucket refill) or links two `200 L` drums together (`400 L` capacity = zero mid-firing refills!).
 
 ---
 

@@ -40,12 +40,14 @@ const (
 	VenturiAtomizationPassiveThroatShear = "passive_throat_shear" // 15 PSI recirc feed sheared at throat (Nukiyama-Tanasawa at T_sump ~90.9 um)
 	VenturiAtomizationTwinFluidAir       = "twin_fluid_air"       // Twin-fluid internal/external-mix air-atomizing (80 um SMD at ALR ~0.08)
 
-	// Stage 3 Packed-Bed mass-transfer & flooding correlation bases (D4).
-	AbsorberHTUOndaCentral       = "onda_central"      // Onda, Takeuchi & Okumoto (1968) central HTU_G at hot-sump T_sat
-	AbsorberHTUOndaPlus30        = "onda_plus30"       // Onda (1968) +30% upper uncertainty bound for small-column maldistribution
-	AbsorberHTUEmpiricalCornell  = "empirical_cornell" // Legacy empirical HTU benchmark
-	FloodingCorrelationTurton    = "turton_leva"       // Turton et al. cubic fit to Leva/Eckert GPDC flooding line
-	FloodingCorrelationEPAEq1_19 = "epa_eq_1_19"       // U.S. EPA Cost Manual (EPA/452/B-02-001) Sec. 5.2 Ch. 1 Eq. 1.19
+	// Stage 3 Packed-Bed mass-transfer & flooding correlation bases (D4, D9).
+	AbsorberHTUOndaCentral       = "onda_central"         // Onda, Takeuchi & Okumoto (1968) central HTU_G at hot-sump T_sat (modern iPP sigma_c=0.0308 N/m)
+	AbsorberHTUOndaPlus30        = "onda_plus30"          // Onda (1968) +30% upper uncertainty bound for small-column maldistribution
+	AbsorberHTUBilletSchultes    = "billet_schultes_1999" // Billet & Schultes (1999) / Flagiello et al. (2021) measured 25 mm PP Pall ring rate-based HTU_G
+	AbsorberHTUEmpiricalCornell  = "empirical_cornell"    // Legacy empirical HTU benchmark
+	FloodingCorrelationLeva1992  = "leva_1992"            // Leva (1992) via Seider, Seader & Lewin (3rd ed., Eq. 19.15-19.18) cubic flooding correlation
+	FloodingCorrelationTurton    = "turton_leva"          // Backward-compatible alias for FloodingCorrelationLeva1992
+	FloodingCorrelationEPAEq1_19 = "epa_eq_1_19"          // U.S. EPA Cost Manual (EPA/452/B-02-001) Sec. 5.2 Ch. 1 Eq. 1.19
 
 	// LowWaterTripEvapMultiplier scales the continuous low-water-flow safety interlock above peak
 	// adiabatic evaporation demand (<98.7% evaporation breaches 200 F CPVC limit).
@@ -133,6 +135,11 @@ type DesignInput struct {
 
 	// VenturiAtomizationMode selects Stage 2 spray atomization ("fine_hydraulic_fog", "passive_throat_shear", "twin_fluid_air").
 	VenturiAtomizationMode string `json:"venturi_atomization_mode,omitempty"`
+	// VenturiWallFilmFraction specifies the fraction of injected Stage 2 liquid flowing on the throat wall
+	// as an inactive annular film (default 0.30 for < 8 cm circular throats per Viswanathan 1997 / Pulley 1997).
+	// Set VenturiZeroWallFilm = true to evaluate the unattenuated zero-wall-film Yung-Calvert Eq. 5-45 ceiling.
+	VenturiWallFilmFraction float64 `json:"venturi_wall_film_fraction,omitempty"`
+	VenturiZeroWallFilm     bool    `json:"venturi_zero_wall_film,omitempty"`
 	// Optional submicron aerosol distribution parameters (0 uses documented defaults).
 	NaClDryMedianMicrons              float64 `json:"nacl_dry_median_um,omitempty"`
 	NaClGeometricStdDev               float64 `json:"nacl_geometric_std_dev,omitempty"`
@@ -146,19 +153,39 @@ type DesignInput struct {
 	PackingSpecificArea           float64 `json:"packing_specific_area_m2_m3,omitempty"`
 	PackingCriticalSurfaceTension float64 `json:"packing_critical_surface_tension_n_m,omitempty"`
 
-	// Optional NaCl chlorine partitioning fractions (summing to 1.0 when specified; default 1.0 HCl upper bound)
-	// and batch salt-packet charging schedule (Troy, Studio Potter).
+	// NaCl chlorine partitioning fractions (defaulting to 90% NaCl fume / 10% HCl gas per D13;
+	// Meanley & Byers 1996, Shynkaruk 1997, Stengel 2010), plus total salt mass and salting schedule.
 	SaltToHClFraction     float64 `json:"salt_to_hcl_fraction,omitempty"`
 	SaltToFumeFraction    float64 `json:"salt_to_fume_fraction,omitempty"`
 	SaltRetainedFraction  float64 `json:"salt_retained_fraction,omitempty"`
+	TotalSaltLbs          float64 `json:"total_salt_lbs,omitempty"`
+	SaltingWindowHours    float64 `json:"salting_window_hours,omitempty"`
+	SaltingStartCone      string  `json:"salting_start_cone,omitempty"`
 	SaltChargeMassLbs     float64 `json:"salt_charge_mass_lbs,omitempty"`
 	SaltChargeIntervalMin float64 `json:"salt_charge_interval_min,omitempty"`
 }
+
+// DefaultSaltToHClFraction and DefaultSaltToFumeFraction define the empirical studio salt-kiln
+// chlorine partition (90% condensable submicron NaCl fume / 10% HCl gas), reported alongside
+// the 96% NaCl fume / 4% HCl high-fume literature bound (Meanley & Byers 1996; Shynkaruk 1997; Stengel 2010).
+const (
+	DefaultSaltToHClFraction   = 0.10
+	DefaultSaltToFumeFraction  = 0.90
+	HighFumeSaltToHClFraction  = 0.04
+	HighFumeSaltToFumeFraction = 0.96
+	DefaultSaltingWindowHours  = 3.0
+)
 
 // DefaultVenturiDropletMicrons is the reference Stage 2 fine-atomized venturi droplet Sauter
 // mean diameter [um] (U.S. EPA Air Pollution Control Cost Manual, EPA/452/B-02-001, Sec. 6 Ch. 2);
 // setting VenturiDropletDiameter = 0 selects passive Nukiyama-Tanasawa (1939) gas-shear sizing.
 const DefaultVenturiDropletMicrons = 50.0
+
+// DefaultVenturiWallFilmFraction is the baseline annular wall-film liquid fraction in small (< 8 cm)
+// circular venturi throats (Viswanathan et al. 1983, 1997; Azzopardi et al. 1991; Pulley 1997),
+// mechanistically accounting for the ~20% larger measured cut diameters reported by Parker, Le & Calvert (1982)
+// and Rudnick et al. (1986) relative to zero-film Yung-Calvert Eq. 5-45 theory.
+const DefaultVenturiWallFilmFraction = 0.30
 
 // DefaultSaltKilnInput returns the reference 24 cu.ft. wood/salt kiln
 // operating at 2400 F peak exit temperature and 2 lbs NaCl/hr salt introduction.
@@ -279,6 +306,9 @@ func (d DesignInput) Validate() error {
 		return fmt.Errorf("venturi_atomization_mode must be %q, %q, %q, or empty, got %q",
 			VenturiAtomizationFineHydraulicFog, VenturiAtomizationPassiveThroatShear, VenturiAtomizationTwinFluidAir, d.VenturiAtomizationMode)
 	}
+	if !isFinite(d.VenturiWallFilmFraction) || d.VenturiWallFilmFraction < 0 || d.VenturiWallFilmFraction > 0.75 {
+		return fmt.Errorf("venturi_wall_film_fraction must be finite and in [0, 0.75], got %v", d.VenturiWallFilmFraction)
+	}
 	if !isFinite(d.NaClDryMedianMicrons) || d.NaClDryMedianMicrons < 0 || d.NaClDryMedianMicrons > 20.0 {
 		return fmt.Errorf("nacl_dry_median_um must be finite and in [0, 20], got %v", d.NaClDryMedianMicrons)
 	}
@@ -292,16 +322,16 @@ func (d DesignInput) Validate() error {
 		return fmt.Errorf("wood_smoke_geometric_std_dev must be 0 or in [1.0, 4.0], got %v", d.WoodSmokeGeometricStdDev)
 	}
 	switch d.AbsorberHTUBasis {
-	case "", AbsorberHTUOndaCentral, AbsorberHTUOndaPlus30, AbsorberHTUEmpiricalCornell:
+	case "", AbsorberHTUOndaCentral, AbsorberHTUOndaPlus30, AbsorberHTUBilletSchultes, AbsorberHTUEmpiricalCornell:
 	default:
-		return fmt.Errorf("absorber_htu_basis must be %q, %q, %q, or empty, got %q",
-			AbsorberHTUOndaCentral, AbsorberHTUOndaPlus30, AbsorberHTUEmpiricalCornell, d.AbsorberHTUBasis)
+		return fmt.Errorf("absorber_htu_basis must be %q, %q, %q, %q, or empty, got %q",
+			AbsorberHTUOndaCentral, AbsorberHTUOndaPlus30, AbsorberHTUBilletSchultes, AbsorberHTUEmpiricalCornell, d.AbsorberHTUBasis)
 	}
 	switch d.FloodingCorrelation {
-	case "", FloodingCorrelationTurton, FloodingCorrelationEPAEq1_19:
+	case "", FloodingCorrelationLeva1992, FloodingCorrelationTurton, FloodingCorrelationEPAEq1_19:
 	default:
-		return fmt.Errorf("flooding_correlation must be %q, %q, or empty, got %q",
-			FloodingCorrelationTurton, FloodingCorrelationEPAEq1_19, d.FloodingCorrelation)
+		return fmt.Errorf("flooding_correlation must be %q, %q, %q, or empty, got %q",
+			FloodingCorrelationLeva1992, FloodingCorrelationTurton, FloodingCorrelationEPAEq1_19, d.FloodingCorrelation)
 	}
 	if !isFinite(d.PackingSpecificArea) || d.PackingSpecificArea < 0 || d.PackingSpecificArea > 2000.0 {
 		return fmt.Errorf("packing_specific_area_m2_m3 must be finite and in [0, 2000], got %v", d.PackingSpecificArea)
@@ -314,10 +344,34 @@ func (d DesignInput) Validate() error {
 		d.SaltToHClFraction > 1.0 || d.SaltToFumeFraction > 1.0 || d.SaltRetainedFraction > 1.0 {
 		return fmt.Errorf("salt partition fractions must be finite and in [0, 1]")
 	}
-	splitSum := d.SaltToHClFraction + d.SaltToFumeFraction + d.SaltRetainedFraction
-	if splitSum > 0 && math.Abs(splitSum-1.0) > 1e-4 {
-		return fmt.Errorf("salt partition fractions (hcl=%.4f + fume=%.4f + retained=%.4f = %.4f) must sum to 1.0 when specified",
-			d.SaltToHClFraction, d.SaltToFumeFraction, d.SaltRetainedFraction, splitSum)
+	if d.SaltToHClFraction > 0 && d.SaltToFumeFraction > 0 {
+		splitSum := d.SaltToHClFraction + d.SaltToFumeFraction + d.SaltRetainedFraction
+		if math.Abs(splitSum-1.0) > 1e-4 {
+			return fmt.Errorf("salt partition fractions (hcl=%.4f + fume=%.4f + retained=%.4f = %.4f) must sum to 1.0 when both hcl and fume fractions are specified",
+				d.SaltToHClFraction, d.SaltToFumeFraction, d.SaltRetainedFraction, splitSum)
+		}
+	} else if d.SaltToHClFraction+d.SaltToFumeFraction+d.SaltRetainedFraction > 1.0+1e-4 {
+		return fmt.Errorf("salt partition fractions (hcl=%.4f + fume=%.4f + retained=%.4f) cannot exceed 1.0",
+			d.SaltToHClFraction, d.SaltToFumeFraction, d.SaltRetainedFraction)
+	}
+	if !isFinite(d.TotalSaltLbs) || d.TotalSaltLbs < 0 {
+		return fmt.Errorf("total_salt_lbs must be finite and >= 0, got %v", d.TotalSaltLbs)
+	}
+	if !isFinite(d.SaltingWindowHours) || d.SaltingWindowHours < 0 || d.SaltingWindowHours > 48.0 {
+		return fmt.Errorf("salting_window_hours must be finite and in [0, 48], got %v", d.SaltingWindowHours)
+	}
+	if len(d.SaltingStartCone) > 48 {
+		return fmt.Errorf("salting_start_cone must be <= 48 chars")
+	}
+	if d.TotalSaltLbs > 0 && d.SaltingWindowHours <= 0 && d.SaltRateLbsPerHr <= 0 && (d.SaltChargeMassLbs <= 0 || d.SaltChargeIntervalMin <= 0) {
+		return fmt.Errorf("salting_window_hours (or salt_rate_lbs_per_hr) must be > 0 when total_salt_lbs is specified")
+	}
+	if d.TotalSaltLbs > 0 && d.SaltingWindowHours > 0 && d.SaltRateLbsPerHr > 0 {
+		derivedFromWindow := d.TotalSaltLbs / d.SaltingWindowHours
+		if math.Abs(derivedFromWindow-d.SaltRateLbsPerHr)/math.Max(derivedFromWindow, 1e-6) > 0.02 {
+			return fmt.Errorf("salt_rate_lbs_per_hr (%.3f) disagrees with total_salt_lbs/salting_window_hours (%.3f lbs over %.2f hr = %.3f lbs/hr)",
+				d.SaltRateLbsPerHr, d.TotalSaltLbs, d.SaltingWindowHours, derivedFromWindow)
+		}
 	}
 	if !isFinite(d.SaltChargeMassLbs) || d.SaltChargeMassLbs < 0 || !isFinite(d.SaltChargeIntervalMin) || d.SaltChargeIntervalMin < 0 {
 		return fmt.Errorf("salt_charge_mass_lbs and salt_charge_interval_min must be finite and >= 0")
@@ -326,14 +380,34 @@ func (d DesignInput) Validate() error {
 		return fmt.Errorf("salt_charge_mass_lbs (%v) and salt_charge_interval_min (%v) must both be > 0 when batch charge schedule is specified",
 			d.SaltChargeMassLbs, d.SaltChargeIntervalMin)
 	}
-	if d.SaltChargeMassLbs > 0 && d.SaltChargeIntervalMin > 0 && d.SaltRateLbsPerHr > 0 {
+	if d.SaltChargeMassLbs > 0 && d.SaltChargeIntervalMin > 0 {
 		derivedRate := d.SaltChargeMassLbs * (60.0 / d.SaltChargeIntervalMin)
-		if math.Abs(derivedRate-d.SaltRateLbsPerHr)/math.Max(derivedRate, 1e-6) > 0.02 {
+		refRate := d.SaltRateLbsPerHr
+		if refRate <= 0 && d.TotalSaltLbs > 0 && d.SaltingWindowHours > 0 {
+			refRate = d.TotalSaltLbs / d.SaltingWindowHours
+		}
+		if refRate > 0 && math.Abs(derivedRate-refRate)/math.Max(derivedRate, 1e-6) > 0.02 {
 			return fmt.Errorf("salt_rate_lbs_per_hr (%.3f) disagrees with salt_charge_mass_lbs/salt_charge_interval_min (%.3f lbs every %.1f min = %.3f lbs/hr)",
-				d.SaltRateLbsPerHr, d.SaltChargeMassLbs, d.SaltChargeIntervalMin, derivedRate)
+				refRate, d.SaltChargeMassLbs, d.SaltChargeIntervalMin, derivedRate)
 		}
 	}
 	return nil
+}
+
+// EffectiveVenturiWallFilmFraction returns the annular wall-film liquid fraction f_film in [0, 0.75]
+// for Stage 2 venturi particle-impaction sizing (0 when VenturiZeroWallFilm is set; explicit
+// VenturiWallFilmFraction when > 0; otherwise 0.30 for <= 8 cm circular throats, scaling down for larger throats).
+func (d DesignInput) EffectiveVenturiWallFilmFraction(throatDiamM float64) float64 {
+	if d.VenturiZeroWallFilm {
+		return 0.0
+	}
+	if isFinite(d.VenturiWallFilmFraction) && d.VenturiWallFilmFraction > 0 {
+		return math.Min(0.75, d.VenturiWallFilmFraction)
+	}
+	if throatDiamM > 0.08 {
+		return math.Max(0.08, DefaultVenturiWallFilmFraction*(0.08/throatDiamM))
+	}
+	return DefaultVenturiWallFilmFraction
 }
 
 // EffectiveHeatLoadWattsPerCuFt returns the nominal reference peak thermal heat load [W/ft^3]
@@ -353,10 +427,14 @@ func (d DesignInput) EffectiveHeatLoadWattsPerCuFt() float64 {
 }
 
 // EffectiveSaltRateLbsPerHr returns the time-averaged NaCl charging rate [lbs/hr] across the
-// salting window, deriving it from SaltChargeMassLbs and SaltChargeIntervalMin when SaltRateLbsPerHr == 0.
+// salting window, deriving it from TotalSaltLbs/SaltingWindowHours or SaltChargeMassLbs/SaltChargeIntervalMin
+// when SaltRateLbsPerHr == 0.
 func (d DesignInput) EffectiveSaltRateLbsPerHr() float64 {
 	if d.SaltRateLbsPerHr > 0 {
 		return d.SaltRateLbsPerHr
+	}
+	if d.TotalSaltLbs > 0 && d.SaltingWindowHours > 0 {
+		return d.TotalSaltLbs / d.SaltingWindowHours
 	}
 	if d.SaltChargeMassLbs > 0 && d.SaltChargeIntervalMin > 0 {
 		return d.SaltChargeMassLbs * (60.0 / d.SaltChargeIntervalMin)
@@ -364,14 +442,56 @@ func (d DesignInput) EffectiveSaltRateLbsPerHr() float64 {
 	return 0
 }
 
-// EffectiveChlorineSplit returns normalized fractions (fHCl, fFume, fRetained) summing to 1.0.
-// When no custom split is specified, it defaults to (1.0, 0.0, 0.0) as a conservative Stage 3 upper bound.
-func (d DesignInput) EffectiveChlorineSplit() (fHCl, fFume, fRetained float64) {
-	sum := d.SaltToHClFraction + d.SaltToFumeFraction + d.SaltRetainedFraction
-	if sum <= 0 {
-		return 1.0, 0.0, 0.0
+// EffectiveSaltingWindowHours returns the active salting window duration [hours], deriving it
+// from TotalSaltLbs / EffectiveSaltRateLbsPerHr() when SaltingWindowHours == 0, or falling back to defaultHours.
+func (d DesignInput) EffectiveSaltingWindowHours(defaultHours float64) float64 {
+	if d.SaltingWindowHours > 0 {
+		return d.SaltingWindowHours
 	}
-	return d.SaltToHClFraction / sum, d.SaltToFumeFraction / sum, d.SaltRetainedFraction / sum
+	rate := d.EffectiveSaltRateLbsPerHr()
+	if d.TotalSaltLbs > 0 && rate > 0 {
+		return d.TotalSaltLbs / rate
+	}
+	if defaultHours > 0 {
+		return defaultHours
+	}
+	return DefaultSaltingWindowHours
+}
+
+// EffectiveTotalSaltLbs returns the total NaCl mass [lbs] charged over the salting window.
+func (d DesignInput) EffectiveTotalSaltLbs(defaultWindowHours float64) float64 {
+	if d.TotalSaltLbs > 0 {
+		return d.TotalSaltLbs
+	}
+	rate := d.EffectiveSaltRateLbsPerHr()
+	if rate <= 0 {
+		return 0
+	}
+	return rate * d.EffectiveSaltingWindowHours(defaultWindowHours)
+}
+
+// EffectiveChlorineSplit returns normalized fractions (fHCl, fFume, fRetained) summing to 1.0.
+// When no custom split is specified, it defaults to (0.10, 0.90, 0.00) (90% NaCl fume / 10% HCl gas, D13).
+// When only SaltToHClFraction (plus optional SaltRetainedFraction) is set, SaltToFumeFraction is auto-derived
+// as 1 - fHCl - fRetained (and symmetrically when only SaltToFumeFraction is set).
+func (d DesignInput) EffectiveChlorineSplit() (fHCl, fFume, fRetained float64) {
+	hcl := math.Max(0, d.SaltToHClFraction)
+	fume := math.Max(0, d.SaltToFumeFraction)
+	ret := math.Min(1.0, math.Max(0, d.SaltRetainedFraction))
+	if hcl <= 0 && fume <= 0 {
+		rem := math.Max(0, 1.0-ret)
+		return DefaultSaltToHClFraction * rem, DefaultSaltToFumeFraction * rem, ret
+	}
+	if hcl > 0 && fume <= 0 {
+		fume = math.Max(0, 1.0-hcl-ret)
+	} else if fume > 0 && hcl <= 0 {
+		hcl = math.Max(0, 1.0-fume-ret)
+	}
+	sum := hcl + fume + ret
+	if sum <= 0 {
+		return DefaultSaltToHClFraction, DefaultSaltToFumeFraction, 0.0
+	}
+	return hcl / sum, fume / sum, ret / sum
 }
 
 // GasComposition holds flue gas species mole fractions and thermophysical state.
@@ -403,30 +523,174 @@ func (g GasComposition) SumMoleFractions() float64 {
 // QuenchSpraySpec defines the physical Stage 1 spray header hardware, control valve characteristic,
 // turndown floor, and both continuous digital and discrete COTS mechanical low-flow interlock setpoints.
 type QuenchSpraySpec struct {
-	SprayMode              string  `json:"spray_mode"`
-	HeaderCapacityGPM      float64 `json:"header_capacity_gpm"`
-	PrimaryUnvalvedGPM     float64 `json:"primary_unvalved_gpm"`
-	TrimMaxGPM             float64 `json:"trim_max_gpm"`
-	PrimaryNozzleCount     int     `json:"primary_nozzle_count"`
-	TrimNozzleCount        int     `json:"trim_nozzle_count"`
-	RecommendedMinOutput   float64 `json:"recommended_min_output"`
-	FloorSprayGPM          float64 `json:"floor_spray_gpm"`
-	SteadySprayGPM         float64 `json:"steady_spray_gpm"`
-	SoftwareTripGPM        float64 `json:"software_trip_gpm"`
-	HardwareSwitchGPM      float64 `json:"hardware_switch_gpm"`
-	HardwareSwitchResetGPM float64 `json:"hardware_switch_reset_gpm"`
-	ValveCharacteristic    string  `json:"valve_characteristic"`
-	PrimaryMinPressurePSI  float64 `json:"primary_min_pressure_psi"`
-	FloorMultipleOfEvap    float64 `json:"floor_multiple_of_evap"`
-	SteadyMultipleOfEvap   float64 `json:"steady_multiple_of_evap"`
-	MaxMultipleOfEvap      float64 `json:"max_multiple_of_evap"`
+	SprayMode                   string  `json:"spray_mode"`
+	HeaderCapacityGPM           float64 `json:"header_capacity_gpm"`
+	PrimaryUnvalvedGPM          float64 `json:"primary_unvalved_gpm"`
+	TrimMaxGPM                  float64 `json:"trim_max_gpm"`
+	PrimaryNozzleCount          int     `json:"primary_nozzle_count"`
+	TrimNozzleCount             int     `json:"trim_nozzle_count"`
+	RecommendedMinOutput        float64 `json:"recommended_min_output"`
+	FloorSprayGPM               float64 `json:"floor_spray_gpm"`
+	SteadySprayGPM              float64 `json:"steady_spray_gpm"`
+	SoftwareTripGPM             float64 `json:"software_trip_gpm"`
+	CatalogSwitchFits           bool    `json:"catalog_switch_fits"`
+	HardwareSwitchModel         string  `json:"hardware_switch_model"`
+	HardwareSwitchPortSize      string  `json:"hardware_switch_port_size,omitempty"`
+	HardwareSwitchMaxTempF      float64 `json:"hardware_switch_max_temp_f,omitempty"`
+	HardwareSwitchSettingGPM    float64 `json:"hardware_switch_setting_gpm"`
+	HardwareSwitchGPM           float64 `json:"hardware_switch_gpm"`
+	HardwareSwitchResetGPM      float64 `json:"hardware_switch_reset_gpm"`
+	HardwareSwitchMinReleaseGPM float64 `json:"hardware_switch_min_release_gpm,omitempty"`
+	HardwareSwitchMaxActuateGPM float64 `json:"hardware_switch_max_actuate_gpm,omitempty"`
+	HardwareSwitchSummary       string  `json:"hardware_switch_summary"`
+	ValveCharacteristic         string  `json:"valve_characteristic"`
+	PrimaryMinPressurePSI       float64 `json:"primary_min_pressure_psi"`
+	FloorMultipleOfEvap         float64 `json:"floor_multiple_of_evap"`
+	SteadyMultipleOfEvap        float64 `json:"steady_multiple_of_evap"`
+	MaxMultipleOfEvap           float64 `json:"max_multiple_of_evap"`
 }
 
-// Discrete COTS brass/316SS high-temperature shuttle/piston flow switch decreasing-flow trip ratings
-// (Gems FS-380 / FS-480 / FS-200 & Dwyer V6 Flotect, rated >= 212 F; replaces 150 F-limited polypropylene FS-380P).
-var cotsFlowSwitchRatingsGPM = []float64{
-	0.10, 0.12, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60, 0.75, 0.90,
-	1.00, 1.25, 1.50, 1.75, 2.00, 2.25, 2.50, 3.00, 3.50, 4.00, 5.00,
+// NoCatalogFlowSwitchFitsMsg is reported when no blind factory-preset mechanical switch fits
+// inside (evapGPM, FloorSprayGPM) once datasheet accuracy and falling-flow differential are applied.
+const NoCatalogFlowSwitchFitsMsg = "no catalog part fits"
+
+// COTSFlowSwitchProduct records verified manufacturer datasheet parameters for a mechanical flow switch
+// (Gems Sensors FS-925, FS-380/FS-380P, FS-480, FS-10798; calibrated on increasing water flow at 70 F).
+type COTSFlowSwitchProduct struct {
+	Model                string    `json:"model"`
+	PortSize             string    `json:"port_size"`
+	MaxTempF             float64   `json:"max_temp_f"`
+	CalibrationDirection string    `json:"calibration_direction"`
+	AccuracyFrac         float64   `json:"accuracy_frac"`
+	MaxDifferentialFrac  float64   `json:"max_differential_frac"`
+	IsAdjustable         bool      `json:"is_adjustable"`
+	FixedSettingsGPM     []float64 `json:"fixed_settings_gpm,omitempty"`
+	MinSettingGPM        float64   `json:"min_setting_gpm,omitempty"`
+	MaxSettingGPM        float64   `json:"max_setting_gpm,omitempty"`
+}
+
+var cotsFlowSwitchCatalog = []COTSFlowSwitchProduct{
+	{
+		// Gems FS-925 brass/316SS inline piston switch: +/-10% accuracy, calibrated on increasing flow, -20..300 F.
+		Model:                "Gems FS-925",
+		PortSize:             `1/4" NPT`,
+		MaxTempF:             300.0,
+		CalibrationDirection: "increasing_flow",
+		AccuracyFrac:         0.10,
+		MaxDifferentialFrac:  0.20,
+		IsAdjustable:         false,
+		FixedSettingsGPM:     []float64{0.10, 0.25, 0.50, 0.75, 1.00, 1.50},
+	},
+	{
+		// Gems FS-380 brass/316SS (-20..275 F; polypropylene FS-380P is rated 0..212 F at 50 PSI):
+		// six fixed settings, +/-20% accuracy max, 20% differential max, calibrated on increasing flow.
+		Model:                "Gems FS-380",
+		PortSize:             `1/4"-1/2" NPT`,
+		MaxTempF:             275.0,
+		CalibrationDirection: "increasing_flow",
+		AccuracyFrac:         0.20,
+		MaxDifferentialFrac:  0.20,
+		IsAdjustable:         false,
+		FixedSettingsGPM:     []float64{0.15, 0.25, 0.50, 1.00, 1.50, 2.00},
+	},
+	{
+		// Gems FS-480 brass/316SS (-20..275 F): five fixed settings, +/-20% accuracy, 20% differential max.
+		Model:                "Gems FS-480",
+		PortSize:             `1/2"-3/4" NPT`,
+		MaxTempF:             275.0,
+		CalibrationDirection: "increasing_flow",
+		AccuracyFrac:         0.20,
+		MaxDifferentialFrac:  0.20,
+		IsAdjustable:         false,
+		FixedSettingsGPM:     []float64{0.50, 1.00, 1.50, 2.00, 3.00},
+	},
+	{
+		// Gems FS-10798 adjustable brass/316SS piston switch (30-JUL-14 datasheet):
+		// 0.5-20 GPM, 1/2" NPT, +/-10% accuracy, 15% max differential, up to 300 F.
+		Model:                "Gems FS-10798",
+		PortSize:             `1/2" NPT`,
+		MaxTempF:             300.0,
+		CalibrationDirection: "increasing_flow",
+		AccuracyFrac:         0.10,
+		MaxDifferentialFrac:  0.15,
+		IsAdjustable:         true,
+		MinSettingGPM:        0.50,
+		MaxSettingGPM:        20.00,
+	},
+}
+
+// COTSFlowSwitchCatalog returns a copy of the datasheet-verified mechanical flow-switch catalog.
+func COTSFlowSwitchCatalog() []COTSFlowSwitchProduct {
+	out := make([]COTSFlowSwitchProduct, len(cotsFlowSwitchCatalog))
+	for i, p := range cotsFlowSwitchCatalog {
+		cp := p
+		if len(p.FixedSettingsGPM) > 0 {
+			cp.FixedSettingsGPM = append([]float64(nil), p.FixedSettingsGPM...)
+		}
+		out[i] = cp
+	}
+	return out
+}
+
+// FormatSwitchDevice returns a BOM/schematic hardware label for the selected backup flow switch
+// (or the explicit field-calibration notice when no blind factory-preset catalog switch fits).
+func (s QuenchSpraySpec) FormatSwitchDevice() string {
+	if !s.CatalogSwitchFits {
+		return "no catalog part fits blind factory tolerance (field-calibrate Dwyer V6 0.04-0.75 GPM against flowmeter)"
+	}
+	return fmt.Sprintf("%.2f GPM %s Flow Switch (set %.2f GPM rising; band %.2f-%.2f GPM)",
+		s.HardwareSwitchGPM, s.HardwareSwitchModel, s.HardwareSwitchSettingGPM, s.HardwareSwitchMinReleaseGPM, s.HardwareSwitchMaxActuateGPM)
+}
+
+// FormatSwitchShort returns a compact CLI trip readout for the hardware backup switch.
+func (s QuenchSpraySpec) FormatSwitchShort() string {
+	if !s.CatalogSwitchFits {
+		return NoCatalogFlowSwitchFitsMsg
+	}
+	return fmt.Sprintf("%.2f GPM hw (%s @ %.2f GPM rising)", s.HardwareSwitchGPM, s.HardwareSwitchModel, s.HardwareSwitchSettingGPM)
+}
+
+// FormatHierarchy returns a strictly true descending (`>`) inequality chain across floor spray,
+// catalog switch reset/trip (when a catalog part fits), software trip, and design evaporation.
+func (s QuenchSpraySpec) FormatHierarchy(evapGPM float64) string {
+	type term struct {
+		val   float64
+		label string
+	}
+	terms := []term{
+		{s.FloorSprayGPM, fmt.Sprintf("floor %.3f GPM (%.2fx evap)", s.FloorSprayGPM, s.FloorMultipleOfEvap)},
+		{s.SoftwareTripGPM, fmt.Sprintf("%.3f GPM software trip", s.SoftwareTripGPM)},
+		{evapGPM, fmt.Sprintf("%.3f GPM evap", evapGPM)},
+	}
+	if s.CatalogSwitchFits {
+		terms = append(terms,
+			term{s.HardwareSwitchMaxActuateGPM, fmt.Sprintf("%.3f GPM %s max-actuate", s.HardwareSwitchMaxActuateGPM, s.HardwareSwitchModel)},
+			term{s.HardwareSwitchResetGPM, fmt.Sprintf("%.3f GPM rising-set", s.HardwareSwitchResetGPM)},
+			term{s.HardwareSwitchGPM, fmt.Sprintf("%.3f GPM falling-switch-trip", s.HardwareSwitchGPM)},
+			term{s.HardwareSwitchMinReleaseGPM, fmt.Sprintf("%.3f GPM min-release", s.HardwareSwitchMinReleaseGPM)},
+		)
+	}
+	// Insertion sort descending by numerical value.
+	for i := 1; i < len(terms); i++ {
+		for j := i; j > 0 && terms[j].val > terms[j-1].val; j-- {
+			terms[j], terms[j-1] = terms[j-1], terms[j]
+		}
+	}
+	var out string
+	for i, t := range terms {
+		if i > 0 {
+			if math.Round(terms[i-1].val*1000.0) <= math.Round(t.val*1000.0) {
+				out += " = "
+			} else {
+				out += " > "
+			}
+		}
+		out += t.label
+	}
+	if !s.CatalogSwitchFits {
+		out += " (" + NoCatalogFlowSwitchFitsMsg + "; field-calibrate Dwyer V6 0.04-0.75 GPM against inline flowmeter or use flowmeter + 200 F snap-disc)"
+	}
+	return out
 }
 
 // ComputeQuenchSpraySpec computes Stage 1 spray hardware capacities and flow-interlock setpoints
@@ -520,35 +784,86 @@ func ComputeQuenchSpraySpec(evapGPM float64, mode string) QuenchSpraySpec {
 	}
 	spec.SoftwareTripGPM = softTrip
 
-	// Snap discrete COTS brass/316SS shuttle/piston backup switch rating (Gems FS-380 ~10% reset
-	// hysteresis, min 0.025 GPM) so FloorSprayGPM > HardwareSwitchResetGPM > HardwareSwitchGPM > SoftwareTripGPM
-	// (and PrimaryUnvalvedGPM > HardwareSwitchResetGPM on primary_plus_trim).
-	maxSafeReset := 0.96 * spec.FloorSprayGPM
-	if normMode == QuenchSprayPrimaryPlusTrim && spec.PrimaryUnvalvedGPM > 0 {
-		maxSafeReset = math.Min(maxSafeReset, 0.96*spec.PrimaryUnvalvedGPM)
+	// Select a datasheet-verified mechanical backup flow switch calibrated on rising flow S:
+	//   - Nominal rising actuation (reset): S
+	//   - Nominal falling release (trip):   S * (1 - differential)
+	//   - Worst-case rising actuation:      S * (1 + accuracy) < FloorSprayGPM
+	//   - Worst-case falling release:       S * (1 - accuracy) * (1 - differential) > evapGPM
+	// If no catalog switch satisfies both worst-case bounds, report "no catalog part fits" rather than inventing a rating.
+	const marginEps = 0.002
+	bestMargin := -1.0
+	var chosenProd COTSFlowSwitchProduct
+	var chosenSetting float64
+
+	considerCandidate := func(prod COTSFlowSwitchProduct, sNom float64) {
+		minRel := sNom * (1.0 - prod.AccuracyFrac) * (1.0 - prod.MaxDifferentialFrac)
+		maxAct := sNom * (1.0 + prod.AccuracyFrac)
+		if minRel <= evapGPM+marginEps || maxAct >= spec.FloorSprayGPM-marginEps {
+			return
+		}
+		// Prefer switches whose worst-case tolerance band is best centered inside (evapGPM, FloorSprayGPM).
+		relMargin := (minRel - evapGPM) / math.Max(evapGPM, 0.01)
+		actMargin := (spec.FloorSprayGPM - maxAct) / math.Max(spec.FloorSprayGPM, 0.01)
+		score := math.Min(relMargin, actMargin)
+		if !prod.IsAdjustable {
+			score += 0.02 // Slight tie-break preference for tamper-proof fixed-orifice switch when margins are comparable
+		}
+		if score > bestMargin {
+			bestMargin = score
+			chosenProd = prod
+			chosenSetting = round3(sNom)
+		}
 	}
-	var chosenHW, chosenReset float64
-	for _, r := range cotsFlowSwitchRatingsGPM {
-		if r <= spec.SoftwareTripGPM {
+
+	for _, prod := range cotsFlowSwitchCatalog {
+		if !prod.IsAdjustable {
+			for _, sFixed := range prod.FixedSettingsGPM {
+				considerCandidate(prod, sFixed)
+			}
 			continue
 		}
-		resetFlow := round3(r + math.Max(0.025, 0.10*r))
-		if resetFlow <= maxSafeReset {
-			chosenHW = r
-			chosenReset = resetFlow
+		sMinReq := (evapGPM + marginEps) / ((1.0 - prod.AccuracyFrac) * (1.0 - prod.MaxDifferentialFrac))
+		sMaxReq := (spec.FloorSprayGPM - marginEps) / (1.0 + prod.AccuracyFrac)
+		lo := math.Max(prod.MinSettingGPM, sMinReq)
+		hi := math.Min(prod.MaxSettingGPM, sMaxReq)
+		if lo >= hi {
+			continue
+		}
+		// Round centered setting to 0.01 GPM and verify both rounded and +/-0.01 neighbors.
+		sMid := round2(0.5 * (lo + hi))
+		for _, cand := range []float64{sMid, round2(lo + 0.01), round2(hi - 0.01), round3(0.5 * (lo + hi))} {
+			if cand >= prod.MinSettingGPM && cand <= prod.MaxSettingGPM {
+				considerCandidate(prod, cand)
+			}
 		}
 	}
-	if chosenHW <= spec.SoftwareTripGPM {
-		// Adjustable piston flow-switch setting when evapGPM exceeds fixed orifice table.
-		upper := 0.87 * spec.FloorSprayGPM
-		if normMode == QuenchSprayPrimaryPlusTrim && spec.PrimaryUnvalvedGPM > 0 {
-			upper = math.Min(upper, 0.87*spec.PrimaryUnvalvedGPM)
-		}
-		chosenHW = round3(0.5 * (spec.SoftwareTripGPM + upper))
-		chosenReset = round3(chosenHW + math.Max(0.025, 0.10*chosenHW))
+
+	if bestMargin >= 0 {
+		nomRelease := round3(chosenSetting * (1.0 - chosenProd.MaxDifferentialFrac))
+		minRel := round3(chosenSetting * (1.0 - chosenProd.AccuracyFrac) * (1.0 - chosenProd.MaxDifferentialFrac))
+		maxAct := round3(chosenSetting * (1.0 + chosenProd.AccuracyFrac))
+		spec.CatalogSwitchFits = true
+		spec.HardwareSwitchModel = chosenProd.Model
+		spec.HardwareSwitchPortSize = chosenProd.PortSize
+		spec.HardwareSwitchMaxTempF = chosenProd.MaxTempF
+		spec.HardwareSwitchSettingGPM = chosenSetting
+		spec.HardwareSwitchResetGPM = chosenSetting
+		spec.HardwareSwitchGPM = nomRelease
+		spec.HardwareSwitchMinReleaseGPM = minRel
+		spec.HardwareSwitchMaxActuateGPM = maxAct
+		spec.HardwareSwitchSummary = fmt.Sprintf("%s (%s, %.0f F max) set %.2f GPM rising (%.2f GPM falling trip; +/-%.0f%% acc & %.0f%% diff band %.2f-%.2f GPM)",
+			chosenProd.Model, chosenProd.PortSize, chosenProd.MaxTempF, chosenSetting, nomRelease,
+			chosenProd.AccuracyFrac*100.0, chosenProd.MaxDifferentialFrac*100.0, minRel, maxAct)
+	} else {
+		spec.CatalogSwitchFits = false
+		spec.HardwareSwitchModel = NoCatalogFlowSwitchFitsMsg
+		spec.HardwareSwitchSettingGPM = 0
+		spec.HardwareSwitchResetGPM = 0
+		spec.HardwareSwitchGPM = 0
+		spec.HardwareSwitchMinReleaseGPM = 0
+		spec.HardwareSwitchMaxActuateGPM = 0
+		spec.HardwareSwitchSummary = NoCatalogFlowSwitchFitsMsg + " blind factory tolerance (field-calibrate Dwyer V6 0.04-0.75 GPM against inline flowmeter or rely on inline flowmeter + 200 F snap-disc)"
 	}
-	spec.HardwareSwitchGPM = chosenHW
-	spec.HardwareSwitchResetGPM = chosenReset
 	spec.FloorMultipleOfEvap = round2(spec.FloorSprayGPM / evapGPM)
 	spec.SteadyMultipleOfEvap = round2(spec.SteadySprayGPM / evapGPM)
 	spec.MaxMultipleOfEvap = round2(spec.HeaderCapacityGPM / evapGPM)
@@ -584,11 +899,11 @@ type QuenchResult struct {
 type EfficiencyPoint struct {
 	ParticleDiameter        Meters  `json:"particle_diameter_m"`
 	ParticleDiameterMicrons float64 `json:"particle_diameter_um"`
-	// WoodAshEfficiency is fractional capture efficiency on [0, 1] at ParticleDiameter (mineral fly ash, 2400 kg/m^3, f=0.50).
+	// WoodAshEfficiency is fractional capture efficiency on [0, 1] at ParticleDiameter (mineral fly ash, 2400 kg/m^3, EPA-600/2-77-172 Eq. 5-45).
 	WoodAshEfficiency float64 `json:"wood_ash_efficiency"`
-	// NaClFumeEfficiency is fractional capture efficiency on [0, 1] at ParticleDiameter (hydrophilic NaCl, 2160 kg/m^3, f=0.50).
+	// NaClFumeEfficiency is fractional capture efficiency on [0, 1] at ParticleDiameter (condensed NaCl, 2160 kg/m^3, EPA-600/2-77-172 Eq. 5-45).
 	NaClFumeEfficiency float64 `json:"nacl_fume_efficiency"`
-	// WoodSmokeEfficiency is fractional capture efficiency on [0, 1] for hydrophobic wood-smoke soot (1800 kg/m^3, f=0.25, EPA-600/2-77-172).
+	// WoodSmokeEfficiency is fractional capture efficiency on [0, 1] for wood-smoke soot (1800 kg/m^3, EPA-600/2-77-172 Eq. 5-45, no empirical f).
 	WoodSmokeEfficiency float64 `json:"wood_smoke_efficiency"`
 }
 
@@ -603,29 +918,35 @@ type VenturiResult struct {
 	WallThickness           Meters            `json:"wall_thickness_m"`
 	ThroatVelocity          MetersPerSec      `json:"throat_velocity_m_s"`
 	LGRatio                 float64           `json:"lg_ratio"`
+	WallFilmFraction        float64           `json:"wall_film_fraction,omitempty"`
+	CoreLGRatio             float64           `json:"core_lg_ratio,omitempty"`
 	LiquidFlow              CubicMetersPerSec `json:"liquid_flow_m3_s"`
 	LiquidFlowGPM           float64           `json:"liquid_flow_gpm"`
 	DropletDiameter         Meters            `json:"droplet_diameter_m"`
 	NukiyamaDropletDiameter Meters            `json:"nukiyama_droplet_diameter_m,omitempty"`
 	DropletAccelBeta        float64           `json:"droplet_accel_beta,omitempty"`
-	// CutDiameterD50 is the Calvert cut diameter d_50 (50% collection) for condensed NaCl fume (2160 kg/m^3).
+	// CutDiameterD50 is the Yung-Calvert (EPA-600/2-77-172 Eq. 5-45) finite-throat cut diameter d_50 (50% collection) for NaCl fume (2160 kg/m^3).
 	CutDiameterD50        Meters  `json:"cut_diameter_d50_m"`
 	CutDiameterD50Microns float64 `json:"cut_diameter_d50_um"`
-	// WoodAshCutDiameterD50 is the Calvert cut diameter d_50 for wood fly ash (2400 kg/m^3).
+	// WoodAshCutDiameterD50 is the Yung-Calvert finite-throat cut diameter d_50 for wood fly ash (2400 kg/m^3).
 	WoodAshCutDiameterD50        Meters  `json:"wood_ash_cut_diameter_d50_m"`
 	WoodAshCutDiameterD50Microns float64 `json:"wood_ash_cut_diameter_d50_um"`
-	// WoodSmokeCutDiameterD50 is the Yung-Calvert (EPA-600/2-77-172) finite-throat cut diameter d_50
-	// for hydrophobic organic wood-smoke soot (1800 kg/m^3, f=0.25, Nukiyama-Tanasawa droplet SMD).
+	// WoodSmokeCutDiameterD50 is the Yung-Calvert (EPA-600/2-77-172 Eq. 5-45) finite-throat cut diameter d_50
+	// for wood-smoke soot (1800 kg/m^3; Eq. 5-45 contains no empirical hydrophobic f).
 	WoodSmokeCutDiameterD50        Meters            `json:"wood_smoke_cut_diameter_d50_m,omitempty"`
 	WoodSmokeCutDiameterD50Microns float64           `json:"wood_smoke_cut_diameter_d50_um,omitempty"`
 	EfficiencyCurve                []EfficiencyPoint `json:"efficiency_curve"`
-	// OverallWoodAshEfficiency is fractional collection efficiency on [0, 1] for mineral fly ash (d_g=1.5 um, f=0.50).
+	// OverallWoodAshEfficiency is fractional collection efficiency on [0, 1] for mineral fly ash (d_g=1.5 um).
 	OverallWoodAshEfficiency float64 `json:"overall_wood_ash_efficiency"`
-	// OverallNaClFumeEfficiency is fractional collection efficiency on [0, 1] for hydrophilic NaCl fume (d_g=0.55 um, f=0.50).
+	// OverallNaClFumeEfficiency is fractional collection efficiency on [0, 1] for NaCl fume (d_g=0.55 um).
 	OverallNaClFumeEfficiency float64 `json:"overall_nacl_fume_efficiency"`
 	// OverallWoodSmokePM25Efficiency is fractional collection efficiency on [0, 1] for Kleeman (1999)
-	// hydrophobic submicron wood-smoke soot PM2.5.
+	// submicron wood-smoke soot PM2.5 (EPA-600/2-77-172 Eq. 5-45).
 	OverallWoodSmokePM25Efficiency       float64 `json:"overall_wood_smoke_pm25_efficiency"`
+	ZeroFilmCutDiameterD50Microns        float64 `json:"zero_film_cut_diameter_d50_um,omitempty"`
+	ZeroFilmNaClEfficiency               float64 `json:"zero_film_nacl_efficiency,omitempty"`
+	ZeroFilmWoodAshEfficiency            float64 `json:"zero_film_wood_ash_efficiency,omitempty"`
+	ZeroFilmWoodSmokeEfficiency          float64 `json:"zero_film_wood_smoke_efficiency,omitempty"`
 	AtomizationMode                      string  `json:"atomization_mode,omitempty"`
 	DimensionlessThroatLength            float64 `json:"dimensionless_throat_length,omitempty"`
 	NaClCaptureLowEfficiency             float64 `json:"nacl_capture_low_efficiency,omitempty"`
@@ -661,11 +982,15 @@ type PackedBedResult struct {
 	WettedAreaFraction            float64           `json:"wetted_area_fraction,omitempty"`
 	HTUCentral                    Meters            `json:"htu_central_m,omitempty"`
 	HTUPlus30                     Meters            `json:"htu_plus30_m,omitempty"`
+	HTUBilletSchultes             Meters            `json:"htu_billet_schultes_m,omitempty"`
 	HClOutletCentralPPM           float64           `json:"hcl_outlet_central_ppm,omitempty"`
 	HClOutletPlus30PPM            float64           `json:"hcl_outlet_plus30_ppm,omitempty"`
 	UpstreamHClPreScrubEfficiency float64           `json:"upstream_hcl_prescrub_efficiency,omitempty"`
 	ColumnToPackingRatio          float64           `json:"column_to_packing_ratio,omitempty"`
 	HClGasDiffusivityM2S          float64           `json:"hcl_gas_diffusivity_m2_s,omitempty"`
+	LiquidFluxM3M2Hr              float64           `json:"liquid_flux_m3_m2_hr,omitempty"`
+	PerrysMWRM3M2Hr               float64           `json:"perrys_mwr_m3_m2_hr,omitempty"`
+	FloodingValidityWarning       string            `json:"flooding_validity_warning,omitempty"`
 	SO2InletPPM                   float64           `json:"so2_inlet_ppm,omitempty"`
 	SO2OutletPPM                  float64           `json:"so2_outlet_ppm,omitempty"`
 	SO2RemovalEfficiency          float64           `json:"so2_removal_efficiency,omitempty"`
@@ -754,19 +1079,61 @@ type EnvelopeDimensions struct {
 	FootprintArea SquareMeters `json:"footprint_area_m2"`
 }
 
+// SaltPartitionEmissionBound reports stack HCl and condensable submicron NaCl fume mass emissions
+// for a specific NaCl chlorine partition (e.g., 90/10 default or 96/4 high-fume empirical bound).
+type SaltPartitionEmissionBound struct {
+	Label                        string  `json:"label"`
+	HClFraction                  float64 `json:"hcl_fraction"`
+	NaClFumeFraction             float64 `json:"nacl_fume_fraction"`
+	RetainedFraction             float64 `json:"retained_fraction"`
+	HClInletGramsPerHr           float64 `json:"hcl_inlet_g_hr"`
+	HClInletPPM                  float64 `json:"hcl_inlet_ppm"`
+	HClStackGramsPerHr           float64 `json:"hcl_stack_g_hr"`
+	HClStackMgPerDSCM            float64 `json:"hcl_stack_mg_dscm"`
+	HClStackPPM                  float64 `json:"hcl_stack_ppm"`
+	NaClFumeInletGramsPerHr      float64 `json:"nacl_fume_inlet_g_hr"`
+	NaClFumeTotalCaptureFraction float64 `json:"nacl_fume_total_capture_fraction"`
+	NaClFumeStackGramsPerHr      float64 `json:"nacl_fume_stack_g_hr"`
+	NaClFumeStackMgPerDSCM       float64 `json:"nacl_fume_stack_mg_dscm"`
+	ZeroFilmNaClStackGramsPerHr  float64 `json:"zero_film_nacl_stack_g_hr,omitempty"`
+	ZeroFilmNaClStackMgPerDSCM   float64 `json:"zero_film_nacl_stack_mg_dscm,omitempty"`
+}
+
+// StackEmissionsSummary reports salting-window time-average and batch-packet transient stack mass
+// emissions [g/hr and mg/dscm at 20 C, 101.325 kPa dry] across the active partition and the
+// 90/10 and 96/4 studio salt-kiln empirical bounds (omitting unvalidated opacity models).
+type StackEmissionsSummary struct {
+	AveragingBasis                string                     `json:"averaging_basis"`
+	SaltFeedLbsPerHr              float64                    `json:"salt_feed_lbs_per_hr"`
+	TotalSaltLbs                  float64                    `json:"total_salt_lbs,omitempty"`
+	SaltingWindowHours            float64                    `json:"salting_window_hours,omitempty"`
+	SaltingStartCone              string                     `json:"salting_start_cone,omitempty"`
+	DryStandardFlowDSCMPerHr      float64                    `json:"dry_standard_flow_dscm_hr"`
+	DryOxygenPct                  float64                    `json:"dry_oxygen_pct,omitempty"`
+	Stage3NaClPolishingEfficiency float64                    `json:"stage3_nacl_polishing_efficiency,omitempty"`
+	Active                        SaltPartitionEmissionBound `json:"active"`
+	Bound90_10                    SaltPartitionEmissionBound `json:"bound_90_10"`
+	Bound96_4                     SaltPartitionEmissionBound `json:"bound_96_4"`
+	BatchChargePeakMultiplier     float64                    `json:"batch_charge_peak_multiplier,omitempty"`
+	PeakHClStackGramsPerHr        float64                    `json:"peak_hcl_stack_g_hr,omitempty"`
+	PeakNaClFumeStackGramsPerHr   float64                    `json:"peak_nacl_fume_stack_g_hr,omitempty"`
+	ResearchNote                  string                     `json:"research_note,omitempty"`
+}
+
 // ScrubberDesign is the complete, unified output of the 4-stage scrubber engineering pipeline.
 type ScrubberDesign struct {
-	Input       DesignInput        `json:"input"`
-	InletGas    GasComposition     `json:"inlet_gas"`
-	QuenchedGas GasComposition     `json:"quenched_gas"`
-	OutletGas   GasComposition     `json:"outlet_gas"`
-	Quench      QuenchResult       `json:"quench"`
-	Venturi     VenturiResult      `json:"venturi"`
-	PackedBed   PackedBedResult    `json:"packed_bed"`
-	Blower      BlowerResult       `json:"blower"`
-	Envelope    EnvelopeDimensions `json:"envelope"`
-	Warnings    []string           `json:"warnings,omitempty"`
-	Notes       []string           `json:"notes,omitempty"`
+	Input       DesignInput           `json:"input"`
+	InletGas    GasComposition        `json:"inlet_gas"`
+	QuenchedGas GasComposition        `json:"quenched_gas"`
+	OutletGas   GasComposition        `json:"outlet_gas"`
+	Quench      QuenchResult          `json:"quench"`
+	Venturi     VenturiResult         `json:"venturi"`
+	PackedBed   PackedBedResult       `json:"packed_bed"`
+	Blower      BlowerResult          `json:"blower"`
+	Emissions   StackEmissionsSummary `json:"emissions"`
+	Envelope    EnvelopeDimensions    `json:"envelope"`
+	Warnings    []string              `json:"warnings,omitempty"`
+	Notes       []string              `json:"notes,omitempty"`
 }
 
 // BOMItem represents a single line item in the fabrication Bill of Materials.
@@ -830,6 +1197,7 @@ const (
 	WarnSumpPH         = "SUMP_PH_OUT_OF_RANGE"
 	WarnLossOfDraft    = "LOSS_OF_DRAFT"
 	WarnLowSprayMargin = "LOW_SPRAY_MARGIN"
+	WarnLatchPersist   = "LATCH_PERSIST_ERROR"
 )
 
 // SensorReadings holds a timestamped snapshot of scrubber field instrumentation.
@@ -1202,6 +1570,7 @@ type ControlStatus struct {
 	Commands          ActuatorCommands `json:"commands"`
 	InterlockActive   bool             `json:"interlock_active"`
 	StokeHoldActive   bool             `json:"stoke_hold_active,omitempty"`
+	LatchPersistError string           `json:"latch_persist_error,omitempty"`
 	UpdatedAt         time.Time        `json:"updated_at"`
 }
 

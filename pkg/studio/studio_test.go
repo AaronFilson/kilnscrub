@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -276,7 +279,7 @@ func TestUrbanNoiseVoltageAndPeakSaltingBulkBakingSoda(t *testing.T) {
 		t.Errorf("expected ~13 dBA silencer drop, got %.1f dBA", drop)
 	}
 
-	// Verify peak-window bulk baking soda math: uses SaltingHours (3.0 hrs -> ~9.8 lbs), NOT 16 hrs (~52.4 lbs)!
+	// Verify peak-window bulk baking soda math: uses SaltingHours (3.0 hrs at 90/10 default -> ~1.0 lb, NOT 16 hrs ~5.2 lbs)!
 	wantLbs := round1(resSil.Design.PackedBed.NaHCO3ConsumptionKgPerHr * proj.SaltingHours / model.KgPerLb)
 	if resSil.Urban.Drain.SaltingHours != 3.0 {
 		t.Errorf("Drain.SaltingHours = %.1f, want 3.0", resSil.Urban.Drain.SaltingHours)
@@ -284,8 +287,8 @@ func TestUrbanNoiseVoltageAndPeakSaltingBulkBakingSoda(t *testing.T) {
 	if resSil.Urban.Drain.BakingSodaLbsPerFiring != wantLbs {
 		t.Errorf("BakingSodaLbsPerFiring = %.1f, want %.1f", resSil.Urban.Drain.BakingSodaLbsPerFiring, wantLbs)
 	}
-	if wantLbs < 9.0 || wantLbs > 11.0 {
-		t.Errorf("expected ~9.8 lbs NaHCO3 for 3.0 hr peak salting, got %.1f lbs", wantLbs)
+	if wantLbs < 0.8 || wantLbs > 1.4 {
+		t.Errorf("expected ~1.0 lbs NaHCO3 for 3.0 hr peak salting at 90/10 default split, got %.1f lbs", wantLbs)
 	}
 	if resSil.Urban.Drain.BakingSoda15LbBags != 1 || resSil.Urban.Drain.BakingSoda50LbSacks != 1 {
 		t.Errorf("expected 1x 15lb bag & 1x 50lb sack, got %+v", resSil.Urban.Drain)
@@ -305,8 +308,8 @@ func TestVaporGlazeModesAndNonPreachyMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("salt evaluate: %v", err)
 	}
-	if saltEval.Design.PackedBed.HClInletPPM <= 500 {
-		t.Fatalf("expected substantial salt HCl ppm, got %.1f", saltEval.Design.PackedBed.HClInletPPM)
+	if saltEval.Design.PackedBed.HClInletPPM <= 50 {
+		t.Fatalf("expected substantial salt HCl ppm (~105 ppm at 90/10 default split), got %.1f", saltEval.Design.PackedBed.HClInletPPM)
 	}
 	if saltEval.Urban.Corrosion.Status != StatusCaution {
 		t.Errorf("expected standard_316l salt corrosion status caution, got %q", saltEval.Urban.Corrosion.Status)
@@ -382,8 +385,11 @@ func TestPhase7EductorParallelBedParallelVenturiCompactAndControls(t *testing.T)
 	if !pb.Enabled || pb.PipeNominalIn != 4.0 || pb.PipeCount < 6 {
 		t.Errorf("unexpected parallel bed sizing for 24 cu.ft.: %+v", pb)
 	}
-	if pb.WallRatioDToDp < 7.5 || pb.ActualFloodPct > 75.0 {
+	if pb.WallRatioDToDp < 6.0 || pb.ActualFloodPct > 75.0 {
 		t.Errorf("parallel bed constraint violation: D/d_p=%.2f, flood=%.1f%%", pb.WallRatioDToDp, pb.ActualFloodPct)
+	}
+	if !strings.Contains(strings.Join(pb.Notes, " "), "WALL-CHANNELING DISCLOSURE") {
+		t.Errorf("expected 4\" Sch 80 CPVC + 5/8\" PP Pall ring (EPA Table B-1) D/d_p=6.12 disclosure, got %+v", pb.Notes)
 	}
 	if pb.BedDPInWC <= pb.SingleColumnDPInWC {
 		t.Errorf("expected smaller 1/2\" packing to raise bed dP vs 1\" rings: %.2f vs %.2f", pb.BedDPInWC, pb.SingleColumnDPInWC)
@@ -557,7 +563,7 @@ func TestBuildGuideAdaptsToBuildPath(t *testing.T) {
 	if !strings.Contains(cotsEval.BuildGuideMD, "No-Weld COTS Hardware") {
 		t.Error("expected BuildGuideMD to reflect cots_no_weld build path")
 	}
-	wantSwitch := fmt.Sprintf("%.2f GPM", cotsEval.Design.Quench.SprayHardware.HardwareSwitchGPM)
+	wantSwitch := cotsEval.Design.Quench.SprayHardware.FormatSwitchShort()
 	if !strings.Contains(cotsEval.OperationsChecklistMD, "200 F") || !strings.Contains(cotsEval.OperationsChecklistMD, wantSwitch) {
 		t.Errorf("expected OperationsChecklistMD to include 200 F and %s trip tests", wantSwitch)
 	}
@@ -715,8 +721,8 @@ func TestPlumeDilutionSquirrelCagePsychrometrics(t *testing.T) {
 	if pl.DilutionCFMNeeded != 1500.0 {
 		t.Errorf("DilutionCFMNeeded = %.0f CFM, want 1500 CFM for 24 cu.ft. kiln", pl.DilutionCFMNeeded)
 	}
-	if pl.BarePlumeLengthFt < 30.0 || pl.BarePlumeLengthFt > 50.0 {
-		t.Errorf("BarePlumeLengthFt = %.1f ft, want ~38.5 ft (within 30..50)", pl.BarePlumeLengthFt)
+	if pl.BarePlumeLengthFt < 110.0 || pl.BarePlumeLengthFt > 190.0 {
+		t.Errorf("BarePlumeLengthFt = %.1f ft, want Hanna Eq. 11.8 ~146.5 ft at 40 F (within 110..190)", pl.BarePlumeLengthFt)
 	}
 	if pl.DilutedPlumeLengthFt <= 0 || pl.DilutedPlumeLengthFt >= pl.BarePlumeLengthFt*0.5 {
 		t.Errorf("expected HV squirrel-cage diluter to cut plume reach >2x: bare=%.1f ft, diluted=%.1f ft",
@@ -1138,12 +1144,12 @@ func TestStudioBranchCoverageAndEdgeCases(t *testing.T) {
 	modProj := DefaultProject()
 	modProj.VaporGlazeMode = VaporGlazeSoda
 	modProj.AmbientWinterF = 55.0
-	modProj.PropertyLineFt = 120.0
+	modProj.PropertyLineFt = 200.0
 	modProj.IncludeSilencer = false
 	if ev, err := eval.Evaluate(modProj); err != nil {
 		t.Fatalf("modProj evaluate: %v", err)
 	} else if ev.Urban.Plume.Status != StatusOK {
-		t.Errorf("expected moderate plume OK at 120 ft, got %q", ev.Urban.Plume.Status)
+		t.Errorf("expected moderate plume OK at 200 ft, got %q (bare=%.1f ft)", ev.Urban.Plume.Status, ev.Urban.Plume.BarePlumeLengthFt)
 	}
 
 	mildProj := modProj
@@ -1423,8 +1429,8 @@ func TestPhase8BudgetBlowerDrivesShelllessPipesPackingAndCompressor(t *testing.T
 		t.Fatalf("diy_ceramic_rings evaluate: %v", err)
 	}
 	diyPack := diyEval.ArchitectureOptions.PackingMedia
-	if diyPack.Voidage != 0.70 || diyEval.Design.PackedBed.PercentOfFlood > 75.0 || diyEval.Design.PackedBed.ColumnDiameter <= baseEval.Design.PackedBed.ColumnDiameter || diyPack.CostDeltaUSD >= bioPack.CostDeltaUSD {
-		t.Errorf("diy_ceramic_rings expected voidage=0.70, column upsized to stay <=75%% flood (%.1f%%), and lower media cost than bioballs: %+v", diyEval.Design.PackedBed.PercentOfFlood, diyPack)
+	if diyPack.Voidage != 0.74 || diyEval.Design.PackedBed.PercentOfFlood > 75.0 || diyEval.Design.PackedBed.ColumnDiameter <= baseEval.Design.PackedBed.ColumnDiameter || diyPack.CostDeltaUSD >= bioPack.CostDeltaUSD {
+		t.Errorf("diy_ceramic_rings expected voidage=0.74 (Perry's Table 14-13 1\" ceramic Raschig), column upsized to stay <=75%% flood (%.1f%%), and lower media cost than bioballs: %+v", diyEval.Design.PackedBed.PercentOfFlood, diyPack)
 	}
 	if diyEval.COTS.PackingMedia.WeightKg <= baseEval.COTS.PackingMedia.WeightKg*5.0 {
 		t.Errorf("diy_ceramic_rings must reflect heavy stoneware weight: %.1f kg/cuft vs %.1f kg/cuft",
@@ -1447,9 +1453,9 @@ func TestPhase8BudgetBlowerDrivesShelllessPipesPackingAndCompressor(t *testing.T
 		t.Fatalf("budget studio combo evaluate: %v", err)
 	}
 	netSavings := baseEval.COTS.EstimatedTotalUSD - budgetEval.COTS.EstimatedTotalUSD
-	if netSavings < 1900.0 {
-		t.Errorf("Budget Studio Combo net savings = $%.2f, want >= $1,900 (base=$%.2f, budget=$%.2f)",
-			netSavings, baseEval.COTS.EstimatedTotalUSD, budgetEval.COTS.EstimatedTotalUSD)
+	if netSavings < 1500.0 || budgetEval.ArchitectureOptions.ParallelBed.ActualFloodPct > 75.0 {
+		t.Errorf("Budget Studio Combo (Fp=1900 m^-1 1/2\" ceramic Raschig) net savings = $%.2f (want >= $1,500) and flood = %.1f%% (want <= 75%%)",
+			netSavings, budgetEval.ArchitectureOptions.ParallelBed.ActualFloodPct)
 	}
 	if math.Abs(budgetEval.ArchitectureOptions.CostDeltaUSD-(-netSavings)) > 0.02 {
 		t.Errorf("Budget CostDeltaUSD (%.2f) mismatch with exact BOM delta (%.2f)",
@@ -2053,11 +2059,11 @@ func TestPhase10LocalCeramicNairobiMumbaiAndZeroElectricity(t *testing.T) {
 		if fr.HClRemovalPct < 93.0 || fr.HClRemovalPct > 98.5 {
 			t.Errorf("%s: HClRemovalPct = %.1f%% out of [93.0, 98.5]", rc.region, fr.HClRemovalPct)
 		}
-		if fr.CoarseAshCapturePct < 82.0 || fr.CoarseAshCapturePct > 97.0 {
-			t.Errorf("%s: CoarseAshCapturePct = %.1f%% out of [82.0, 97.0]", rc.region, fr.CoarseAshCapturePct)
+		if fr.CoarseAshCapturePct < 70.0 || fr.CoarseAshCapturePct > 90.0 {
+			t.Errorf("%s: CoarseAshCapturePct = %.1f%% out of [70.0, 90.0]", rc.region, fr.CoarseAshCapturePct)
 		}
-		if fr.SubmicronNaClCapturePct <= 2.0 || fr.SubmicronNaClCapturePct >= 45.0 {
-			t.Errorf("%s: SubmicronNaClCapturePct = %.1f%% must be honest physical packed-bed capture (<45%%)", rc.region, fr.SubmicronNaClCapturePct)
+		if fr.SubmicronNaClCapturePct <= 2.0 || fr.SubmicronNaClCapturePct >= 20.0 {
+			t.Errorf("%s: SubmicronNaClCapturePct = %.1f%% must be honest Calvert packed-bed capture (<20%%)", rc.region, fr.SubmicronNaClCapturePct)
 		}
 		if fr.EstimatedLocalCostUSD < 350.0 || fr.EstimatedLocalCostUSD > 1100.0 {
 			t.Errorf("%s: EstimatedLocalCostUSD = $%.2f out of [$350, $1100]", rc.region, fr.EstimatedLocalCostUSD)
@@ -2136,8 +2142,8 @@ func TestPhase10LocalCeramicNairobiMumbaiAndZeroElectricity(t *testing.T) {
 			nairobiEval.Frugal.ChimneyHeightM, mumbaiEval.Frugal.ChimneyHeightM)
 	}
 
-	// 3. Verify all 4 local alkalis & exact molar stoichiometry on 24 cu.ft. wood/salt kiln (6.0 lbs = 2.72155 kg NaCl -> 46.568 mol HCl).
-	molHCl := (2.0 * 3.0 * model.KgPerLb) / 0.0584428
+	// 3. Verify all 4 local alkalis & exact molar stoichiometry on 24 cu.ft. wood/salt kiln (6.0 lbs = 2.72155 kg NaCl * 10% HCl default -> 4.6568 mol HCl).
+	molHCl := ((2.0 * 3.0 * model.KgPerLb) / 0.0584428) * model.DefaultSaltToHClFraction
 	alkaliCases := []struct {
 		id         string
 		wantKg     float64
@@ -3453,6 +3459,10 @@ func TestGeneratedConfigClosedLoop(t *testing.T) {
 				if err != nil {
 					t.Fatalf("ParseDaemonConfig: %v", err)
 				}
+				if dcfg.Control.LatchStatePath == "" {
+					t.Fatal("expected generated packet daemon.json to set control.latch_state_path")
+				}
+				dcfg.Control.LatchStatePath = filepath.Join(t.TempDir(), "latch.json")
 
 				// Verify floor > software trip >= 1.15x evap.
 				evap := ev.Design.Quench.EvaporatedWaterGPM
@@ -3461,6 +3471,9 @@ func TestGeneratedConfigClosedLoop(t *testing.T) {
 						dcfg.Control.FloorFlowGPM(), dcfg.Control.Safety.MinWaterFlow.GPM())
 				}
 
+				// Realistic 15 s electric valve actuator lag + imposed +400 F stoking surge & recovery (WP1 / P7b):
+				// Constrains the control law so constant-output, inverted-sign, and removed-floor mutants fail.
+				dcfg.Sim.ValveTimeConst = 15 * time.Second
 				hal := control.NewSimHAL(dcfg.Sim)
 				hal.SetManualStepping(true)
 				ctrl, err := control.NewController(dcfg.Control)
@@ -3470,29 +3483,159 @@ func TestGeneratedConfigClosedLoop(t *testing.T) {
 
 				ctx := context.Background()
 				dt := 100 * time.Millisecond
-				for i := 0; i < 9000; i++ { // 15 simulated minutes
-					st, tickErr := ctrl.Tick(ctx, hal, dt)
-					if tickErr != nil {
-						t.Fatalf("tick %d err: %v", i, tickErr)
+				stepLoop := func(ticks int) (peakValve, peakVFD float64) {
+					for i := 0; i < ticks; i++ {
+						st, tickErr := ctrl.Tick(ctx, hal, dt)
+						if tickErr != nil {
+							t.Fatalf("tick %d err: %v", i, tickErr)
+						}
+						if st.InterlockActive || st.Commands.BypassDamperOpen {
+							t.Fatalf("self-induced trip at tick %d (%.1f s): reason=%s flow=%.3f GPM temp=%.1f F",
+								i, float64(i)*0.1, st.Commands.TripReason, st.Readings.WaterFlowGPM, st.Readings.QuenchOutletTemp.Fahrenheit())
+						}
+						if st.Commands.QuenchSprayValve > peakValve {
+							peakValve = st.Commands.QuenchSprayValve
+						}
+						if st.Commands.BlowerVFD > peakVFD {
+							peakVFD = st.Commands.BlowerVFD
+						}
+						hal.Step(dt)
 					}
-					if st.InterlockActive || st.Commands.BypassDamperOpen {
-						t.Fatalf("self-induced trip at tick %d (%.1f s): reason=%s flow=%.3f GPM temp=%.1f F",
-							i, float64(i)*0.1, st.Commands.TripReason, st.Readings.WaterFlowGPM, st.Readings.QuenchOutletTemp.Fahrenheit())
-					}
-					hal.Step(dt)
+					return peakValve, peakVFD
 				}
+
+				// Phase 1: 120 s nominal settle.
+				_, _ = stepLoop(1200)
+				preSt := ctrl.Status()
+				preValve := preSt.Commands.QuenchSprayValve
+				preVFD := preSt.Commands.BlowerVFD
+
+				// Phase 2: Realistic wood-stoking firebox ramp up to +350 F inlet surge (+10 Pa firebox puff)
+				// over 25 s (refractory flue thermal inertia), held at +350 F for 20 s against 15 s valve lag.
+				// Peak flashover demand (~2.05x design evap) exceeds pre-surge steady flow (1.92x) while staying
+				// within the 2.50x header: the real feedforward + P+I law drives the 15 s valve toward full open
+				// and holds T_out < 200 F on every preset, whereas constant-output and inverted-sign mutants fail.
+				const surgeDeltaF = 350.0
+				var peakValve, peakVFD float64
+				for rampStep := 1; rampStep <= 25; rampStep++ {
+					frac := float64(rampStep) / 25.0
+					hal.InjectHeatSpike(model.Kelvin(frac*surgeDeltaF*5.0/9.0), model.Pascal(frac*10.0), 2*time.Second)
+					pv, pf := stepLoop(10) // 1.0 s per ramp step = 25 s ramp
+					if pv > peakValve {
+						peakValve = pv
+					}
+					if pf > peakVFD {
+						peakVFD = pf
+					}
+				}
+				hal.InjectHeatSpike(model.Kelvin(surgeDeltaF*5.0/9.0), model.Pascal(10.0), 20*time.Second)
+				pvHold, pfHold := stepLoop(200)
+				if pvHold > peakValve {
+					peakValve = pvHold
+				}
+				if pfHold > peakVFD {
+					peakVFD = pfHold
+				}
+				if peakValve < preValve+0.12 {
+					t.Errorf("quench valve did not open meaningfully on +400 F inlet surge: peak=%.4f vs pre=%.4f", peakValve, preValve)
+				}
+				if peakVFD < preVFD+0.05 {
+					t.Errorf("blower VFD did not rise meaningfully on +10 Pa firebox surge: peak=%.4f vs pre=%.4f", peakVFD, preVFD)
+				}
+
+				// Phase 3: 300 s recovery after surge clears -> valve and draft must return to nominal equilibrium.
+				_, _ = stepLoop(3000)
 				finalSt := ctrl.Status()
+				if finalSt.Commands.QuenchSprayValve > peakValve-0.08 {
+					t.Errorf("quench valve failed to return after surge cleared: final=%.4f vs peak=%.4f",
+						finalSt.Commands.QuenchSprayValve, peakValve)
+				}
+				if math.Abs(float64(finalSt.FilteredDraftPa-dcfg.Control.TargetDraftPa)) > 2.0 {
+					t.Errorf("draft failed to track setpoint %.2f Pa after recovery: got %.2f Pa",
+						dcfg.Control.TargetDraftPa, finalSt.FilteredDraftPa)
+				}
 				if finalSt.Readings.WaterFlowGPM < 1.75*evap {
-					t.Errorf("after 15 min, steady flow %.3f GPM < 1.75*evap (%.3f GPM)",
+					t.Errorf("after recovery, steady flow %.3f GPM < 1.75*evap (%.3f GPM)",
 						finalSt.Readings.WaterFlowGPM, 1.75*evap)
+				}
+
+				// Phase 4 (fully_modulated): cold light-off closed-loop check constrains MinOutput floor.
+				if mode == model.QuenchSprayFullyModulated {
+					coldSim := dcfg.Sim
+					if coldSim.KilnInput != nil {
+						inCopy := *coldSim.KilnInput
+						inCopy.PeakExitTempF = 450.0
+						coldSim.KilnInput = &inCopy
+					}
+					coldSim.NominalInletTemp = model.FahrenheitToKelvin(450.0)
+					coldSim.BaselineQuenchTemp = model.FahrenheitToKelvin(125.0)
+					coldSim.ValveTimeConst = 3 * time.Second
+					coldHal := control.NewSimHAL(coldSim)
+					coldHal.SetManualStepping(true)
+					coldCtrl, err := control.NewController(dcfg.Control)
+					if err != nil {
+						t.Fatalf("NewController(cold): %v", err)
+					}
+					for i := 0; i < 400; i++ {
+						st, tickErr := coldCtrl.Tick(ctx, coldHal, dt)
+						if tickErr != nil {
+							t.Fatalf("cold tick %d: %v", i, tickErr)
+						}
+						if st.InterlockActive || st.Commands.BypassDamperOpen {
+							t.Fatalf("cold light-off tripped without protective floor at tick %d: reason=%s flow=%.3f GPM",
+								i, st.Commands.TripReason, st.Readings.WaterFlowGPM)
+						}
+						coldHal.Step(dt)
+					}
 				}
 			})
 		}
 	}
 }
 
+var studioGPMRe = regexp.MustCompile(`([0-9]+\.[0-9]+)\s*GPM`)
+
+func assertStudioPrintedInequalityChain(t *testing.T, label, chain string) {
+	t.Helper()
+	clean := chain
+	if idx := strings.Index(clean, " (no catalog part fits"); idx >= 0 {
+		clean = clean[:idx]
+	}
+	parts := strings.Split(clean, " > ")
+	if len(parts) < 3 {
+		t.Fatalf("%s: expected >= 3 '>' clauses in %q", label, chain)
+	}
+	prev := math.Inf(1)
+	for i, part := range parts {
+		eqs := strings.Split(part, " = ")
+		var cur float64
+		for j, eq := range eqs {
+			m := studioGPMRe.FindStringSubmatch(eq)
+			if len(m) < 2 {
+				t.Fatalf("%s: missing GPM number in %q (full: %q)", label, eq, chain)
+			}
+			v, err := strconv.ParseFloat(m[1], 64)
+			if err != nil {
+				t.Fatalf("%s: parse %q: %v", label, m[1], err)
+			}
+			if j == 0 {
+				cur = v
+			} else if math.Abs(v-cur) > 1e-6 {
+				t.Errorf("%s: '=' mismatch %.3f vs %.3f in %q", label, cur, v, chain)
+			}
+		}
+		if !(prev > cur) {
+			t.Errorf("%s: false '>' inequality at index %d: %.3f is NOT > %.3f in %q", label, i, prev, cur, chain)
+		}
+		prev = cur
+	}
+}
+
 func TestHardwiredFlowSwitchScales(t *testing.T) {
 	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	catalog := model.COTSFlowSwitchCatalog()
+	sawNoCatalogPreset := false
+
 	for _, preset := range Presets() {
 		ev, err := eval.Evaluate(preset.Project)
 		if err != nil {
@@ -3500,25 +3643,76 @@ func TestHardwiredFlowSwitchScales(t *testing.T) {
 		}
 		sh := ev.Design.Quench.SprayHardware
 		evap := ev.Design.Quench.EvaporatedWaterGPM
-		if sh.HardwareSwitchGPM < math.Max(0.15, 1.15*evap) {
-			t.Errorf("%s: HardwareSwitchGPM=%.3f < max(0.15, 1.15*%.3f)", preset.ID, sh.HardwareSwitchGPM, evap)
+		if !(sh.FloorSprayGPM > sh.SoftwareTripGPM && sh.SoftwareTripGPM >= math.Max(0.10, 1.15*evap)-1e-9) {
+			t.Errorf("%s: broken base hierarchy floor=%.3f > sw=%.3f >= 1.15*evap=%.3f",
+				preset.ID, sh.FloorSprayGPM, sh.SoftwareTripGPM, 1.15*evap)
 		}
-		if !(sh.FloorSprayGPM > sh.HardwareSwitchGPM && sh.HardwareSwitchGPM > sh.SoftwareTripGPM) {
-			t.Errorf("%s: broken switch hierarchy floor=%.3f > hw=%.3f > sw=%.3f",
-				preset.ID, sh.FloorSprayGPM, sh.HardwareSwitchGPM, sh.SoftwareTripGPM)
-		}
-		if !preset.Project.IsLocalCeramic() {
-			wantSwitchStr := fmt.Sprintf("%.2f GPM", sh.HardwareSwitchGPM)
-			if !strings.Contains(ev.COTS.SensorKit.Notes, wantSwitchStr) {
-				t.Errorf("%s: SensorKit.Notes missing %s: %s", preset.ID, wantSwitchStr, ev.COTS.SensorKit.Notes)
+		assertStudioPrintedInequalityChain(t, preset.ID+" FormatHierarchy", sh.FormatHierarchy(evap))
+
+		if sh.CatalogSwitchFits {
+			foundInCatalog := false
+			for _, prod := range catalog {
+				if prod.Model != sh.HardwareSwitchModel {
+					continue
+				}
+				if !prod.IsAdjustable {
+					for _, fixed := range prod.FixedSettingsGPM {
+						if math.Abs(fixed-sh.HardwareSwitchSettingGPM) < 1e-6 {
+							foundInCatalog = true
+							break
+						}
+					}
+				} else if sh.HardwareSwitchSettingGPM >= prod.MinSettingGPM-1e-6 && sh.HardwareSwitchSettingGPM <= prod.MaxSettingGPM+1e-6 {
+					foundInCatalog = true
+				}
 			}
-			if !strings.Contains(ev.OperationsChecklistMD, wantSwitchStr) {
-				t.Errorf("%s: OperationsChecklistMD missing %s", preset.ID, wantSwitchStr)
+			if !foundInCatalog {
+				t.Errorf("%s: emitted switch %s @ %.3f GPM does not exist in catalog",
+					preset.ID, sh.HardwareSwitchModel, sh.HardwareSwitchSettingGPM)
+			}
+			if !(sh.HardwareSwitchMinReleaseGPM > evap && sh.HardwareSwitchMaxActuateGPM < sh.FloorSprayGPM) {
+				t.Errorf("%s: switch worst-case band [%.3f, %.3f] violates (evap=%.3f, floor=%.3f)",
+					preset.ID, sh.HardwareSwitchMinReleaseGPM, sh.HardwareSwitchMaxActuateGPM, evap, sh.FloorSprayGPM)
+			}
+		} else {
+			sawNoCatalogPreset = true
+			if sh.HardwareSwitchModel != model.NoCatalogFlowSwitchFitsMsg || sh.HardwareSwitchGPM != 0 {
+				t.Errorf("%s: expected %q and 0 GPM, got %q %.3f",
+					preset.ID, model.NoCatalogFlowSwitchFitsMsg, sh.HardwareSwitchModel, sh.HardwareSwitchGPM)
+			}
+		}
+
+		if !preset.Project.IsLocalCeramic() {
+			wantDevStr := sh.FormatSwitchDevice()
+			wantShortStr := sh.FormatSwitchShort()
+			if !strings.Contains(ev.COTS.SensorKit.Notes, wantDevStr) {
+				t.Errorf("%s: SensorKit.Notes missing %q: %s", preset.ID, wantDevStr, ev.COTS.SensorKit.Notes)
+			}
+			if !strings.Contains(ev.OperationsChecklistMD, wantShortStr) {
+				t.Errorf("%s: OperationsChecklistMD missing %q", preset.ID, wantShortStr)
 			}
 			if evap > 0.30 && strings.Contains(ev.OperationsChecklistMD, "0.25 GPM") {
 				t.Errorf("%s: OperationsChecklistMD still contains stale 0.25 GPM string at evap=%.3f GPM", preset.ID, evap)
 			}
+			foundP3 := false
+			for _, pl := range ev.ShopPlan.Plumbing {
+				if pl.ID == "P3" {
+					foundP3 = true
+					openIdx := strings.Index(pl.Notes, "(floor ")
+					closeIdx := strings.LastIndex(pl.Notes, ").")
+					if openIdx < 0 || closeIdx <= openIdx {
+						t.Fatalf("%s: P3.Notes missing '(floor ...).' hierarchy: %s", preset.ID, pl.Notes)
+					}
+					assertStudioPrintedInequalityChain(t, preset.ID+" P3.Notes", pl.Notes[openIdx+1:closeIdx])
+				}
+			}
+			if !foundP3 {
+				t.Errorf("%s: missing P3 plumbing line in ShopPlan", preset.ID)
+			}
 		}
+	}
+	if !sawNoCatalogPreset {
+		t.Errorf("expected at least one preset (e.g. gas_soda_14) to report %q", model.NoCatalogFlowSwitchFitsMsg)
 	}
 }
 
@@ -3605,15 +3799,15 @@ func TestPlumeStatusConsistentWithHannaBriggs(t *testing.T) {
 			nearEv.Urban.Plume.BarePlumeLengthFt, nearEv.Urban.Plume.Status)
 	}
 
-	// Wide rural setback (120 ft, >=30 ft IMC setback) at 35 F: bare plume clears well inside 0.75*120 = 90 ft -> StatusOK!
+	// Wide rural setback (250 ft, >=30 ft IMC setback) at 35 F: bare Hanna Eq. 11.8 plume (~172 ft) clears inside 0.75*250 = 187.5 ft -> StatusOK!
 	farProj := nearProj
-	farProj.PropertyLineFt = 120.0
+	farProj.PropertyLineFt = 250.0
 	farEv, err := eval.Evaluate(farProj)
 	if err != nil {
 		t.Fatalf("far evaluate: %v", err)
 	}
-	if farEv.Urban.Plume.BarePlumeLengthFt > 90.0 || farEv.Urban.Plume.Status != StatusOK {
-		t.Errorf("expected bare reach <= 90 ft and StatusOK on 120 ft rural lot, got len=%.1f status=%q",
+	if farEv.Urban.Plume.BarePlumeLengthFt > 187.5 || farEv.Urban.Plume.Status != StatusOK {
+		t.Errorf("expected bare reach <= 187.5 ft and StatusOK on 250 ft rural lot, got len=%.1f status=%q",
 			farEv.Urban.Plume.BarePlumeLengthFt, farEv.Urban.Plume.Status)
 	}
 }
@@ -3815,6 +4009,7 @@ func TestKilnConstructionFiringRatesShared(t *testing.T) {
 func TestChlorinePartitioningConservesClAndUpdatesTDS(t *testing.T) {
 	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
 	fullProj := DefaultProject()
+	fullProj.Input.SaltToHClFraction = 1.0
 	fullEv, err := eval.Evaluate(fullProj)
 	if err != nil {
 		t.Fatalf("full HCl evaluate: %v", err)
@@ -3852,8 +4047,10 @@ func TestChlorinePartitioningConservesClAndUpdatesTDS(t *testing.T) {
 
 func TestConditionalOSHAPELNotice(t *testing.T) {
 	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
-	// High-salt case (>5 ppm outlet HCl) states "exceeds OSHA 29 CFR 1910.1000 5 ppm ceiling PEL".
-	highEv, err := eval.Evaluate(DefaultProject())
+	// High-HCl case (100% HCl upper bound -> ~10 ppm > 5 ppm outlet HCl) states "exceeds OSHA 29 CFR 1910.1000 5 ppm ceiling PEL".
+	highProj := DefaultProject()
+	highProj.Input.SaltToHClFraction = 1.0
+	highEv, err := eval.Evaluate(highProj)
 	if err != nil {
 		t.Fatalf("high salt evaluate: %v", err)
 	}
@@ -3862,16 +4059,655 @@ func TestConditionalOSHAPELNotice(t *testing.T) {
 			highEv.Design.PackedBed.HClOutletPPM, highEv.Urban.Plume.Summary)
 	}
 
-	// Low-salt / high-removal case (<=5 ppm outlet HCl) states "within OSHA 29 CFR 1910.1000 5 ppm ceiling PEL as a time-average".
-	lowProj := DefaultProject()
-	lowProj.Input.SaltRateLbsPerHr = 0.20
-	lowProj.Input.TargetHClRemoval = 0.995
-	lowEv, err := eval.Evaluate(lowProj)
+	// Default 90/10 empirical split (~1.0 ppm <= 5 ppm outlet HCl) states "within OSHA 29 CFR 1910.1000 5 ppm ceiling PEL as a time-average".
+	lowEv, err := eval.Evaluate(DefaultProject())
 	if err != nil {
 		t.Fatalf("low salt evaluate: %v", err)
 	}
 	if lowEv.Design.PackedBed.HClOutletPPM > 5.0 || !strings.Contains(lowEv.Urban.Plume.Summary, "within OSHA 29 CFR 1910.1000 5 ppm ceiling PEL as a time-average") {
 		t.Errorf("expected <=5 ppm HCl to state within OSHA 5 ppm ceiling PEL as a time-average: ppm=%.2f summary=%s",
 			lowEv.Design.PackedBed.HClOutletPPM, lowEv.Urban.Plume.Summary)
+	}
+}
+
+func TestPlumeLengthHannaAndPropertyLineStatus(t *testing.T) {
+	// 1. Direct verification of Hanna, Briggs & Hosker (1982) Eq. 11.4, 11.7, 11.8 on G11 bare-stack inputs:
+	// R_0 = 0.089 m, w_0 = 4.86 m/s, u = 2.2352 m/s (5 mph), rho_exit = 0.8062, rho_amb = 1.281, V/V_0 = 142.7 -> 52.1 m.
+	xM, zM, exceeds100m, momDom := HannaEq11VisiblePlumeReach(0.089, 4.86, 2.2352, 0.8062, 1.281, 142.7)
+	if math.Abs(xM-52.1) > 0.25 {
+		t.Errorf("HannaEq11VisiblePlumeReach G11 bare stack x = %.2f m, want 52.1 +/- 0.25 m (z=%.2f m)", xM, zM)
+	}
+	if exceeds100m || momDom {
+		t.Errorf("G11 bare stack flags: exceeds100m=%v momentumDominated=%v, want false/false", exceeds100m, momDom)
+	}
+
+	// Momentum-dominated HV dilution jet (R_0 = 0.127 m, w_0 = 16.4 m/s -> F_m >> 5*F_0) is flagged outside Eq. 11.8's buoyant basis.
+	_, _, _, dilMomDom := HannaEq11VisiblePlumeReach(0.127, 16.4, 2.2352, 1.15, 1.281, 20.8)
+	if !dilMomDom {
+		t.Errorf("expected HV diluter jet (w_0=16.4 m/s) to set momentumDominated=true")
+	}
+
+	// Tall industrial plume with z_l > 100 m triggers Hanna's p. 77 100 m visible-height ceiling flag.
+	_, zTall, tallExceeds, _ := HannaEq11VisiblePlumeReach(0.60, 12.0, 1.5, 0.80, 1.28, 900.0)
+	if !tallExceeds || zTall <= 100.0 {
+		t.Errorf("expected z_l > 100 m to set exceeds100mLimit=true, got z=%.1f m exceeds=%v", zTall, tallExceeds)
+	}
+
+	// 2. Property-line traffic-light readiness transitions on wood_salt_24 at 35 F.
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	baseProj := DefaultProject() // PropertyLineFt = 40, AmbientWinterF = 35, IncludeDiluter = false
+	bareEv, err := eval.Evaluate(baseProj)
+	if err != nil {
+		t.Fatalf("bare evaluate: %v", err)
+	}
+	if bareEv.Urban.Plume.ColdDilutionWorks {
+		t.Errorf("expected ColdDilutionWorks=false at 35 F winter ambient")
+	}
+	if bareEv.Urban.Plume.BarePlumeLengthFt < 150.0 || bareEv.Urban.Plume.DilutedPlumeLengthFt <= 0 ||
+		bareEv.Urban.Plume.DilutedPlumeLengthFt >= 15.0 ||
+		bareEv.Urban.Plume.DilutedPlumeLengthFt >= bareEv.Urban.Plume.BarePlumeLengthFt {
+		t.Errorf("unexpected bare vs diluted plume lengths at 35 F: bare=%.1f ft, diluted=%.1f ft",
+			bareEv.Urban.Plume.BarePlumeLengthFt, bareEv.Urban.Plume.DilutedPlumeLengthFt)
+	}
+	if bareEv.Urban.Plume.Status != StatusCaution {
+		t.Errorf("bare 40 ft setback status = %q, want %q", bareEv.Urban.Plume.Status, StatusCaution)
+	}
+	if !strings.Contains(bareEv.Urban.Plume.PlumeModelBasis, "Hanna, Briggs & Hosker (1982") ||
+		!strings.Contains(bareEv.Urban.Plume.PlumeModelBasis, "100 m") {
+		t.Errorf("PlumeModelBasis missing Hanna 1982 or 100 m scope disclosure: %s", bareEv.Urban.Plume.PlumeModelBasis)
+	}
+
+	// Enabling the 1,500 CFM HV vertical dilution jet shortens horizontal drift (~5.6 ft <= 20 ft half-setback) -> StatusOK.
+	dilProj := baseProj
+	dilProj.IncludePlumeDiluter = true
+	dilEv, err := eval.Evaluate(dilProj)
+	if err != nil {
+		t.Fatalf("diluted evaluate: %v", err)
+	}
+	if dilEv.Urban.Plume.Status != StatusOK {
+		t.Errorf("diluted 40 ft setback status = %q, want %q (diluted=%.1f ft)",
+			dilEv.Urban.Plume.Status, StatusOK, dilEv.Urban.Plume.DilutedPlumeLengthFt)
+	}
+
+	// Tight 15 ft property line (< 30 ft IMC 501.3.1(1) setback) -> StatusActionNeeded.
+	tightProj := baseProj
+	tightProj.PropertyLineFt = 15.0
+	tightEv, err := eval.Evaluate(tightProj)
+	if err != nil {
+		t.Fatalf("tight evaluate: %v", err)
+	}
+	if tightEv.Urban.Plume.Status != StatusActionNeeded {
+		t.Errorf("15 ft setback status = %q, want %q", tightEv.Urban.Plume.Status, StatusActionNeeded)
+	}
+}
+
+func TestEductorTwoDiametersAndPumpConsistent(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	baseProj := DefaultProject()
+	baseEv, err := eval.Evaluate(baseProj)
+	if err != nil {
+		t.Fatalf("inline evaluate: %v", err)
+	}
+
+	edProj := baseProj
+	edProj.StageAlignment = StageAlignmentEductorDryFan
+	edEv, err := eval.Evaluate(edProj)
+	if err != nil {
+		t.Fatalf("eductor evaluate: %v", err)
+	}
+	ed := edEv.ArchitectureOptions.Eductor
+	if !ed.Enabled || !ed.Feasible {
+		t.Fatalf("expected eductor enabled & feasible, got enabled=%v feasible=%v", ed.Enabled, ed.Feasible)
+	}
+	if ed.MotiveNozzleDiameterIn <= 0 || ed.MixingThroatDiameterIn <= ed.MotiveNozzleDiameterIn {
+		t.Fatalf("expected two distinct eductor diameters (nozzle < mixing throat), got nozzle=%.2f\" throat=%.2f\"",
+			ed.MotiveNozzleDiameterIn, ed.MixingThroatDiameterIn)
+	}
+
+	// Cut sheets must reflect both eductor diameters (motive nozzle and mixing throat), not inline 1.84" throat.
+	var cutDump strings.Builder
+	for _, item := range edEv.ShopPlan.CutList {
+		cutDump.WriteString(item.Name + " " + item.Notes + "\n")
+	}
+	cutText := cutDump.String()
+	wantNozzle := fmt.Sprintf("%.2f\"", ed.MotiveNozzleDiameterIn)
+	wantThroat := fmt.Sprintf("%.2f\"", ed.MixingThroatDiameterIn)
+	inlineThroat := fmt.Sprintf("%.2f\" throat", baseEv.Design.Venturi.ThroatDiameter.Inches())
+	if !strings.Contains(cutText, wantNozzle) || !strings.Contains(cutText, wantThroat) {
+		t.Errorf("eductor cut sheets missing nozzle (%s) or mixing throat (%s):\n%s", wantNozzle, wantThroat, cutText)
+	}
+	if strings.Contains(cutText, inlineThroat) {
+		t.Errorf("eductor cut sheets still contain inline throat %q:\n%s", inlineThroat, cutText)
+	}
+
+	// Flood check, Design.PackedBed, PumpStation, Plumbing[P5], COTS BOM, and CAD BOM must agree on enlarged recirculation GPM.
+	if ed.EnlargedRecircGPM < 13.0 {
+		t.Errorf("expected enlarged Stage 3 recirculation >= 13 GPM on 18\" column, got %.2f GPM", ed.EnlargedRecircGPM)
+	}
+	if math.Abs(edEv.Design.PackedBed.RecirculationFlowGPM-ed.EnlargedRecircGPM) > 0.05 {
+		t.Errorf("PackedBed.RecirculationFlowGPM = %.2f, want %.2f", edEv.Design.PackedBed.RecirculationFlowGPM, ed.EnlargedRecircGPM)
+	}
+	wantStationGPM := round2(ed.EnlargedRecircGPM + round2(math.Max(0.4, edEv.Design.Quench.TotalSprayWaterGPM)) + round2(math.Max(0.2, edEv.Design.Venturi.LiquidFlowGPM)))
+	if math.Abs(edEv.ShopPlan.PumpStation.FlowGPM-wantStationGPM) > 0.05 {
+		t.Errorf("ShopPlan.PumpStation.FlowGPM = %.2f, want %.2f (Stage 1 + Stage 2 + enlarged Stage 3)",
+			edEv.ShopPlan.PumpStation.FlowGPM, wantStationGPM)
+	}
+	foundP5 := false
+	for _, pl := range edEv.ShopPlan.Plumbing {
+		if pl.ID == "P5" {
+			foundP5 = true
+			if math.Abs(pl.FlowGPM-ed.EnlargedRecircGPM) > 0.05 {
+				t.Errorf("Plumbing P5 FlowGPM = %.2f, want %.2f", pl.FlowGPM, ed.EnlargedRecircGPM)
+			}
+		}
+	}
+	if !foundP5 {
+		t.Errorf("missing P5 recirculation line in eductor ShopPlan.Plumbing")
+	}
+
+	wantGPMStr := fmt.Sprintf("%.1f GPM", edEv.Design.PackedBed.RecirculationFlowGPM)
+	cotsPumpOK := false
+	for _, item := range edEv.COTS.BOM.Items {
+		if strings.Contains(strings.ToLower(item.Name), "pump") && strings.Contains(item.Spec, wantGPMStr) {
+			cotsPumpOK = true
+		}
+	}
+	if !cotsPumpOK {
+		t.Errorf("eductor COTS BOM pump spec missing %q", wantGPMStr)
+	}
+	engBOM, err := cad.NewExporter().GenerateBOM(edEv.Design)
+	if err != nil {
+		t.Fatalf("GenerateBOM: %v", err)
+	}
+	engPumpOK := false
+	for _, item := range engBOM.Items {
+		if strings.Contains(strings.ToLower(item.Name), "pump") && strings.Contains(item.Spec, wantGPMStr) {
+			engPumpOK = true
+		}
+	}
+	if !engPumpOK {
+		t.Errorf("eductor engineered BOM pump spec missing %q", wantGPMStr)
+	}
+
+	// Stage 3 inlet and outlet HCl ppm must be recomputed on the motive-air-diluted stream.
+	if ed.MolarDilutionFactor <= 2.0 {
+		t.Errorf("expected MolarDilutionFactor > 2.0, got %.2f", ed.MolarDilutionFactor)
+	}
+	if edEv.Design.PackedBed.HClInletPPM >= 0.55*baseEv.Design.PackedBed.HClInletPPM {
+		t.Errorf("expected diluted Stage 3 HClInletPPM < 55%% of inline: eductor=%.2f vs inline=%.2f ppm",
+			edEv.Design.PackedBed.HClInletPPM, baseEv.Design.PackedBed.HClInletPPM)
+	}
+	if edEv.Design.PackedBed.HClOutletPPM >= baseEv.Design.PackedBed.HClOutletPPM {
+		t.Errorf("expected cooler/diluted eductor Stage 3 HClOutletPPM < inline: eductor=%.3f vs inline=%.3f ppm",
+			edEv.Design.PackedBed.HClOutletPPM, baseEv.Design.PackedBed.HClOutletPPM)
+	}
+}
+
+func TestManifoldDropInBlowerAndBudgetComboNoFlood(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	baseProj := DefaultProject()
+	baseEv, err := eval.Evaluate(baseProj)
+	if err != nil {
+		t.Fatalf("base evaluate: %v", err)
+	}
+
+	// 1. Parallel manifold bed pressure drop delta must propagate into Stage 4 blower static pressure.
+	manProj := baseProj
+	manProj.PackedBedLayout = PackedBedLayoutParallelManifold
+	manProj.ParallelPipeSizeIn = 4.0
+	manEv, err := eval.Evaluate(manProj)
+	if err != nil {
+		t.Fatalf("manifold evaluate: %v", err)
+	}
+	if !manEv.ArchitectureOptions.ParallelBed.Enabled {
+		t.Fatalf("expected ParallelBed.Enabled=true")
+	}
+	bedDelta := manEv.Design.Blower.Breakdown.PackedBedInWC - baseEv.Design.Blower.Breakdown.PackedBedInWC
+	totalDelta := manEv.Design.Blower.TotalStaticPressureInWC - baseEv.Design.Blower.TotalStaticPressureInWC
+	if math.Abs(bedDelta) < 0.05 || math.Abs(totalDelta-bedDelta) > 0.05 {
+		t.Errorf("expected manifold bed dP delta (%.3f inWC) to propagate into blower total SP delta (%.3f inWC)", bedDelta, totalDelta)
+	}
+
+	// 2. Budget Studio Combo (4" parallel manifold + 1/2" ceramic Raschig surrogate F_p = 1900 m^-1) scales pipe count to stay <= 75% flood.
+	budProj := manProj
+	budProj.PackingMediaOption = PackingMediaDIYCeramicRings
+	budProj.CompactFootprint = true
+	budProj.ControlTier = ControlTierElectromechanicalOnly
+	budEv, err := eval.Evaluate(budProj)
+	if err != nil {
+		t.Fatalf("budget combo evaluate: %v", err)
+	}
+	if budEv.ArchitectureOptions.ParallelBed.PipeCount < 24 {
+		t.Errorf("expected >= 24 parallel 4\" risers at F_p=1900 m^-1, got %d", budEv.ArchitectureOptions.ParallelBed.PipeCount)
+	}
+	if budEv.ArchitectureOptions.ParallelBed.ActualFloodPct > 75.0 || budEv.Design.PackedBed.PercentOfFlood > 75.0 {
+		t.Errorf("Budget Combo exceeds 75%% flood limit: parallel=%.1f%% design=%.1f%%",
+			budEv.ArchitectureOptions.ParallelBed.ActualFloodPct, budEv.Design.PackedBed.PercentOfFlood)
+	}
+
+	// 3. 8" modular parallel tubes with 1" ceramic Raschig rings (F_p = 587 m^-1) satisfy both <= 75% flood and D/d_p >= 7.5.
+	mod8Proj := budProj
+	mod8Proj.ParallelPipeSizeIn = 8.0
+	mod8Ev, err := eval.Evaluate(mod8Proj)
+	if err != nil {
+		t.Fatalf("8-in manifold evaluate: %v", err)
+	}
+	if mod8Ev.ArchitectureOptions.ParallelBed.ActualFloodPct > 75.0 || mod8Ev.ArchitectureOptions.ParallelBed.WallRatioDToDp < 7.5 {
+		t.Errorf("8\" modular tubes expected <=75%% flood and D/d_p >= 7.5, got flood=%.1f%% D/d_p=%.2f",
+			mod8Ev.ArchitectureOptions.ParallelBed.ActualFloodPct, mod8Ev.ArchitectureOptions.ParallelBed.WallRatioDToDp)
+	}
+}
+
+func TestCondensingReclaimerFullSizing(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+
+	baseDlxProj := DefaultProject()
+	baseDlxProj.BuildPath = BuildPathCustomFabDeluxe
+	baseDlx, err := eval.Evaluate(baseDlxProj)
+	if err != nil {
+		t.Fatalf("base deluxe evaluate: %v", err)
+	}
+
+	recProj := baseDlxProj
+	recProj.DeluxeCondensingReclaimer = true
+	recEv, err := eval.Evaluate(recProj)
+	if err != nil {
+		t.Fatalf("reclaimer evaluate: %v", err)
+	}
+	ds := recEv.ShopPlan.DeluxeSpec
+	if ds == nil || !ds.CondensingReclaimer {
+		t.Fatalf("expected DeluxeSpec.CondensingReclaimer=true")
+	}
+	if ds.WaterSavedGalPerFiring <= 100.0 || ds.WaterSavedGalPerFiring >= baseDlx.Urban.Water.EvaporativeGallons {
+		t.Errorf("reclaimer WaterSavedGalPerFiring = %.1f gal, must be in (100, %.1f) gal",
+			ds.WaterSavedGalPerFiring, baseDlx.Urban.Water.EvaporativeGallons)
+	}
+	if ds.CondenserHXAreaM2 <= 1.0 || ds.CondenserCoolantGPM <= 15.0 || ds.DryCoolerAirflowCFM <= 1000.0 {
+		t.Errorf("incomplete LMTD HX / dry-cooler sizing: area=%.2f m2, glycol=%.1f GPM, air=%.0f CFM",
+			ds.CondenserHXAreaM2, ds.CondenserCoolantGPM, ds.DryCoolerAirflowCFM)
+	}
+	if recEv.Urban.Electrical.RequiredAmps <= baseDlx.Urban.Electrical.RequiredAmps {
+		t.Errorf("expected reclaimer parasitic load to increase RequiredAmps: rec=%.1f vs base=%.1f A",
+			recEv.Urban.Electrical.RequiredAmps, baseDlx.Urban.Electrical.RequiredAmps)
+	}
+
+	// Enable Stage 1 Heat Recovery simultaneously to verify zero duplicate IDs (G13: no duplicate P8/P9).
+	bothProj := recProj
+	bothProj.DeluxeStage1HeatRecovery = true
+	bothProj.DeluxeVariableThroatVFD = true
+	bothEv, err := eval.Evaluate(bothProj)
+	if err != nil {
+		t.Fatalf("both deluxe eco evaluate: %v", err)
+	}
+
+	for label, plan := range map[string]ShopPlan{"reclaimer": recEv.ShopPlan, "all_eco": bothEv.ShopPlan} {
+		seenPlumb := map[string]bool{}
+		for _, pl := range plan.Plumbing {
+			if seenPlumb[pl.ID] {
+				t.Errorf("%s: duplicate ShopPlan.Plumbing ID %q (%s)", label, pl.ID, pl.Label)
+			}
+			seenPlumb[pl.ID] = true
+		}
+		seenElec := map[string]bool{}
+		for _, el := range plan.Electrical {
+			if seenElec[el.ID] {
+				t.Errorf("%s: duplicate ShopPlan.Electrical ID %q", label, el.ID)
+			}
+			seenElec[el.ID] = true
+		}
+		seenBrace := map[string]bool{}
+		for _, br := range plan.Bracing {
+			if seenBrace[br.ID] {
+				t.Errorf("%s: duplicate ShopPlan.Bracing ID %q", label, br.ID)
+			}
+			seenBrace[br.ID] = true
+		}
+		seenAcoust := map[string]bool{}
+		for _, ac := range plan.Acoustics {
+			if seenAcoust[ac.ID] {
+				t.Errorf("%s: duplicate ShopPlan.Acoustics ID %q", label, ac.ID)
+			}
+			seenAcoust[ac.ID] = true
+		}
+	}
+}
+
+func TestWaterTotalsReconcile(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	for _, preset := range Presets() {
+		ev, err := eval.Evaluate(preset.Project)
+		if err != nil {
+			t.Fatalf("evaluate preset %s: %v", preset.ID, err)
+		}
+		if math.Abs(ev.Recirculation.EvaporatedWaterGal-ev.Urban.Water.EvaporativeGallons) > 0.15 {
+			t.Errorf("%s: Recirculation.EvaporatedWaterGal (%.1f) != Urban.Water.EvaporativeGallons (%.1f)",
+				preset.ID, ev.Recirculation.EvaporatedWaterGal, ev.Urban.Water.EvaporativeGallons)
+		}
+		sumpFillGal := math.Max(25.0, float64(ev.Design.PackedBed.SumpVolume)/model.CubicMetersPerUSGallon)
+		wantFirstFiring := round1(sumpFillGal + ev.Urban.Water.EvaporativeGallons)
+		if math.Abs(ev.Urban.Water.TotalFiringGallons-wantFirstFiring) > 0.15 {
+			t.Errorf("%s: Urban.Water.TotalFiringGallons (%.1f) != sumpFill + evap (%.1f)",
+				preset.ID, ev.Urban.Water.TotalFiringGallons, wantFirstFiring)
+		}
+		wantAmortized := round1(ev.Recirculation.EvaporatedWaterGal + ev.Recirculation.SumpVolumeGal/float64(ev.Recirculation.FiringsBeforeFullDump))
+		if math.Abs(ev.Recirculation.RecircMakeupWaterGal-wantAmortized) > 0.25 {
+			t.Errorf("%s: RecircMakeupWaterGal (%.1f) != evap + amortized sump (%.1f)",
+				preset.ID, ev.Recirculation.RecircMakeupWaterGal, wantAmortized)
+		}
+	}
+}
+
+func TestUFCOctaveNoiseModel(t *testing.T) {
+	// 1. UFC 3-450-01 octave-band model scales as +10*log10(Q) + 20*log10(SP).
+	lowSP := computeUFCRadialBlowerDBA3Ft(270.0, 10.0, 7.0)
+	highSP := computeUFCRadialBlowerDBA3Ft(270.0, 20.0, 7.0)
+	if math.Abs((highSP-lowSP)-6.0) > 0.25 {
+		t.Errorf("doubling static pressure expected +6.0 dBA (20*log10(2)), got %.1f -> %.1f dBA", lowSP, highSP)
+	}
+	highQ := computeUFCRadialBlowerDBA3Ft(540.0, 20.0, 7.0)
+	if math.Abs((highQ-highSP)-3.0) > 0.25 {
+		t.Errorf("doubling airflow expected +3.0 dBA (10*log10(2)), got %.1f -> %.1f dBA", highSP, highQ)
+	}
+
+	// 2. Silencer (-13 dBA), Deluxe enclosure (-22 dBA), and inverse-square property-line distance law.
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	noSilProj := DefaultProject()
+	noSilProj.IncludeSilencer = false
+	noSil, err := eval.Evaluate(noSilProj)
+	if err != nil {
+		t.Fatalf("no silencer evaluate: %v", err)
+	}
+	withSil, err := eval.Evaluate(DefaultProject())
+	if err != nil {
+		t.Fatalf("with silencer evaluate: %v", err)
+	}
+	dlxProj := DefaultProject()
+	dlxProj.BuildPath = BuildPathCustomFabDeluxe
+	dlx, err := eval.Evaluate(dlxProj)
+	if err != nil {
+		t.Fatalf("deluxe evaluate: %v", err)
+	}
+	if math.Abs((noSil.Urban.Noise.BareDBA3Ft-withSil.Urban.Noise.SilencedDBA3Ft)-13.0) > 0.15 {
+		t.Errorf("silencer attenuation = %.1f dB, want 13.0 dB",
+			noSil.Urban.Noise.BareDBA3Ft-withSil.Urban.Noise.SilencedDBA3Ft)
+	}
+	if math.Abs((noSil.Urban.Noise.BareDBA3Ft-dlx.Urban.Noise.SilencedDBA3Ft)-22.0) > 0.15 {
+		t.Errorf("deluxe attenuation = %.1f dB, want 22.0 dB",
+			noSil.Urban.Noise.BareDBA3Ft-dlx.Urban.Noise.SilencedDBA3Ft)
+	}
+	wantDistDrop := 20.0 * math.Log10(40.0/3.0)
+	if math.Abs((withSil.Urban.Noise.SilencedDBA3Ft-withSil.Urban.Noise.PropertyLineDBA)-wantDistDrop) > 0.20 {
+		t.Errorf("40 ft inverse-square drop = %.2f dB, want %.2f dB",
+			withSil.Urban.Noise.SilencedDBA3Ft-withSil.Urban.Noise.PropertyLineDBA, wantDistDrop)
+	}
+
+	// 3. Off-grid subsonic steam ejector omits duct silencer in BOM and claims zero phantom silencer credit.
+	steamProj := DefaultProject()
+	steamProj.BuildPath = BuildPathLocalCeramic
+	steamProj.ZeroElectricity = true
+	steamProj.LocalDraftMode = LocalDraftSteamEjectorSubsonic
+	steamProj.IncludeSilencer = true
+	steamEv, err := eval.Evaluate(steamProj)
+	if err != nil {
+		t.Fatalf("steam evaluate: %v", err)
+	}
+	if steamEv.COTS.Silencer != nil {
+		t.Errorf("expected off-grid COTS.Silencer == nil")
+	}
+	if steamEv.Urban.Noise.SilencedDBA3Ft != steamEv.Urban.Noise.BareDBA3Ft {
+		t.Errorf("off-grid steam ejector claimed phantom silencer credit: bare=%.1f silenced=%.1f dBA",
+			steamEv.Urban.Noise.BareDBA3Ft, steamEv.Urban.Noise.SilencedDBA3Ft)
+	}
+}
+
+func TestSaltSplitConservesChlorineAndSumpBrine(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+
+	fullHClProj := DefaultProject()
+	fullHClProj.Input.SaltToHClFraction = 1.0
+	fullHClEv, err := eval.Evaluate(fullHClProj)
+	if err != nil {
+		t.Fatalf("100%% HCl evaluate: %v", err)
+	}
+
+	cases := []struct {
+		name      string
+		mutate    func(*StudioProject)
+		wantUnder bool
+	}{
+		{
+			name:      "default_90_10",
+			mutate:    func(p *StudioProject) {},
+			wantUnder: true,
+		},
+		{
+			name: "high_fume_96_4",
+			mutate: func(p *StudioProject) {
+				p.Input.SaltToHClFraction = 0.04
+				p.Input.SaltToFumeFraction = 0.96
+			},
+			wantUnder: true,
+		},
+		{
+			name: "standalone_hcl_050_auto_fume",
+			mutate: func(p *StudioProject) {
+				p.Input.SaltToHClFraction = 0.50
+				p.Input.SaltToFumeFraction = 0
+				p.Input.SaltRetainedFraction = 0
+			},
+			wantUnder: false,
+		},
+		{
+			name: "three_way_35_50_15",
+			mutate: func(p *StudioProject) {
+				p.Input.SaltToHClFraction = 0.35
+				p.Input.SaltToFumeFraction = 0.50
+				p.Input.SaltRetainedFraction = 0.15
+			},
+			wantUnder: true,
+		},
+		{
+			name: "total_salt_9lbs_3hrs_cone9",
+			mutate: func(p *StudioProject) {
+				p.Input.SaltRateLbsPerHr = 0
+				p.Input.TotalSaltLbs = 9.0
+				p.Input.SaltingWindowHours = 3.0
+				p.Input.SaltingStartCone = "Cone 9"
+			},
+			wantUnder: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			proj := DefaultProject()
+			tc.mutate(&proj)
+			ev, err := eval.Evaluate(proj)
+			if err != nil {
+				t.Fatalf("Evaluate: %v", err)
+			}
+			fHCl, fFume, fRet := ev.Design.Input.EffectiveChlorineSplit()
+			if math.Abs((fHCl+fFume+fRet)-1.0) > 1e-9 {
+				t.Fatalf("partition fractions do not sum to 1: %.6f + %.6f + %.6f", fHCl, fFume, fRet)
+			}
+			effLbsHr := ev.Design.Input.EffectiveSaltRateLbsPerHr()
+			molInPerHr := (effLbsHr * model.KgPerLb * 1000.0) / 58.4428
+
+			act := ev.Design.Emissions.Active
+			molRet := molInPerHr * fRet
+			molHClStack := act.HClStackGramsPerHr / 36.46094
+			molHClSump := (act.HClInletGramsPerHr - act.HClStackGramsPerHr) / 36.46094
+			molFumeStack := act.NaClFumeStackGramsPerHr / 58.4428
+			molFumeSump := (act.NaClFumeInletGramsPerHr - act.NaClFumeStackGramsPerHr) / 58.4428
+			molOutTotal := molRet + molHClStack + molHClSump + molFumeStack + molFumeSump
+
+			if relErr := math.Abs(molOutTotal-molInPerHr) / molInPerHr; relErr > 2e-3 {
+				t.Errorf("chlorine molar balance mismatch: in=%.4f vs out=%.4f mol/hr (relErr=%.5f)",
+					molInPerHr, molOutTotal, relErr)
+			}
+
+			warnJoined := strings.Join(ev.Design.Warnings, " ")
+			if tc.wantUnder && !strings.Contains(warnJoined, "ALKALI UNDER-STOCKING CAUTION") {
+				t.Errorf("expected ALKALI UNDER-STOCKING CAUTION for fHCl=%.2f", fHCl)
+			}
+		})
+	}
+
+	// Default 90/10 sump TDS must far exceed 10% of 100%-HCl TDS because captured NaCl fume dissolves into the sump brine.
+	defEv, err := eval.Evaluate(DefaultProject())
+	if err != nil {
+		t.Fatalf("default evaluate: %v", err)
+	}
+	if defEv.Recirculation.EndOfFiringTDSGL < 0.65*fullHClEv.Recirculation.EndOfFiringTDSGL {
+		t.Errorf("expected 90/10 sump TDS (%.1f g/L) to include captured NaCl fume (>=65%% of 100%%-HCl %.1f g/L)",
+			defEv.Recirculation.EndOfFiringTDSGL, fullHClEv.Recirculation.EndOfFiringTDSGL)
+	}
+}
+
+func TestHClFigureStatesTimeAverage(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	ev, err := eval.Evaluate(DefaultProject())
+	if err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if ev.Design.Emissions.AveragingBasis != "salting-window time average" {
+		t.Errorf("AveragingBasis = %q, want %q", ev.Design.Emissions.AveragingBasis, "salting-window time average")
+	}
+	hasTimeAvg := func(s string) bool {
+		low := strings.ToLower(s)
+		return strings.Contains(low, "time average") || strings.Contains(low, "time-average") || strings.Contains(low, "time-avg")
+	}
+	if !hasTimeAvg(strings.Join(ev.Design.Notes, " ")) {
+		t.Errorf("Design.Notes missing salting-window time-average disclosure")
+	}
+	if !hasTimeAvg(ev.Urban.Plume.Summary) {
+		t.Errorf("Urban.Plume.Summary missing time-average disclosure: %s", ev.Urban.Plume.Summary)
+	}
+	if !hasTimeAvg(ev.BuildGuideMD) {
+		t.Errorf("BuildGuideMD missing time-average disclosure")
+	}
+
+	for _, relPath := range []string{
+		filepath.Join("..", "..", "web", "src", "components", "DesignTab.tsx"),
+		filepath.Join("..", "..", "web", "src", "components", "StudioSidebar.tsx"),
+	} {
+		raw, err := os.ReadFile(relPath)
+		if err != nil {
+			t.Fatalf("read %s: %v", relPath, err)
+		}
+		if !hasTimeAvg(string(raw)) {
+			t.Errorf("%s missing salting-window time-average wording", relPath)
+		}
+	}
+
+	// Ensure no unsourced opacity field is emitted on ScrubberDesign JSON (D13 / P6f).
+	rawJSON, err := json.Marshal(ev.Design)
+	if err != nil {
+		t.Fatalf("marshal ScrubberDesign: %v", err)
+	}
+	if strings.Contains(strings.ToLower(string(rawJSON)), `"opacity"`) {
+		t.Errorf("ScrubberDesign JSON must not contain an unsourced opacity field")
+	}
+}
+
+func TestReadmeNumbersMatchTool(t *testing.T) {
+	readmePath := filepath.Join("..", "..", "README.md")
+	raw, err := os.ReadFile(readmePath)
+	if err != nil {
+		t.Fatalf("read README.md: %v", err)
+	}
+	readme := string(raw)
+
+	d, err := scrubber.NewDesigner().Design(model.DefaultSaltKilnInput())
+	if err != nil {
+		t.Fatalf("Design(DefaultSaltKilnInput): %v", err)
+	}
+
+	// Verify regenerated sample block and headline figures match live DefaultSaltKilnInput() output.
+	mustSnippets := []string{
+		fmt.Sprintf("Inlet Gas  : %.1f ACFM (%.4f kg/s) @ %.0f F | Quenched: %.1f ACFM @ %.1f F",
+			d.InletGas.VolumetricFlowACFM, d.InletGas.MassFlow, d.Input.PeakExitTempF,
+			d.QuenchedGas.VolumetricFlowACFM, d.QuenchedGas.Temperature.Fahrenheit()),
+		fmt.Sprintf("%.2f GPM evap", d.Quench.EvaporatedWaterGPM),
+		fmt.Sprintf("trips %.2f GPM sw / %.2f GPM hw (%s @ %.2f GPM rising)",
+			d.Quench.SprayHardware.SoftwareTripGPM, d.Quench.SprayHardware.HardwareSwitchGPM,
+			d.Quench.SprayHardware.HardwareSwitchModel, d.Quench.SprayHardware.HardwareSwitchResetGPM),
+		fmt.Sprintf("NaCl %.1f%%", d.Venturi.OverallNaClFumeEfficiency*100.0),
+		fmt.Sprintf("%.1f%% zero-film ceiling", d.Venturi.ZeroFilmNaClEfficiency*100.0),
+		fmt.Sprintf("Z_pack=%.3f m", d.PackedBed.PackingHeight),
+		fmt.Sprintf("%.1f%% of flood (%s", d.PackedBed.PercentOfFlood, d.PackedBed.FloodingBasis),
+		fmt.Sprintf("%.1f ACFM @ %.2f inWC hot gas", d.Blower.FlowACFM, d.Blower.TotalStaticPressureInWC),
+		fmt.Sprintf("%.1f inWC standard air", d.Blower.StandardAirStaticPressureInWC),
+		fmt.Sprintf("HCl %.2f g/hr", d.Emissions.Bound90_10.HClStackGramsPerHr),
+		fmt.Sprintf("NaCl fume %.1f g/hr", d.Emissions.Bound90_10.NaClFumeStackGramsPerHr),
+		fmt.Sprintf("HCl %.2f g/hr", d.Emissions.Bound96_4.HClStackGramsPerHr),
+		fmt.Sprintf("NaCl fume %.1f g/hr", d.Emissions.Bound96_4.NaClFumeStackGramsPerHr),
+		fmt.Sprintf("`%.1f inWC`", d.Blower.TotalStaticPressureInWC),
+	}
+	for _, s := range mustSnippets {
+		if !strings.Contains(readme, s) {
+			t.Errorf("README.md out of sync with live wood_salt_24 solver; missing %q", s)
+		}
+	}
+
+	// Verify Studio preset & Deluxe upgrade figures cited in README match live Evaluator output.
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	dlxProj := DefaultProject()
+	dlxProj.BuildPath = BuildPathCustomFabDeluxe
+	dlxBase, err := eval.Evaluate(dlxProj)
+	if err != nil {
+		t.Fatalf("deluxe evaluate: %v", err)
+	}
+	dlxRecProj := dlxProj
+	dlxRecProj.DeluxeCondensingReclaimer = true
+	dlxRec, err := eval.Evaluate(dlxRecProj)
+	if err != nil {
+		t.Fatalf("deluxe reclaimer evaluate: %v", err)
+	}
+	formatCommaUSD := func(v float64) string {
+		n := int(math.Round(v))
+		if n >= 1000 {
+			return fmt.Sprintf("+$%d,%03d", n/1000, n%1000)
+		}
+		return fmt.Sprintf("+$%d", n)
+	}
+	wantDlxBase := formatCommaUSD(dlxBase.ShopPlan.DeluxeSpec.CostDeltaUSD)
+	wantDlxRec := formatCommaUSD(dlxRec.ShopPlan.DeluxeSpec.EcoCostDeltaUSD)
+	if !strings.Contains(readme, wantDlxBase) {
+		t.Errorf("README.md missing live Deluxe base cost delta %q", wantDlxBase)
+	}
+	if !strings.Contains(readme, wantDlxRec) {
+		t.Errorf("README.md missing live Deluxe condensing reclaimer cost delta %q", wantDlxRec)
+	}
+
+	pw6Preset, ok := PresetByID("portable_wood_6")
+	if !ok {
+		t.Fatalf("missing portable_wood_6 preset")
+	}
+	pw6Ev, err := eval.Evaluate(pw6Preset.Project)
+	if err != nil {
+		t.Fatalf("portable_wood_6 evaluate: %v", err)
+	}
+	wantPW6Liters := fmt.Sprintf("~%.0f L", pw6Ev.Recirculation.TotalFiringWaterLiters)
+	if !strings.Contains(readme, wantPW6Liters) {
+		t.Errorf("README.md missing live portable_wood_6 water budget %q", wantPW6Liters)
+	}
+
+	// Verify stale strings are gone and all Science Review documents are linked.
+	for _, stale := range []string{"1977 Eq. 14", "297 L", "150 F-limited"} {
+		if strings.Contains(readme, stale) {
+			t.Errorf("README.md still contains stale string %q", stale)
+		}
+	}
+	for _, docLink := range []string{
+		"docs/SCIENCE_REVIEW_PLAN.md",
+		"docs/SCIENCE_REVIEW_PART2.md",
+		"docs/SCIENCE_REVIEW_PART2_PLAN.md",
+		"docs/SCIENCE_REVIEW_PART3_PLAN.md",
+		"docs/part-3-working-notes.md",
+	} {
+		if !strings.Contains(readme, docLink) {
+			t.Errorf("README.md missing link to %q", docLink)
+		}
 	}
 }

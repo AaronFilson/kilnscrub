@@ -39,6 +39,8 @@ type FrugalAssessment struct {
 	GravityHeadPSI          float64  `json:"gravity_head_psi"`
 	SprayFlowGPM            float64  `json:"spray_flow_gpm"`
 	SprayFlowLPM            float64  `json:"spray_flow_lpm"`
+	LiquidFluxM3M2Hr        float64  `json:"liquid_flux_m3_m2_hr,omitempty"`
+	PerrysMWRM3M2Hr         float64  `json:"perrys_mwr_m3_m2_hr,omitempty"`
 	ManualPumpType          string   `json:"manual_pump_type"`
 	Jerrycans20LPerHr       int      `json:"jerrycans_20l_per_hr"`
 	TreadleMinutesPerHr     float64  `json:"treadle_minutes_per_hr"`
@@ -446,21 +448,23 @@ func computeLocalAlkali(p StudioProject, design model.ScrubberDesign, prof local
 	alkID := p.EffectiveLocalAlkali()
 	saltingHrs := p.EffectiveSaltingHours()
 	saltKg := 0.0
-	if p.VaporGlazeMode == VaporGlazeSalt && saltingHrs > 0 && design.Input.SaltRateLbsPerHr > 0 {
-		saltKg = design.Input.SaltRateLbsPerHr * saltingHrs * model.KgPerLb
+	saltRateLbsHr := design.Input.EffectiveSaltRateLbsPerHr()
+	if p.VaporGlazeMode == VaporGlazeSalt && saltingHrs > 0 && saltRateLbsHr > 0 {
+		saltKg = saltRateLbsHr * saltingHrs * model.KgPerLb
 	}
 
 	const (
-		mwNaClKgPerMol   = 0.0584428 // NaCl -> 1 mol HCl per mol NaCl (1 acid eq)
+		mwNaClKgPerMol   = 0.0584428 // NaCl -> 1 mol HCl per mol NaCl hydrolyzed (1 acid eq)
 		mwNa2CO3KgPerMol = 0.1059888 // 2 H+ + Na2CO3 -> 2 Na+ + H2O + CO2 (0.5 mol/eq; 1 mol/mol SO2)
 		mwCaOH2KgPerMol  = 0.074093  // 2 H+ + Ca(OH)2 -> Ca2+ + 2 H2O (0.5 mol/eq; 1 mol/mol SO2 = 1.16 kg/kg SO2)
 		mwK2CO3KgPerMol  = 0.138205  // 2 H+ + K2CO3 -> 2 K+ + H2O + CO2 (0.5 mol/eq; 1 mol/mol SO2)
-		mwNaHCO3KgPerMol = 0.0840066 // H+ + NaHCO3 -> Na+ + H2O + CO2 (1.0 mol/eq; 2 mol/mol SO2)
+		mwNaHCO3KgPerMol = 0.0840066 // H+ + NaHCO3 -> Na+ + Na2O/H2O + CO2 (1.0 mol/eq; 2 mol/mol SO2)
 		mwTronaKgPerMol  = 0.226026  // Na2CO3·NaHCO3·2H2O (Kanwa / Tequesquite / Natron: 3 H+ eq/mol -> 1/3 mol/eq; 2/3 mol/mol SO2!)
 		woodAshK2CO3Frac = 0.07      // ~7% extractable K2CO3 by mass from dry hardwood kiln ash
 	)
 
-	molHCl := saltKg / mwNaClKgPerMol
+	fHCl, _, _ := design.Input.EffectiveChlorineSplit()
+	molHCl := (saltKg / mwNaClKgPerMol) * fHCl
 	// Phase 16: Include SO2 acid equivalents across the full firing duration for coal, peat, and ag-biomass
 	// using the shared firing load factor (diprotic SO2 consumes 2 H+ equivalents per mol SO2).
 	molSO2 := 0.0
@@ -1487,7 +1491,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	}
 	vBedEff := math.Max(vSup, 0.25)
 	if !zeroElec {
-		vBedEff = math.Max(vSup*1.35, 0.45) // local 1.8 inWC fan operates at higher interstitial velocity
+		vBedEff = math.Max(vSup*1.35, 0.45) // local 1.8 inWC fan operates at higher superficial velocity
 	}
 
 	// Coarse wood fly ash & char entering Stage 3 (d_g ~ 3.2 um, sigma_g = 2.2) + Stage 1 terracotta baffle pre-knockout (~45%).
@@ -1506,12 +1510,12 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	})
 	submicronPct := round1(physBedNaCl * 100.0)
 	submicronNote := fmt.Sprintf(
-		"HONEST PACKED-BED IMPACTION & DIFFUSION PHYSICS (Calvert 1972 APTD-1161 + Wilson-Geankoplis 1966): Passive zero-electricity draft (~%.2f inWC, v_s=%.2f m/s) cannot power a high-energy 19 inWC / 70 m/s venturi throat. First-principles curved-channel impaction + Brownian diffusion across %.2f m of 1\" stoneware rings predicts %.1f%% deliquesced submicron NaCl fume capture (under assumed ~1.85x saturated deliquescence growth & full ring wetting), %.1f%% hydrophobic wood-smoke PM2.5 capture, and %.1f%% coarse ash capture alongside %.1f%% single-film NTU HCl neutralization — rely on the tall %.1f m (%.0f ft) thermal-reheat chimney to disperse residual fine salt haze well above roofs.",
+		"HONEST PACKED-BED IMPACTION & DIFFUSION PHYSICS (Calvert 1972 EPA-650/2-74-119-b p. 84 Table 6-2 j=0.190, EPA-600/7-79-020 p. 65 + Wilson-Geankoplis 1966): Passive zero-electricity draft (~%.2f inWC, u_G=%.2f m/s) cannot power a high-energy 19 inWC / 70 m/s venturi throat. First-principles curved-channel impaction (C_1=9.39 on superficial u_G and d_c=25.4 mm) + Brownian diffusion across %.2f m of 1\" stoneware rings predicts only %.1f%% deliquesced submicron NaCl fume capture (with assumed ~1.85x saturated deliquescence growth; ~3-5%% dry), %.1f%% hydrophobic wood-smoke PM2.5 capture, and %.1f%% combined coarse ash capture alongside %.1f%% single-film NTU HCl neutralization — rely on the tall %.1f m (%.0f ft) thermal-reheat chimney to disperse residual fine salt haze well above roofs.",
 		availDraftInWC, vSup, bedDepthM, submicronPct, round1(physBedSmoke*100.0), coarseAshPct, hclPct, chimneyM, chimneyFt,
 	)
 	if !zeroElec && !steam.steamEnabled {
 		submicronNote = fmt.Sprintf(
-			"HONEST PACKED-BED IMPACTION & DIFFUSION PHYSICS (Calvert 1972 APTD-1161 + Wilson-Geankoplis 1966): A low-dP local-grid/12V ceramic scrubber (~1.8 inWC fan) predicts %.1f%% HCl acid gas capture (under assumed full ring wetting & ~1.85x deliquescence growth), %.1f%% coarse wood ash capture, %.1f%% deliquesced submicron NaCl capture, and %.1f%% hydrophobic wood-smoke PM2.5 capture (vs high-energy industrial venturi). Discharge above roof level via the ceramic chimney.",
+			"HONEST PACKED-BED IMPACTION & DIFFUSION PHYSICS (Calvert 1972 EPA-650/2-74-119-b p. 84 Table 6-2 j=0.190, EPA-600/7-79-020 p. 65 + Wilson-Geankoplis 1966): A low-dP local-grid/12V ceramic scrubber (~1.8 inWC fan) predicts %.1f%% HCl acid gas capture, %.1f%% combined coarse wood ash capture, and modest %.1f%% deliquesced submicron NaCl (with assumed ~1.85x deliquescence growth) / %.1f%% hydrophobic wood-smoke PM2.5 capture (vs high-energy industrial venturi). Discharge above roof level via the ceramic chimney.",
 			hclPct, coarseAshPct, submicronPct, round1(physBedSmoke*100.0),
 		)
 	}
@@ -1778,7 +1782,11 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	} else if zeroElec {
 		modeTag = "100% Zero-Electricity Passive Ceramic Mode"
 	}
-	waterSupplyClause := fmt.Sprintf("Overhead %.0f L tank @ %.1f ft (%.2f PSI, %.2f L/min) + %s.", tankLiters, tankElevFt, gravityHeadPSI, sprayFlowLPM, manualPumpType)
+	_, _, hotSigmaL := thermo.LiquidWaterProperties(design.QuenchedGas.Temperature)
+	bedAreaM2 = math.Pi * math.Pow(bedDiaIn*0.0254, 2) / 4.0
+	frugalFluxM3M2Hr := round2((sprayFlowLPM * 0.060) / math.Max(bedAreaM2, 0.01))
+	frugalPerrysMWR := round2(scrubber.ComputePerrysMinimumWettingRateM3M2Hr(190.0, true, hotSigmaL))
+	waterSupplyClause := fmt.Sprintf("Overhead %.0f L tank @ %.1f ft (%.2f PSI, %.2f L/min -> %.2f vs %.2f m3/(m2*h) Perry's stoneware MWR) + %s.", tankLiters, tankElevFt, gravityHeadPSI, sprayFlowLPM, frugalFluxM3M2Hr, frugalPerrysMWR, manualPumpType)
 	if !hasOverheadTank {
 		waterSupplyClause = fmt.Sprintf("Dual ground-level brick sump pools (~360 L, 0 tower, 0 pumps) + 0.5\" surge-damped S-vane + flooded sump-level 60 psig ejector + 1.4 m co-current drenched trough + 2-stage ceramic sieve tray (~%d × 20L ground makeup buckets/hr).", jerrycansPerHr)
 	}
@@ -1813,6 +1821,8 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		GravityHeadPSI:          gravityHeadPSI,
 		SprayFlowGPM:            sprayFlowGPM,
 		SprayFlowLPM:            sprayFlowLPM,
+		LiquidFluxM3M2Hr:        frugalFluxM3M2Hr,
+		PerrysMWRM3M2Hr:         frugalPerrysMWR,
 		ManualPumpType:          manualPumpType,
 		Jerrycans20LPerHr:       jerrycansPerHr,
 		TreadleMinutesPerHr:     treadleMinPerHr,
@@ -1908,7 +1918,7 @@ func buildLocalCeramicCOTSSummary(project StudioProject, design model.ScrubberDe
 	costs := computeLocalCeramicCosts(p, design, prof, frugal.BedDiameterIn, bedDepthM, frugal.ChimneyHeightM, frugal.GravityTankLiters, alkali)
 
 	// Recalculate actual % of flooding velocity for the wide masonry column at local barometric
-	// pressure using stoneware Raschig-ring packing factor (Fp = 580 1/m).
+	// pressure using 1" ceramic Raschig-ring textbook surrogate packing factor (Fp = 587 1/m, Perry's 8th Ed. Table 14-13).
 	bedDiaM := float64(model.InchesToMeters(frugal.BedDiameterIn))
 	bedArea := math.Pi * bedDiaM * bedDiaM / 4.0
 	actualPctFlood := 18.0
@@ -1927,7 +1937,7 @@ func buildLocalCeramicCOTSSummary(project StudioProject, design model.ScrubberDe
 		gMass := float64(design.QuenchedGas.MassFlow)
 		lMass := frugal.SprayFlowLPM / 60.0 // ~kg/s water
 		vFlood := float64(design.PackedBed.FloodingVelocity)
-		if vf, err := scrubber.EckertFloodingVelocity(lMass, gMass, rhoLocal, float64(model.WaterDensity), 580.0, 0.001); err == nil && vf > 0 {
+		if vf, err := scrubber.EckertFloodingVelocity(lMass, gMass, rhoLocal, float64(model.WaterDensity), 587.0, 0.001); err == nil && vf > 0 {
 			vFlood = float64(vf)
 		}
 		if vFlood > 0 {

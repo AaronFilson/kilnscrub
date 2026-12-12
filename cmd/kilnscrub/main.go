@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -97,17 +98,25 @@ type sizingFlags struct {
 	heatLoadWattsCuFt      *float64
 	quenchSprayMode        *string
 	venturiAtomizationMode *string
+	venturiWallFilm        *float64
 	absorberHTUBasis       *string
 	floodingCorrelation    *string
 	creditUpstreamHCl      *bool
 	chlorineHClFraction    *float64
+	saltFumeFraction       *float64
+	saltRetainedFraction   *float64
+	totalSaltLbs           *float64
+	saltingWindowHours     *float64
+	saltingStartCone       *string
+	saltChargeLbs          *float64
+	saltChargeIntervalMin  *float64
 }
 
 func bindSizingFlags(fs *flag.FlagSet, defaults model.DesignInput) sizingFlags {
 	return sizingFlags{
 		kilnVol:                fs.Float64("kiln-volume", defaults.KilnVolumeCuFt, "Kiln interior volume (cu.ft.)"),
 		peakTemp:               fs.Float64("peak-temp", defaults.PeakExitTempF, "Peak kiln exit gas temperature (F)"),
-		saltRate:               fs.Float64("salt-rate", defaults.SaltRateLbsPerHr, "NaCl salt introduction rate (lbs/hr)"),
+		saltRate:               fs.Float64("salt-rate", defaults.SaltRateLbsPerHr, "NaCl salt introduction rate (lbs/hr, salting-window time average)"),
 		fuel:                   fs.String("fuel", defaults.FuelType, "Fuel stoichiometry: wood_salt, wood, gas_salt, gas, coal_salt, coal, peat_salt, peat, biomass_ag_salt, biomass_ag"),
 		fuelSulfurPct:          fs.Float64("fuel-sulfur-pct", defaults.FuelSulfurPct, "Override fuel mass sulfur content % (e.g. 2.0 for coal, 0 = fuel default)"),
 		ambientPressure:        fs.Float64("ambient-pressure", float64(defaults.AmbientPressurePa), "Ambient barometric pressure in Pa (e.g. 101325 sea level, 66800 Cusco 3400m)"),
@@ -119,10 +128,18 @@ func bindSizingFlags(fs *flag.FlagSet, defaults model.DesignInput) sizingFlags {
 		heatLoadWattsCuFt:      fs.Float64("heat-load-w-cuft", defaults.CustomHeatLoadWattsPerCuFt, "Optional custom peak firing rate override in W/cu.ft. (0 = use kiln-construction)"),
 		quenchSprayMode:        fs.String("quench-spray-mode", defaults.QuenchSprayMode, "Stage 1 quench spray architecture: primary_plus_trim, fully_modulated, or fixed_open_loop"),
 		venturiAtomizationMode: fs.String("venturi-atomization-mode", defaults.VenturiAtomizationMode, "Stage 2 venturi atomization: fine_hydraulic_fog, passive_throat_shear, or twin_fluid_air"),
-		absorberHTUBasis:       fs.String("absorber-htu-basis", defaults.AbsorberHTUBasis, "Stage 3 absorber HTU correlation: onda_central, onda_plus30, or empirical_cornell"),
-		floodingCorrelation:    fs.String("flooding-correlation", defaults.FloodingCorrelation, "Stage 3 column flooding correlation: turton_leva or epa_eq_1_19"),
-		creditUpstreamHCl:      fs.Bool("credit-upstream-hcl", defaults.CreditUpstreamHClPreScrub, "Credit Stage 2 alkaline throat HCl pre-scrubbing when sizing Stage 3 bed height"),
-		chlorineHClFraction:    fs.Float64("chlorine-hcl-fraction", defaults.SaltToHClFraction, "Fraction of salt chlorine hydrolyzed to HCl gas (0 = 1.00 upper-bound default; e.g. 0.65-0.85)"),
+		venturiWallFilm:        fs.Float64("venturi-wall-film", model.DefaultVenturiWallFilmFraction, "Stage 2 annular wall-film liquid fraction in [0, 0.75] (default 0.30 for <8 cm throats; 0 = zero-film Eq. 5-45 ceiling)"),
+		absorberHTUBasis:       fs.String("absorber-htu-basis", defaults.AbsorberHTUBasis, "Stage 3 absorber HTU correlation: onda_central, onda_plus30, billet_schultes_1999, or empirical_cornell"),
+		floodingCorrelation:    fs.String("flooding-correlation", defaults.FloodingCorrelation, "Stage 3 column flooding correlation: leva_1992 (alias turton_leva) or epa_eq_1_19"),
+		creditUpstreamHCl:      fs.Bool("credit-upstream-hcl", defaults.CreditUpstreamHClPreScrub, "Credit unvalidated Stage 2 alkaline throat HCl pre-scrubbing estimate when sizing Stage 3 bed height"),
+		chlorineHClFraction:    fs.Float64("chlorine-hcl-fraction", model.DefaultSaltToHClFraction, "Fraction of salt hydrolyzed to HCl gas (default 0.10 for 90% NaCl fume / 10% HCl; remainder auto-derived when fume omitted)"),
+		saltFumeFraction:       fs.Float64("salt-fume-fraction", model.DefaultSaltToFumeFraction, "Fraction of salt exiting kiln as condensable submicron NaCl fume (default 0.90; e.g. 0.96 high-fume bound)"),
+		saltRetainedFraction:   fs.Float64("salt-retained-fraction", defaults.SaltRetainedFraction, "Fraction of salt chlorine retained in ware/glaze/brickwork (default 0.00)"),
+		totalSaltLbs:           fs.Float64("total-salt-lbs", defaults.TotalSaltLbs, "Total NaCl mass introduced across the salting window (lbs; derives salt-rate when combined with --salting-window-hours)"),
+		saltingWindowHours:     fs.Float64("salting-window-hours", defaults.SaltingWindowHours, "Duration of peak Cone 8-10 salting window in hours (default 3.0 hrs when --total-salt-lbs is given)"),
+		saltingStartCone:       fs.String("salting-start-cone", defaults.SaltingStartCone, "Optional pyrometric cone / timing note when salting begins (e.g. 'Cone 8' or 'Cone 9')"),
+		saltChargeLbs:          fs.Float64("salt-charge-lbs", defaults.SaltChargeMassLbs, "Mass per batch salt packet/burrito charge (lbs; pair with --salt-charge-interval-min)"),
+		saltChargeIntervalMin:  fs.Float64("salt-charge-interval-min", defaults.SaltChargeIntervalMin, "Interval between batch salt charges in minutes (e.g. 15 min)"),
 	}
 }
 
@@ -205,6 +222,15 @@ func (f sizingFlags) applyExplicit(base model.DesignInput, setFlags map[string]b
 	if setFlags["venturi-atomization-mode"] {
 		input.VenturiAtomizationMode = strings.ToLower(strings.TrimSpace(*f.venturiAtomizationMode))
 	}
+	if setFlags["venturi-wall-film"] {
+		if *f.venturiWallFilm == 0 {
+			input.VenturiZeroWallFilm = true
+			input.VenturiWallFilmFraction = 0
+		} else {
+			input.VenturiZeroWallFilm = false
+			input.VenturiWallFilmFraction = *f.venturiWallFilm
+		}
+	}
 	if setFlags["absorber-htu-basis"] {
 		input.AbsorberHTUBasis = strings.ToLower(strings.TrimSpace(*f.absorberHTUBasis))
 	}
@@ -214,8 +240,48 @@ func (f sizingFlags) applyExplicit(base model.DesignInput, setFlags map[string]b
 	if setFlags["credit-upstream-hcl"] {
 		input.CreditUpstreamHClPreScrub = *f.creditUpstreamHCl
 	}
+	if setFlags["salt-retained-fraction"] {
+		input.SaltRetainedFraction = *f.saltRetainedFraction
+	}
 	if setFlags["chlorine-hcl-fraction"] {
 		input.SaltToHClFraction = *f.chlorineHClFraction
+		if !setFlags["salt-fume-fraction"] {
+			if *f.chlorineHClFraction == 0 && input.SaltRetainedFraction >= 0 && input.SaltRetainedFraction <= 1.0 {
+				input.SaltToFumeFraction = math.Max(0, 1.0-input.SaltRetainedFraction)
+			} else {
+				input.SaltToFumeFraction = 0
+			}
+		}
+	}
+	if setFlags["salt-fume-fraction"] {
+		input.SaltToFumeFraction = *f.saltFumeFraction
+		if !setFlags["chlorine-hcl-fraction"] {
+			input.SaltToHClFraction = 0
+		}
+	}
+	if setFlags["salting-window-hours"] {
+		input.SaltingWindowHours = *f.saltingWindowHours
+	}
+	if setFlags["total-salt-lbs"] {
+		input.TotalSaltLbs = *f.totalSaltLbs
+		if !setFlags["salting-window-hours"] && input.SaltingWindowHours <= 0 && !setFlags["salt-rate"] {
+			input.SaltingWindowHours = model.DefaultSaltingWindowHours
+		}
+		if !setFlags["salt-rate"] {
+			input.SaltRateLbsPerHr = 0
+		}
+	}
+	if setFlags["salting-start-cone"] {
+		input.SaltingStartCone = strings.TrimSpace(*f.saltingStartCone)
+	}
+	if setFlags["salt-charge-lbs"] {
+		input.SaltChargeMassLbs = *f.saltChargeLbs
+		if !setFlags["salt-rate"] && !setFlags["total-salt-lbs"] {
+			input.SaltRateLbsPerHr = 0
+		}
+	}
+	if setFlags["salt-charge-interval-min"] {
+		input.SaltChargeIntervalMin = *f.saltChargeIntervalMin
 	}
 	return input
 }
@@ -318,37 +384,46 @@ func printDesignSummary(w io.Writer, d model.ScrubberDesign) {
 		d.Quench.AdiabaticSatTemp.Fahrenheit(), d.Quench.AdiabaticSatTemp,
 		d.Quench.OutletTemp.Fahrenheit(), d.Quench.DewPoint.Fahrenheit())
 	sh := d.Quench.SprayHardware
-	fmt.Fprintf(w, "  Spray Water & Hardware    : %.2f GPM evap | mode=%s header %.2f GPM max (%.2f primary + %.2f trim; floor %.2fx, steady %.2fx, max %.2fx) | trips %.2f GPM sw / %.2f GPM hw\n",
+	fmt.Fprintf(w, "  Spray Water & Hardware    : %.2f GPM evap | mode=%s header %.2f GPM max (%.2f primary + %.2f trim; floor %.2fx, steady %.2fx, max %.2fx) | trips %.2f GPM sw / %s\n",
 		d.Quench.EvaporatedWaterGPM, sh.SprayMode, sh.HeaderCapacityGPM, sh.PrimaryUnvalvedGPM, sh.TrimMaxGPM,
-		sh.FloorMultipleOfEvap, sh.SteadyMultipleOfEvap, sh.MaxMultipleOfEvap, sh.SoftwareTripGPM, sh.HardwareSwitchGPM)
+		sh.FloorMultipleOfEvap, sh.SteadyMultipleOfEvap, sh.MaxMultipleOfEvap, sh.SoftwareTripGPM, sh.FormatSwitchShort())
 	fmt.Fprintf(w, "  Geometry & dP             : D=%.3f m (%.1f in) x H=%.3f m (%.2f ft) | dP=%.2f inWC (%.0f Pa)\n\n",
 		d.Quench.TowerDiameter, d.Quench.TowerDiameter.Inches(),
 		d.Quench.TowerHeight, d.Quench.TowerHeight.Feet(),
 		d.Quench.PressureDropInWC, d.Quench.PressureDrop)
 
 	fmt.Fprintf(w, "Stage 2 - Wet Venturi Scrubber (%s)\n", d.Venturi.Material)
-	fmt.Fprintf(w, "  Throat & Spray            : D_th=%.3f m (%.2f in) | v_th=%.1f m/s | L/G=%.4f (%.2f GPM) | mode=%s (d_32=%.1f um, L*=%.2f)\n",
+	fmt.Fprintf(w, "  Throat & Spray            : D_th=%.3f m (%.2f in) | v_th=%.1f m/s | L/G=%.4f (core %.5f @ %.0f%% wall film; %.2f GPM) | mode=%s (d_32=%.1f um, l_t=%.2f)\n",
 		d.Venturi.ThroatDiameter, d.Venturi.ThroatDiameter.Inches(),
-		d.Venturi.ThroatVelocity, d.Venturi.LGRatio, d.Venturi.LiquidFlowGPM,
+		d.Venturi.ThroatVelocity, d.Venturi.LGRatio, d.Venturi.CoreLGRatio, d.Venturi.WallFilmFraction*100.0, d.Venturi.LiquidFlowGPM,
 		d.Venturi.AtomizationMode, d.Venturi.DropletDiameter.Microns(), d.Venturi.DimensionlessThroatLength)
-	fmt.Fprintf(w, "  Yung-Calvert Finite d50   : NaCl fume %.3f um | Wood ash %.3f um | Wood smoke (f=0.25) %.3f um\n",
-		d.Venturi.CutDiameterD50Microns, d.Venturi.WoodAshCutDiameterD50Microns, d.Venturi.WoodSmokeCutDiameterD50Microns)
-	fmt.Fprintf(w, "  Overall Capture & dP      : NaCl %.1f%% (%.1f-%.1f%% PSD) | Wood ash %.1f%% | Wood smoke PM2.5 %.1f%% (%.1f%% MOUDI low) | dP=%.2f inWC (%.0f Pa)\n\n",
+	fmt.Fprintf(w, "  Yung-Calvert Eq. 5-45 d50 : NaCl fume %.3f um (%.3f um zero-film) | Wood ash %.3f um | Wood smoke (no f) %.3f um\n",
+		d.Venturi.CutDiameterD50Microns, d.Venturi.ZeroFilmCutDiameterD50Microns, d.Venturi.WoodAshCutDiameterD50Microns, d.Venturi.WoodSmokeCutDiameterD50Microns)
+	fmt.Fprintf(w, "  Overall Capture & dP      : NaCl %.1f%% (%.1f-%.1f%% PSD; %.1f%% zero-film ceiling) | Wood ash %.1f%% | Wood smoke PM2.5 %.1f%% (%.1f%% MOUDI low) | dP=%.2f inWC (%.0f Pa)\n",
 		d.Venturi.OverallNaClFumeEfficiency*100.0, d.Venturi.NaClCaptureLowEfficiency*100.0, d.Venturi.NaClCaptureHighEfficiency*100.0,
+		d.Venturi.ZeroFilmNaClEfficiency*100.0,
 		d.Venturi.OverallWoodAshEfficiency*100.0, d.Venturi.OverallWoodSmokePM25Efficiency*100.0, d.Venturi.WoodSmokeCaptureKleemanLowEfficiency*100.0,
 		d.Venturi.PressureDropInWC, d.Venturi.PressureDrop)
+	fmt.Fprintf(w, "  Pilot-Test Basis Note     : EPA-600/2-77-172 Eq. 5-45 zero-film theory predicts cut diameters ~20%% smaller than measured in Parker, Le & Calvert (1982) & Rudnick et al. (1986) pilot tests; %.0f%% annular wall-film bypass (Viswanathan 1997 / Pulley 1997) accounts for small-throat film loss.\n\n",
+		d.Venturi.WallFilmFraction*100.0)
 
 	fmt.Fprintf(w, "Stage 3 - Packed-Bed HCl Absorber & Demister (%s)\n", d.PackedBed.Material)
 	fmt.Fprintf(w, "  Column & Packing          : D=%.3f m (%.1f in) x H=%.3f m (%.2f ft) | Z_pack=%.3f m (%s)\n",
 		d.PackedBed.ColumnDiameter, d.PackedBed.ColumnDiameter.Inches(),
 		d.PackedBed.ColumnHeight, d.PackedBed.ColumnHeight.Feet(),
 		d.PackedBed.PackingHeight, d.PackedBed.PackingSpec)
-	fmt.Fprintf(w, "  Hydraulics & HCl Removal  : %.1f%% of flood (%s, D/d_p=%.1f) | HCl %.2f%% (%.0f -> %.1f ppm salting-window avg; Onda central/+30%% maldistribution band %.1f-%.1f ppm, basis=%s, HTU=%.2f m, a_w/a_t=%.0f%%, Stage 2 pre-scrub ~%.0f%%) | NaHCO3 %.2f kg/hr | Recirc %.2f GPM\n",
+	preScrubClause := ""
+	if d.Input.CreditUpstreamHClPreScrub {
+		preScrubClause = fmt.Sprintf(", Stage 2 unvalidated pre-scrub estimate ~%.0f%% credited", d.PackedBed.UpstreamHClPreScrubEfficiency*100.0)
+	}
+	fmt.Fprintf(w, "  Hydraulics & HCl Removal  : %.1f%% of flood (%s, D/d_p=%.1f) | HCl %.2f%% (%.0f -> %.1f ppm salting-window avg; Onda central/+30%% maldistribution band %.1f-%.1f ppm, basis=%s, HTU=%.2f m [Billet-Schultes 1999 25mm PP Pall %.2f m], a_w/a_t=%.0f%%%s) | NaHCO3 %.2f kg/hr | Recirc %.2f GPM (%.1f vs %.1f m3/(m2*h) Perry's Table 14-16 MWR)\n",
 		d.PackedBed.PercentOfFlood, d.PackedBed.FloodingBasis, d.PackedBed.ColumnToPackingRatio,
 		d.PackedBed.HClRemovalEfficiency*100.0, d.PackedBed.HClInletPPM, d.PackedBed.HClOutletPPM,
 		d.PackedBed.HClOutletCentralPPM, d.PackedBed.HClOutletPlus30PPM, d.PackedBed.HTUBasis,
-		float64(d.PackedBed.HTU), d.PackedBed.WettedAreaFraction*100.0, d.PackedBed.UpstreamHClPreScrubEfficiency*100.0,
-		d.PackedBed.NaHCO3ConsumptionKgPerHr, d.PackedBed.RecirculationFlowGPM)
+		float64(d.PackedBed.HTU), float64(d.PackedBed.HTUBilletSchultes), d.PackedBed.WettedAreaFraction*100.0, preScrubClause,
+		d.PackedBed.NaHCO3ConsumptionKgPerHr, d.PackedBed.RecirculationFlowGPM,
+		d.PackedBed.LiquidFluxM3M2Hr, d.PackedBed.PerrysMWRM3M2Hr)
+	fmt.Fprintf(w, "  HTU & Diffusivity Basis   : Onda et al. (1968) fitted ceramic/glass/PVC/paraffin-coated Raschig rings, Berl saddles, spheres & rods (no PP or Pall rings; iPP sigma_c=30.8 mN/m default vs Billet & Schultes 1999 measured 25mm PP Pall C_V=0.446); Brokaw (1969) HCl-N2 p*D vs Tang, Cox & Kalberer (2014, Table 6) across 296-523 K: 296K 131.9 vs 118 (+11.8%%), 324K 155.6 vs 132 (+17.8%%), 373K 200.4 vs 198 (+1.2%%), 423K 250.5 vs 259 (-3.3%%), 474K 305.9 vs 318 (-3.8%%), 523K 363.1 vs 370 (-1.9%%) Torr*cm2/s (HCl-H2O pair unmeasured).\n")
 	fmt.Fprintf(w, "  Pressure Drop             : Bed %.2f inWC + Demister %.2f inWC = %.2f inWC (%.0f Pa)\n\n",
 		d.PackedBed.BedPressureDrop.InWC(), d.PackedBed.DemisterPressureDrop.InWC(),
 		d.PackedBed.TotalPressureDropInWC, d.PackedBed.TotalPressureDrop)
@@ -362,6 +437,30 @@ func printDesignSummary(w io.Writer, d model.ScrubberDesign) {
 	fmt.Fprintf(w, "  Power & Wheel             : %.2f shaft HP (%.2f HP cold start) -> %.2f HP motor (eta %.0f%%) | Wheel %.3f m (%.1f in) @ %.0f RPM\n\n",
 		d.Blower.ShaftPowerHP, d.Blower.ColdStartupShaftPowerHP, d.Blower.RecommendedMotorHP, d.Blower.Efficiency*100.0,
 		d.Blower.WheelDiameter, d.Blower.WheelDiameter.Inches(), d.Blower.OperatingRPM)
+
+	if d.Emissions.SaltFeedLbsPerHr > 0 {
+		coneLabel := ""
+		if d.Emissions.SaltingStartCone != "" {
+			coneLabel = ", start " + d.Emissions.SaltingStartCone
+		}
+		fmt.Fprintf(w, "Stack Mass Emissions (%s | %.2f lbs/hr NaCl = %.1f lbs over %.1f hr%s | %.1f dscm/hr dry @ 20 C, 101.325 kPa)\n",
+			d.Emissions.AveragingBasis, d.Emissions.SaltFeedLbsPerHr, d.Emissions.TotalSaltLbs, d.Emissions.SaltingWindowHours, coneLabel, d.Emissions.DryStandardFlowDSCMPerHr)
+		fmt.Fprintf(w, "  Active Split (%.0f/%.0f)      : HCl %.2f g/hr (%.1f mg/dscm, %.2f ppm wet) | NaCl fume %.1f g/hr (%.0f mg/dscm [%.1f g/hr zero-film])\n",
+			d.Emissions.Active.NaClFumeFraction*100.0, d.Emissions.Active.HClFraction*100.0,
+			d.Emissions.Active.HClStackGramsPerHr, d.Emissions.Active.HClStackMgPerDSCM, d.Emissions.Active.HClStackPPM,
+			d.Emissions.Active.NaClFumeStackGramsPerHr, d.Emissions.Active.NaClFumeStackMgPerDSCM, d.Emissions.Active.ZeroFilmNaClStackGramsPerHr)
+		fmt.Fprintf(w, "  90/10 Empirical Default   : HCl %.2f g/hr (%.1f mg/dscm, %.2f ppm wet) | NaCl fume %.1f g/hr (%.0f mg/dscm)\n",
+			d.Emissions.Bound90_10.HClStackGramsPerHr, d.Emissions.Bound90_10.HClStackMgPerDSCM, d.Emissions.Bound90_10.HClStackPPM,
+			d.Emissions.Bound90_10.NaClFumeStackGramsPerHr, d.Emissions.Bound90_10.NaClFumeStackMgPerDSCM)
+		fmt.Fprintf(w, "  96/4 High-Fume Bound      : HCl %.2f g/hr (%.1f mg/dscm, %.2f ppm wet) | NaCl fume %.1f g/hr (%.0f mg/dscm)\n",
+			d.Emissions.Bound96_4.HClStackGramsPerHr, d.Emissions.Bound96_4.HClStackMgPerDSCM, d.Emissions.Bound96_4.HClStackPPM,
+			d.Emissions.Bound96_4.NaClFumeStackGramsPerHr, d.Emissions.Bound96_4.NaClFumeStackMgPerDSCM)
+		if d.Emissions.BatchChargePeakMultiplier > 1.01 {
+			fmt.Fprintf(w, "  Batch-Packet Peak (~%.1fx) : HCl %.2f g/hr | NaCl fume %.1f g/hr (transient post-charge burst)\n",
+				d.Emissions.BatchChargePeakMultiplier, d.Emissions.PeakHClStackGramsPerHr, d.Emissions.PeakNaClFumeStackGramsPerHr)
+		}
+		fmt.Fprintf(w, "  Research & Tuning Note    : %s\n\n", d.Emissions.ResearchNote)
+	}
 
 	fmt.Fprintf(w, "Skid Envelope               : L=%.2f m x W=%.2f m x H=%.2f m (%.1f x %.1f x %.1f ft) | Duct D=%.3f m (%.1f in) | Area=%.2f m2\n",
 		d.Envelope.Length, d.Envelope.Width, d.Envelope.Height,
@@ -594,7 +693,7 @@ func bindStudioOptionFlags(fs *flag.FlagSet) studioOptionFlags {
 		saltingHours:              fs.Float64("salting-hours", 0, "Active peak salting window in hours (e.g. 2-4 hrs for salt mode)"),
 		alignment:                 fs.String("alignment", "", "Stage alignment: inline_id_blower or eductor_dry_fan"),
 		bedLayout:                 fs.String("bed-layout", "", "Stage 3 packed-bed layout: single_column or parallel_manifold"),
-		parallelPipeIn:            fs.Float64("parallel-pipe-in", 0, "Shell-less parallel manifold pipe size in inches: 2, 3, or 4"),
+		parallelPipeIn:            fs.Float64("parallel-pipe-in", 0, "Shell-less parallel manifold pipe size in inches: 2, 3, 4, or 8"),
 		venturiLayout:             fs.String("venturi-layout", "", "Stage 2 venturi layout: single_throat or parallel_mini_venturis"),
 		compact:                   fs.Bool("compact", false, "Use compact U-turn folded skid footprint"),
 		controls:                  fs.String("controls", "", "Control tier: rpi_modbus or electromechanical_only"),
@@ -715,8 +814,11 @@ func applySizingToProject(proj studio.StudioProject, sf sizingFlags, setFlags ma
 	if setFlags["credit-upstream-hcl"] {
 		proj.CreditUpstreamHClPreScrub = proj.Input.CreditUpstreamHClPreScrub
 	}
-	if setFlags["salt-rate"] {
-		if *sf.saltRate > 0 {
+	if setFlags["salting-window-hours"] && *sf.saltingWindowHours > 0 {
+		proj.SaltingHours = *sf.saltingWindowHours
+	}
+	if setFlags["salt-rate"] || setFlags["total-salt-lbs"] || setFlags["salt-charge-lbs"] {
+		if proj.Input.EffectiveSaltRateLbsPerHr() > 0 {
 			proj.VaporGlazeMode = studio.VaporGlazeSalt
 		} else if proj.VaporGlazeMode == studio.VaporGlazeSalt {
 			proj.VaporGlazeMode = studio.VaporGlazeNone
@@ -1110,6 +1212,9 @@ func runDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	}
 	if setFlags["latch-file"] {
 		dcfg.Control.LatchStatePath = strings.TrimSpace(*latchFile)
+	}
+	if *resetLatch && strings.TrimSpace(dcfg.Control.LatchStatePath) == "" {
+		return fmt.Errorf("cannot reset interlock latch: resolved latch_state_path is empty (set control.latch_state_path in config or pass --latch-file)")
 	}
 
 	hal, closer, err := openControlHAL(dcfg)

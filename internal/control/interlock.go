@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -15,8 +16,11 @@ import (
 )
 
 const (
-	defaultDamperOpenTransitTimeout  = 30 * time.Second  // Belimo NFB24-SR-S < 20 s spring-return open + 10 s margin
-	defaultDamperCloseTransitTimeout = 180 * time.Second // Belimo NFB24-SR-S ~150 s motor drive close + 30 s margin
+	// Belimo NFB24-SR-S technical data sheet (2025-12-23):
+	//   - Fail-safe spring return: < 20 s @ -20...50 C, < 60 s @ -30 C (65 s grace covers -30 C cold winter operation).
+	//   - Motor running time: 95 s / 90 deg (180 s grace covers full 95 s stroke + linkage/power-up margin).
+	defaultDamperOpenTransitTimeout  = 65 * time.Second
+	defaultDamperCloseTransitTimeout = 180 * time.Second
 )
 
 type persistedLatchState struct {
@@ -32,13 +36,14 @@ func isFinite(v float64) bool {
 
 // InterlockState is an immutable snapshot of the fail-safe interlock state machine.
 type InterlockState struct {
-	BypassDamperOpen bool
-	AlarmLatched     bool
-	TripReason       string
-	FaultActive      bool
-	ActiveFault      string
-	PHWarning        bool
-	PHWarningDetail  string
+	BypassDamperOpen  bool
+	AlarmLatched      bool
+	TripReason        string
+	FaultActive       bool
+	ActiveFault       string
+	PHWarning         bool
+	PHWarningDetail   string
+	LatchPersistError string
 }
 
 // Interlock enforces hard fail-safe bypass-damper latching based on model.SafetyLimits.
@@ -56,6 +61,7 @@ type Interlock struct {
 	phWarningDetail     string
 	hasEvaluated        bool
 	latchPath           string
+	latchPersistErr     string
 	hasHeartbeat        bool
 	lastHeartbeat       uint16
 	lastHeartbeatChange time.Time
@@ -93,6 +99,7 @@ func (i *Interlock) BindLatchFile(path string) error {
 		}
 		i.latched = true
 		i.tripReason = model.TripLatchCorrupt
+		i.latchPersistErr = err.Error()
 		i.damperExpectedOpen = true
 		return nil
 	}
@@ -117,6 +124,7 @@ func (i *Interlock) BindLatchFile(path string) error {
 
 func (i *Interlock) persistLatchLocked(now time.Time) error {
 	if i.latchPath == "" {
+		i.latchPersistErr = ""
 		return nil
 	}
 	if now.IsZero() {
@@ -128,7 +136,14 @@ func (i *Interlock) persistLatchLocked(now time.Time) error {
 		TripReason: i.tripReason,
 		UpdatedAt:  now.UTC(),
 	}
-	return writeLatchFileAtomic(i.latchPath, st)
+	if err := writeLatchFileAtomic(i.latchPath, st); err != nil {
+		i.latchPersistErr = err.Error()
+		log.Printf("kilnscrub interlock: failed to persist latch state (latched=%v, reason=%q) to %q: %v",
+			i.latched, i.tripReason, i.latchPath, err)
+		return err
+	}
+	i.latchPersistErr = ""
+	return nil
 }
 
 func writeLatchFileAtomic(path string, st persistedLatchState) error {
@@ -168,6 +183,7 @@ func writeLatchFileAtomic(path string, st persistedLatchState) error {
 		return fmt.Errorf("close temp latch file: %w", err)
 	}
 	_ = os.Chmod(tmpName, 0o640)
+	preserveLatchOwner(tmpName, path, dir)
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("rename latch file to %q: %w", path, err)
 	}
@@ -304,13 +320,14 @@ func (i *Interlock) Limits() model.SafetyLimits {
 
 func (i *Interlock) stateLocked() InterlockState {
 	return InterlockState{
-		BypassDamperOpen: i.latched,
-		AlarmLatched:     i.latched,
-		TripReason:       i.tripReason,
-		FaultActive:      i.faultActive,
-		ActiveFault:      i.activeFaultReason,
-		PHWarning:        i.phWarning,
-		PHWarningDetail:  i.phWarningDetail,
+		BypassDamperOpen:  i.latched,
+		AlarmLatched:      i.latched,
+		TripReason:        i.tripReason,
+		FaultActive:       i.faultActive,
+		ActiveFault:       i.activeFaultReason,
+		PHWarning:         i.phWarning,
+		PHWarningDetail:   i.phWarningDetail,
+		LatchPersistError: i.latchPersistErr,
 	}
 }
 
@@ -382,7 +399,7 @@ func (i *Interlock) detectHardFaultLocked(readings model.SensorReadings, readErr
 	}
 
 	// 5. Optional Belimo -S auxiliary damper blade proof-switch check with asymmetric transit grace timers:
-	// 30 s grace when opening on spring-return (< 20 s nominal), 180 s grace when closing via motor (~150 s nominal).
+	// 65 s grace when opening on spring-return (< 20 s @ >= -20 C, < 60 s @ -30 C), 180 s grace when closing via motor (95 s / 90 deg nominal).
 	if readings.BypassDamperOpen != nil {
 		wantOpen := i.latched
 		if wantOpen != i.damperExpectedOpen {

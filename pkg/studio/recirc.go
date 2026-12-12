@@ -152,7 +152,10 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 	capturedFumeMolS := 0.0
 	if saltRateLbsHr > 0 && fFume > 0 {
 		totalSaltMolS := float64(model.LbsPerHrToKgPerSec(saltRateLbsHr)) / 0.0584428
-		fumeEff := design.Venturi.OverallNaClFumeEfficiency
+		fumeEff := design.Emissions.Active.NaClFumeTotalCaptureFraction
+		if fumeEff <= 0 {
+			fumeEff = design.Venturi.OverallNaClFumeEfficiency
+		}
 		if fumeEff <= 0 {
 			fumeEff = 0.70
 		}

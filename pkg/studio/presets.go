@@ -771,6 +771,9 @@ func (p StudioProject) EffectiveSaltingHours() float64 {
 		return 0.0
 	}
 	hrs := p.SaltingHours
+	if hrs <= 0 && p.Input.SaltingWindowHours > 0 {
+		hrs = p.Input.SaltingWindowHours
+	}
 	if hrs <= 0 {
 		hrs = 3.0
 	}
@@ -788,6 +791,8 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 	switch p.VaporGlazeMode {
 	case VaporGlazeNone, VaporGlazeSoda:
 		in.SaltRateLbsPerHr = 0.0
+		in.TotalSaltLbs = 0.0
+		in.SaltingWindowHours = 0.0
 		in.SaltChargeMassLbs = 0.0
 		in.SaltChargeIntervalMin = 0.0
 		switch in.FuelType {
@@ -803,6 +808,9 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 			in.FuelType = model.FuelBiomassAg
 		}
 	case VaporGlazeSalt:
+		if in.SaltingWindowHours <= 0 && p.SaltingHours > 0 {
+			in.SaltingWindowHours = p.EffectiveSaltingHours()
+		}
 		switch in.FuelType {
 		case "":
 			in.FuelType = model.FuelWoodSalt
@@ -835,10 +843,13 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 	if !p.IsLocalCeramic() {
 		switch p.PackingMediaOption {
 		case PackingMediaDIYCeramicRings:
-			in.PackingName = `3/4" Potter-Extruded Thin-Wall Stoneware Raschig Rings`
-			in.PackingDiameter = model.InchesToMeters(0.75)
-			in.PackingVoidage = 0.70
-			in.PackingFactor = 620.0
+			// Unmeasured potter-extruded stoneware rings modeled conservatively with Perry's 8th Ed.
+			// Table 14-13 textbook 1" (25 mm) ceramic Raschig ring constants (F_p = 587 m^-1, eps = 0.74, a_p = 190 m^-1; D11).
+			in.PackingName = `1" Potter-Extruded Stoneware Ceramic Raschig Rings (Perry's Table 14-13 surrogate)`
+			in.PackingDiameter = model.InchesToMeters(1.0)
+			in.PackingVoidage = 0.74
+			in.PackingFactor = 587.0
+			in.PackingSpecificArea = 190.0
 		case PackingMediaAquacultureBioballs:
 			in.PackingName = `1.125" High-Surface Aquaculture PP Bio-Balls`
 			in.PackingDiameter = model.InchesToMeters(1.125)
@@ -1058,8 +1069,8 @@ func (p StudioProject) Validate() error {
 			BlowerDriveIndustrialRadialVFD, BlowerDriveRegenSideChannel, BlowerDriveDualBypassBlowers,
 			BlowerDriveCompressorAirAtomize, BlowerDriveCompressorEductor, p.BlowerDriveOption)
 	}
-	if !isFinite(p.ParallelPipeSizeIn) || (p.ParallelPipeSizeIn != 0 && p.ParallelPipeSizeIn != 2.0 && p.ParallelPipeSizeIn != 3.0 && p.ParallelPipeSizeIn != 4.0) {
-		return fmt.Errorf("parallel_pipe_size_in must be 0, 2, 3, or 4, got %v", p.ParallelPipeSizeIn)
+	if !isFinite(p.ParallelPipeSizeIn) || (p.ParallelPipeSizeIn != 0 && p.ParallelPipeSizeIn != 2.0 && p.ParallelPipeSizeIn != 3.0 && p.ParallelPipeSizeIn != 4.0 && p.ParallelPipeSizeIn != 8.0) {
+		return fmt.Errorf("parallel_pipe_size_in must be 0, 2, 3, 4, or 8, got %v", p.ParallelPipeSizeIn)
 	}
 	switch p.PackingMediaOption {
 	case "", PackingMediaPPPallRings, PackingMediaAquacultureBioballs, PackingMediaDIYCeramicRings:

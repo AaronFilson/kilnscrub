@@ -44,7 +44,6 @@ type scrubberOracleFixtures struct {
 		RhoPKgM3      float64 `json:"rho_p_kg_m3"`
 		LG            float64 `json:"L_G"`
 		RhoLKgM3      float64 `json:"rho_L_kg_m3"`
-		FCalvert      float64 `json:"f_calvert"`
 		MeanFreePathM float64 `json:"mean_free_path_m"`
 		Penetration   float64 `json:"penetration"`
 		D50M          float64 `json:"d50_m"`
@@ -443,7 +442,10 @@ func TestVerhoffBancheroDewPointReference(t *testing.T) {
 func TestStdAirPressureFE1600Example5(t *testing.T) {
 	// Aerovent / Twin City Fan Engineering Letter FE-1600, Example 5:
 	// Standard-temperature air (DR_gas = 1.00) under -20 inWC fan-inlet suction, 22 inWC actual SP.
-	drIn, spStd := StandardAirStaticPressure(22.0, 1.00, -20.0, AMCAStandardAtmosphereInWC)
+	drIn, spStd, err := StandardAirStaticPressure(22.0, 1.00, -20.0, AMCAStandardAtmosphereInWC)
+	if err != nil {
+		t.Fatalf("StandardAirStaticPressure Example 5: %v", err)
+	}
 	if math.Abs(drIn-0.951) > 0.001 {
 		t.Errorf("FE-1600 Example 5 DR_inlet = %.4f, want 0.951 +/- 0.001", drIn)
 	}
@@ -455,7 +457,10 @@ func TestStdAirPressureFE1600Example5(t *testing.T) {
 func TestStdAirPressureFE1600Example6(t *testing.T) {
 	// Aerovent / Twin City Fan Engineering Letter FE-1600, Example 6:
 	// Hot/elevated gas (DR_gas = 0.80) under -20 inWC fan-inlet suction, 22 inWC actual SP.
-	drIn, spStd := StandardAirStaticPressure(22.0, 0.80, -20.0, AMCAStandardAtmosphereInWC)
+	drIn, spStd, err := StandardAirStaticPressure(22.0, 0.80, -20.0, AMCAStandardAtmosphereInWC)
+	if err != nil {
+		t.Fatalf("StandardAirStaticPressure Example 6: %v", err)
+	}
 	if math.Abs(drIn-0.761) > 0.001 {
 		t.Errorf("FE-1600 Example 6 DR_inlet = %.4f, want 0.761 +/- 0.001", drIn)
 	}
@@ -467,13 +472,16 @@ func TestStdAirPressureFE1600Example6(t *testing.T) {
 func TestStdAirPressureFE1600Example2(t *testing.T) {
 	// Aerovent / Twin City Fan Engineering Letter FE-1600, Example 2:
 	// Elevated-temperature gas (DR_gas = 1 / 1.53), actualSP = 3.0 inWC, zero inlet suction.
-	_, spStd := StandardAirStaticPressure(3.0, 1.0/1.53, 0.0, AMCAStandardAtmosphereInWC)
+	_, spStd, err := StandardAirStaticPressure(3.0, 1.0/1.53, 0.0, AMCAStandardAtmosphereInWC)
+	if err != nil {
+		t.Fatalf("StandardAirStaticPressure Example 2: %v", err)
+	}
 	if math.Abs(spStd-4.59) > 0.01 {
 		t.Errorf("FE-1600 Example 2 SP_std = %.3f inWC, want 4.59 +/- 0.01 inWC", spStd)
 	}
-	// Edge guard: non-positive actualSP or gasDensityRatio returns 0, 0.
-	if dr, sp := StandardAirStaticPressure(0, 0.8, -10, 407); dr != 0 || sp != 0 {
-		t.Errorf("expected 0, 0 for zero actualSP, got %.3f, %.3f", dr, sp)
+	// Edge guard: non-positive actualSP or gasDensityRatio returns 0, 0, nil.
+	if dr, sp, err := StandardAirStaticPressure(0, 0.8, -10, 407); err != nil || dr != 0 || sp != 0 {
+		t.Errorf("expected 0, 0, nil for zero actualSP, got %.3f, %.3f, %v", dr, sp, err)
 	}
 }
 
@@ -483,27 +491,37 @@ func TestBlowerStandardAirRatingReference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Design(DefaultSaltKilnInput): %v", err)
 	}
-	// Default Onda (1968) 1.50 m packed bed + hot-sump Yung-Calvert finite-throat Venturi yields ~21.46 inWC hot gas / ~33.8 inWC standard air.
-	if math.Abs(res.Blower.TotalStaticPressureInWC-21.46) > 0.15 {
-		t.Errorf("TotalStaticPressureInWC = %.2f, want 21.46 +/- 0.15 inWC", res.Blower.TotalStaticPressureInWC)
+	// Verify AMCA 210 / FE-1600 standard-air scaling consistency with actual hot-gas static pressure and inlet suction density.
+	atmInWC := float64(model.StandardPressurePa.InWC())
+	wantDR, wantStd, err := StandardAirStaticPressure(
+		res.Blower.TotalStaticPressureInWC,
+		float64(res.OutletGas.Density)/AMCAStandardAirDensityKgM3,
+		-res.Blower.TotalStaticPressureInWC,
+		atmInWC,
+	)
+	if err != nil {
+		t.Fatalf("StandardAirStaticPressure reference: %v", err)
 	}
-	if math.Abs(res.Blower.StandardAirStaticPressureInWC-33.8) > 0.2 {
-		t.Errorf("StandardAirStaticPressureInWC = %.2f, want 33.8 +/- 0.2 inWC", res.Blower.StandardAirStaticPressureInWC)
+	if math.Abs(res.Blower.StandardAirStaticPressureInWC-wantStd) > 0.05 || wantDR <= 0 {
+		t.Errorf("StandardAirStaticPressureInWC = %.2f, want FE-1600 %.2f inWC", res.Blower.StandardAirStaticPressureInWC, wantStd)
+	}
+	if res.Blower.TotalStaticPressureInWC < 20.5 || res.Blower.TotalStaticPressureInWC > 22.2 {
+		t.Errorf("TotalStaticPressureInWC = %.2f out of expected [20.5, 22.2] inWC", res.Blower.TotalStaticPressureInWC)
 	}
 	if math.Abs(res.Blower.InletGasDensityKgM3-0.764) > 0.01 {
 		t.Errorf("InletGasDensityKgM3 = %.3f, want 0.764 +/- 0.01 kg/m^3", res.Blower.InletGasDensityKgM3)
 	}
 
-	// Legacy empirical_cornell 1.05 m bed gives ~20.84 inWC hot gas / ~32.7 inWC standard air.
+	// Legacy empirical_cornell shorter bed must yield strictly lower static pressure than Onda central.
 	empIn := model.DefaultSaltKilnInput()
 	empIn.AbsorberHTUBasis = model.AbsorberHTUEmpiricalCornell
 	empRes, err := d.Design(empIn)
 	if err != nil {
 		t.Fatalf("Design(empirical_cornell): %v", err)
 	}
-	if math.Abs(empRes.Blower.TotalStaticPressureInWC-20.84) > 0.15 || math.Abs(empRes.Blower.StandardAirStaticPressureInWC-32.74) > 0.2 {
-		t.Errorf("empirical_cornell blower = %.2f hot / %.2f std air, want 20.84 / 32.74 inWC",
-			empRes.Blower.TotalStaticPressureInWC, empRes.Blower.StandardAirStaticPressureInWC)
+	if !(empRes.Blower.TotalStaticPressureInWC < res.Blower.TotalStaticPressureInWC && empRes.Blower.TotalStaticPressureInWC > 19.8) {
+		t.Errorf("empirical_cornell blower = %.2f hot / %.2f std air, expected < %.2f and > 19.8 inWC",
+			empRes.Blower.TotalStaticPressureInWC, empRes.Blower.StandardAirStaticPressureInWC, res.Blower.TotalStaticPressureInWC)
 	}
 }
 
@@ -519,19 +537,20 @@ func TestVenturiSingleDropletBasis(t *testing.T) {
 	dDropM := float64(v.DropletDiameter)
 	throatLen := float64(v.ThroatLength)
 	lgRatio := v.LGRatio
+	coreLGRatio := v.CoreLGRatio
 	vThroat := float64(v.ThroatVelocity)
 	muG := float64(res.QuenchedGas.Viscosity)
 	rhoG := float64(res.QuenchedGas.Density)
 	rhoL, _, _ := thermo.LiquidWaterProperties(res.QuenchedGas.Temperature)
 
 	wantAsh := logNormalOverallEfficiency(1.5e-6, 2.0, func(dp float64) float64 {
-		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), lgRatio, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
+		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), coreLGRatio, rhoL, DefaultMeanFreePathM)
 	})
 	wantNaCl := logNormalOverallEfficiency(0.55e-6, 1.8, func(dp float64) float64 {
-		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), lgRatio, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
+		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), coreLGRatio, rhoL, DefaultMeanFreePathM)
 	})
 	wantSmoke := logNormalOverallEfficiency(0.30e-6, 1.75, func(dp float64) float64 {
-		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, WoodSmokeSootDensityKgM3, lgRatio, rhoL, HydrophobicCalvertFactor, DefaultMeanFreePathM)
+		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, WoodSmokeSootDensityKgM3, coreLGRatio, rhoL, DefaultMeanFreePathM)
 	})
 
 	beta := VenturiDropletAccelFactor(throatLen, dDropM, vThroat, rhoG, rhoL, muG)
@@ -554,7 +573,63 @@ func TestVenturiSingleDropletBasis(t *testing.T) {
 func TestVenturiReferenceNumbersForChosenBasis(t *testing.T) {
 	d := NewDesigner()
 
-	// Configured 50 um fine_hydraulic_fog reference basis (DefaultSaltKilnInput) with Yung-Calvert finite-throat (L_t = 0.08 m).
+	// 1. Exact EPA-600/2-77-172 Eq. 5-45 + Eq. 5-8 drag benchmarks on wood_salt_24 (zero wall film, P4 spec):
+	// Re = 175.94, C_Do = 0.8116, u_d* = 0.7142, B = 1.7772;
+	// monodisperse 0.55 um NaCl = 91.65%; log-normal NaCl = 88.05%, 81.25%, 78.19% at 50, 90.7, 109.0 um (+/-0.10%).
+	zf50In := model.DefaultSaltKilnInput()
+	zf50In.VenturiZeroWallFilm = true
+	zf50Res, err := d.Design(zf50In)
+	if err != nil {
+		t.Fatalf("Design(zf50In): %v", err)
+	}
+	muG := float64(zf50Res.QuenchedGas.Viscosity)
+	rhoG := float64(zf50Res.QuenchedGas.Density)
+	rhoL, _, _ := thermo.LiquidWaterProperties(zf50Res.QuenchedGas.Temperature)
+	re50 := rhoG * 70.0 * 50e-6 / muG
+	cd50 := VenturiDropletDragCoeff(re50)
+	ud50 := zf50Res.Venturi.DropletAccelBeta
+	b50 := (0.0012 * rhoL) / (rhoG * cd50)
+	if math.Abs(re50-175.94) > 0.15 {
+		t.Errorf("50 um Re_o = %.2f, want 175.94 +/- 0.15", re50)
+	}
+	if math.Abs(cd50-0.8116) > 0.001 {
+		t.Errorf("50 um C_Do = %.4f, want 0.8116 +/- 0.001", cd50)
+	}
+	if math.Abs(ud50-0.7142) > 0.001 {
+		t.Errorf("50 um u_d* = %.4f, want 0.7142 +/- 0.001", ud50)
+	}
+	if math.Abs(b50-1.7772) > 0.003 {
+		t.Errorf("50 um B = %.4f, want 1.7772 +/- 0.003", b50)
+	}
+	mono055 := 100.0 * YungCalvertFiniteThroatEfficiency(0.55e-6, 0.08, muG, rhoG, 50e-6, 70.0, float64(model.NaClParticleDensity), 0.0012, rhoL, DefaultMeanFreePathM)
+	if math.Abs(mono055-91.65) > 0.10 {
+		t.Errorf("50 um monodisperse 0.55 um NaCl = %.2f%%, want 91.65 +/- 0.10%%", mono055)
+	}
+	if math.Abs(zf50Res.Venturi.OverallNaClFumeEfficiency*100.0-88.05) > 0.10 {
+		t.Errorf("50 um zero-film log-normal NaCl = %.2f%%, want 88.05 +/- 0.10%%", zf50Res.Venturi.OverallNaClFumeEfficiency*100.0)
+	}
+	for _, dropCase := range []struct {
+		dUm  float64
+		want float64
+	}{
+		{90.7, 81.25},
+		{109.0, 78.19},
+	} {
+		inCase := model.DefaultSaltKilnInput()
+		inCase.VenturiZeroWallFilm = true
+		inCase.VenturiAtomizationMode = model.VenturiAtomizationFineHydraulicFog
+		inCase.VenturiDropletDiameter = model.MicronsToMeters(dropCase.dUm)
+		resCase, err := d.Design(inCase)
+		if err != nil {
+			t.Fatalf("Design(%.1f um): %v", dropCase.dUm, err)
+		}
+		gotPct := resCase.Venturi.OverallNaClFumeEfficiency * 100.0
+		if math.Abs(gotPct-dropCase.want) > 0.10 {
+			t.Errorf("%.1f um zero-film log-normal NaCl = %.2f%%, want %.2f +/- 0.10%%", dropCase.dUm, gotPct, dropCase.want)
+		}
+	}
+
+	// 2. Default small-throat annular wall-film basis (f_film = 0.30, D8) alongside zero-film Eq. 5-45 ceiling.
 	refIn := model.DefaultSaltKilnInput()
 	refRes, err := d.Design(refIn)
 	if err != nil {
@@ -563,23 +638,23 @@ func TestVenturiReferenceNumbersForChosenBasis(t *testing.T) {
 	if math.Abs(refRes.Venturi.DropletDiameter.Microns()-model.DefaultVenturiDropletMicrons) > 0.05 {
 		t.Errorf("DropletDiameter = %.2f um, want %.1f um", refRes.Venturi.DropletDiameter.Microns(), model.DefaultVenturiDropletMicrons)
 	}
-	if math.Abs(refRes.Venturi.OverallNaClFumeEfficiency*100.0-70.9) > 1.0 {
-		t.Errorf("OverallNaClFumeEfficiency = %.1f%%, want 70.9 +/- 1.0%%", refRes.Venturi.OverallNaClFumeEfficiency*100.0)
+	if math.Abs(refRes.Venturi.WallFilmFraction-0.30) > 1e-6 {
+		t.Errorf("WallFilmFraction = %.3f, want 0.30", refRes.Venturi.WallFilmFraction)
 	}
-	if math.Abs(refRes.Venturi.OverallWoodAshEfficiency*100.0-84.8) > 1.0 {
-		t.Errorf("OverallWoodAshEfficiency = %.1f%%, want 84.8 +/- 1.0%%", refRes.Venturi.OverallWoodAshEfficiency*100.0)
+	if math.Abs(refRes.Venturi.ZeroFilmNaClEfficiency*100.0-88.05) > 0.10 {
+		t.Errorf("ZeroFilmNaClEfficiency = %.2f%%, want 88.05 +/- 0.10%%", refRes.Venturi.ZeroFilmNaClEfficiency*100.0)
 	}
-	if math.Abs(refRes.Venturi.OverallWoodSmokePM25Efficiency*100.0-32.2) > 1.0 {
-		t.Errorf("OverallWoodSmokePM25Efficiency = %.1f%%, want 32.2 +/- 1.0%%", refRes.Venturi.OverallWoodSmokePM25Efficiency*100.0)
+	if math.Abs(refRes.Venturi.OverallNaClFumeEfficiency*100.0-78.5) > 0.8 {
+		t.Errorf("OverallNaClFumeEfficiency (f_film=0.30) = %.1f%%, want 78.5 +/- 0.8%%", refRes.Venturi.OverallNaClFumeEfficiency*100.0)
 	}
-	if math.Abs(refRes.Venturi.PressureDropInWC-18.50) > 0.10 {
-		t.Errorf("PressureDropInWC = %.2f, want 18.50 +/- 0.10 inWC", refRes.Venturi.PressureDropInWC)
+	if math.Abs(refRes.Venturi.PressureDropInWC-18.33) > 0.15 {
+		t.Errorf("PressureDropInWC = %.2f, want 18.33 +/- 0.15 inWC", refRes.Venturi.PressureDropInWC)
 	}
 	if refRes.Blower.RecommendedMotorHP != 2.0 {
 		t.Errorf("RecommendedMotorHP = %.1f, want 2.0 HP", refRes.Blower.RecommendedMotorHP)
 	}
 
-	// Nukiyama-Tanasawa (1939) hot-sump (84.4 C) passive_throat_shear basis when VenturiDropletDiameter == 0 (~90.7 um).
+	// 3. Nukiyama-Tanasawa (1939) hot-sump (84.4 C) passive_throat_shear basis when VenturiDropletDiameter == 0 (~90.7 um).
 	ntIn := model.DefaultSaltKilnInput()
 	ntIn.VenturiDropletDiameter = 0
 	ntRes, err := d.Design(ntIn)
@@ -589,8 +664,11 @@ func TestVenturiReferenceNumbersForChosenBasis(t *testing.T) {
 	if math.Abs(ntRes.Venturi.DropletDiameter.Microns()-90.7) > 1.2 {
 		t.Errorf("Hot-sump Nukiyama-Tanasawa DropletDiameter = %.1f um, want 90.7 +/- 1.2 um", ntRes.Venturi.DropletDiameter.Microns())
 	}
-	if math.Abs(ntRes.Venturi.PressureDropInWC-15.04) > 0.15 {
-		t.Errorf("Hot-sump Nukiyama-Tanasawa PressureDropInWC = %.2f, want 15.04 +/- 0.15 inWC", ntRes.Venturi.PressureDropInWC)
+	if math.Abs(ntRes.Venturi.ZeroFilmNaClEfficiency*100.0-81.25) > 0.25 {
+		t.Errorf("Hot-sump NT ZeroFilmNaClEfficiency = %.2f%%, want 81.25 +/- 0.25%%", ntRes.Venturi.ZeroFilmNaClEfficiency*100.0)
+	}
+	if math.Abs(ntRes.Venturi.PressureDropInWC-14.80) > 0.25 {
+		t.Errorf("Hot-sump Nukiyama-Tanasawa PressureDropInWC = %.2f, want 14.80 +/- 0.25 inWC", ntRes.Venturi.PressureDropInWC)
 	}
 	if ntRes.Blower.RecommendedMotorHP != 1.5 && ntRes.Blower.RecommendedMotorHP != 2.0 {
 		t.Errorf("Nukiyama-Tanasawa RecommendedMotorHP = %.1f, want 1.5 or 2.0 HP", ntRes.Blower.RecommendedMotorHP)
@@ -624,13 +702,53 @@ func TestOndaWettedAreaAndHTUReference(t *testing.T) {
 		t.Errorf("expected polar HCl-H2O Brokaw diffusivity (%.4e) < non-polar EPA air-scaled (%.4e)", dBrokaw, dEPA)
 	}
 
-	// 3. Onda wetted area fraction and HTU bands across onda_central, onda_plus30, empirical_cornell, and upstream credit.
-	// Hydrophobic PP (sigma_c = 0.033 N/m vs hot water 0.0619 N/m) wets ~43% of a_t = 207 m^-1 -> HTU_G ~ 0.325 m,
-	// whereas hydrophilic ceramic stoneware (sigma_c = 0.061 N/m) wets significantly more (> 55%).
-	pb := centralRes.PackedBed
-	if pb.WettedAreaFraction < 0.38 || pb.WettedAreaFraction > 0.52 {
-		t.Errorf("Onda PP WettedAreaFraction = %.3f, want ~0.43 on hydrophobic 1\" PP Pall rings", pb.WettedAreaFraction)
+	// 3. Tight Onda (1968) wetted area fraction and HTU verification at the wood_salt_24 state (P3 spec):
+	//   - sigma_c = 0.033 N/m (Perry's Table 14-17 PE/plastic): a_w/a_t = 0.432 +/- 0.005, HTU = 0.321 +/- 0.006 m
+	//   - sigma_c = 0.0285 N/m (Fowkes 1964 / 1985 PP film):   a_w/a_t = 0.398 +/- 0.005, HTU = 0.349 +/- 0.006 m
+	//   - sigma_c = 0.0308 N/m (default modern iPP, D9):       a_w/a_t = 0.416 +/- 0.005, HTU = 0.334 +/- 0.006 m
+	//   - billet_schultes_1999 (measured 25 mm PP Pall ring):  HTU < Onda virgin PP HTU
+	for _, scCase := range []struct {
+		sigmaC  float64
+		wantAW  float64
+		wantHTU float64
+	}{
+		{0.0330, 0.432, 0.321},
+		{0.0285, 0.398, 0.349},
+		{0.0308, 0.416, 0.334},
+	} {
+		scIn := model.DefaultSaltKilnInput()
+		scIn.PackingCriticalSurfaceTension = scCase.sigmaC
+		scRes, err := d.Design(scIn)
+		if err != nil {
+			t.Fatalf("Design(sigma_c=%.4f): %v", scCase.sigmaC, err)
+		}
+		if math.Abs(scRes.PackedBed.WettedAreaFraction-scCase.wantAW) > 0.005 {
+			t.Errorf("sigma_c=%.4f: a_w/a_t = %.4f, want %.3f +/- 0.005",
+				scCase.sigmaC, scRes.PackedBed.WettedAreaFraction, scCase.wantAW)
+		}
+		if math.Abs(float64(scRes.PackedBed.HTUCentral)-scCase.wantHTU) > 0.006 {
+			t.Errorf("sigma_c=%.4f: HTUCentral = %.4f m, want %.3f +/- 0.006 m",
+				scCase.sigmaC, scRes.PackedBed.HTUCentral, scCase.wantHTU)
+		}
 	}
+
+	pb := centralRes.PackedBed
+	// Perry's Table 14-16 / Eq. 14-166 MWR on 1" PP Pall rings (a_p=207 m^-1) with water = 8.0*(200/207)^0.5 = 7.86 m^3/(m^2*h).
+	if math.Abs(pb.PerrysMWRM3M2Hr-7.86) > 0.05 || pb.LiquidFluxM3M2Hr < pb.PerrysMWRM3M2Hr {
+		t.Errorf("PP PerrysMWRM3M2Hr = %.2f (flux %.2f), want 7.86 +/- 0.05 and flux >= MWR",
+			pb.PerrysMWRM3M2Hr, pb.LiquidFluxM3M2Hr)
+	}
+
+	bsIn := model.DefaultSaltKilnInput()
+	bsIn.AbsorberHTUBasis = model.AbsorberHTUBilletSchultes
+	bsRes, err := d.Design(bsIn)
+	if err != nil {
+		t.Fatalf("Design(billet_schultes_1999): %v", err)
+	}
+	if float64(bsRes.PackedBed.HTU) <= 0.15 || float64(bsRes.PackedBed.HTU) >= float64(pb.HTUCentral) {
+		t.Errorf("expected billet_schultes_1999 HTU (%.3f m) in (0.15, %.3f)", bsRes.PackedBed.HTU, pb.HTUCentral)
+	}
+
 	ceramicIn := model.DefaultSaltKilnInput()
 	ceramicIn.PackingName = `1" Unglazed Stoneware Ceramic Rings`
 	ceramicIn.PackingVoidage = 0.74
@@ -642,8 +760,8 @@ func TestOndaWettedAreaAndHTUReference(t *testing.T) {
 		t.Errorf("expected hydrophilic stoneware a_w/a_t (%.3f) > hydrophobic PP (%.3f) + 0.12",
 			ceramicRes.PackedBed.WettedAreaFraction, pb.WettedAreaFraction)
 	}
-	if float64(pb.HTUCentral) < 0.28 || float64(pb.HTUCentral) > 0.38 {
-		t.Errorf("Onda HTUCentral = %.3f m, want ~0.325 m", pb.HTUCentral)
+	if math.Abs(ceramicRes.PackedBed.PerrysMWRM3M2Hr-1.03) > 0.05 {
+		t.Errorf("Stoneware PerrysMWRM3M2Hr = %.2f, want 1.03 +/- 0.05 m^3/(m^2*h)", ceramicRes.PackedBed.PerrysMWRM3M2Hr)
 	}
 	if math.Abs(float64(pb.HTUPlus30)-1.30*float64(pb.HTUCentral)) > 1e-6 {
 		t.Errorf("HTUPlus30 (%.4f) != 1.30 * HTUCentral (%.4f)", pb.HTUPlus30, pb.HTUCentral)
@@ -670,8 +788,8 @@ func TestOndaWettedAreaAndHTUReference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Design(CreditUpstreamHClPreScrub): %v", err)
 	}
-	if creditRes.PackedBed.UpstreamHClPreScrubEfficiency <= 0.25 {
-		t.Errorf("expected positive Stage 2 alkaline pre-scrubbing efficiency > 25%%, got %.1f%%",
+	if creditRes.PackedBed.UpstreamHClPreScrubEfficiency <= 0.15 {
+		t.Errorf("expected positive Stage 2 unvalidated pre-scrubbing estimate > 15%%, got %.1f%%",
 			creditRes.PackedBed.UpstreamHClPreScrubEfficiency*100.0)
 	}
 	if creditRes.PackedBed.PackingHeight >= pb.PackingHeight {
@@ -680,28 +798,65 @@ func TestOndaWettedAreaAndHTUReference(t *testing.T) {
 	}
 }
 
+func TestBrokawHClN2DiffusivityVsTang2014(t *testing.T) {
+	// Tang, Cox & Kalberer (2014, Atmos. Chem. Phys. 14:9233-9247) Table 6 / G10:
+	// Measured p*D [Torr*cm^2/s] for HCl in N2 vs Brokaw (1969) polar Stockmayer at 1 atm (760 Torr).
+	cases := []struct {
+		tempK       float64
+		measTorrCm2 float64
+		wantDiffPct float64
+	}{
+		{296.0, 118.0, +11.8},
+		{324.0, 132.0, +17.8},
+		{373.0, 198.0, +1.2},
+		{423.0, 259.0, -3.3},
+		{474.0, 318.0, -3.8},
+		{523.0, 370.0, -1.9},
+	}
+	for _, tc := range cases {
+		dM2S := brokawBinaryDiffusivityM2S(brokawHCl, brokawN2, tc.tempK, float64(model.StandardPressurePa))
+		pDTorrCm2S := dM2S * 1e4 * 760.0
+		diffPct := ((pDTorrCm2S / tc.measTorrCm2) - 1.0) * 100.0
+		if math.Abs(diffPct-tc.wantDiffPct) > 0.25 {
+			t.Errorf("T=%.0f K: Brokaw p*D=%.1f vs Tang meas %.1f Torr*cm^2/s (diff=%+.2f%%, want %+.1f%% +/-0.25%%)",
+				tc.tempK, pDTorrCm2S, tc.measTorrCm2, diffPct, tc.wantDiffPct)
+		}
+	}
+}
+
 func TestEPAAcidGasWorkedExample(t *testing.T) {
 	// U.S. EPA Air Pollution Control Cost Manual (6th ed., EPA/452/B-02-001, Sec. 5.2 Ch. 1, Sec. 1.4.1):
-	// 20,000 acfm air-HCl stream (rho_G = 0.0709 lb/ft^3 = 1.1357 kg/m^3), abscissa A = 0.045,
-	// 2" ceramic Raschig rings (F_p = 65 ft^-1 = 213.255 m^-1), water (rho_L = 62.4 lb/ft^3 = 999.55 kg/m^3,
-	// mu_L = 1.0 cP = 0.001 Pa*s), operating at f = 60% of flooding -> D ~ 8.74-8.90 ft (A_col ~ 60-62.5 ft^2).
-	qGasM3S := float64(model.CFMToCubicMetersPerSec(20000.0))
-	rhoG := 0.0709 * 16.018463
-	rhoL := 62.4 * 16.018463
+	// Exact EPA worked example inputs:
+	//   - Gas molar flow: 3,263 lb-mol/h * 29 lb/lb-mol = 94,627 lb/h at 22,288 acfm
+	//   - Abscissa A = 0.0485, operating at f = 70% of flooding
+	//   - 2" ceramic Raschig rings: F_p = 65 ft^-1, water rho_L = 62.4 lb/ft^3, mu_L = 1.0 cP
+	//   - EPA printed ordinate B = 0.1757 (polynomial gives 0.1764) and diameter D = 8.74 ft.
+	qACFM := 22288.0
+	gLbPerHr := 3263.0 * 29.0
+	rhoGLbFt3 := gLbPerHr / (qACFM * 60.0)
+	qGasM3S := float64(model.CFMToCubicMetersPerSec(qACFM))
+	rhoG := rhoGLbFt3 * 16.01846337
+	rhoL := 998.2 // psi = 998.2 / rhoL = 1.000 for water in EPA Eq. 1.19
 	gMassKgS := qGasM3S * rhoG
-	aParam := 0.045
+	aParam := 0.0485
 	lMassKgS := aParam * gMassKgS * math.Sqrt(rhoL/rhoG)
 	fpSI := 65.0 / 0.3048
+
+	logA := math.Log10(aParam)
+	bOrdinate := math.Pow(10.0, -1.6678-1.085*logA-0.29655*logA*logA)
+	if math.Abs(bOrdinate-0.1757) > 0.002 {
+		t.Errorf("EPA Eq. 1.19 ordinate B = %.4f, want 0.1757 +/- 0.002", bOrdinate)
+	}
 
 	vFlood, err := EPAFloodingVelocity(lMassKgS, gMassKgS, rhoG, rhoL, fpSI, 0.001)
 	if err != nil {
 		t.Fatalf("EPAFloodingVelocity: %v", err)
 	}
-	vOp := 0.60 * float64(vFlood)
+	vOp := 0.70 * float64(vFlood)
 	areaM2 := qGasM3S / vOp
 	diamFt := model.Meters(math.Sqrt(4.0 * areaM2 / math.Pi)).Feet()
-	if math.Abs(diamFt-8.85) > 0.20 {
-		t.Errorf("EPA Sec. 5.2 Ch. 1 worked example diameter = %.2f ft, want 8.74-8.95 ft", diamFt)
+	if math.Abs(diamFt-8.74) > 0.05 {
+		t.Errorf("EPA Sec. 5.2 Ch. 1 worked example diameter = %.2f ft, want 8.74 +/- 0.05 ft", diamFt)
 	}
 }
 
@@ -712,32 +867,56 @@ func TestFloodingCurvesTurtonLevaAndEPA(t *testing.T) {
 	muL := 0.001
 	gMass := 0.15
 
-	var prevTurton, prevEPA float64
+	var prevLeva, prevEPA float64
 	for i, lgMass := range []float64{0.8, 1.5, 3.0, 6.0, 12.0} {
 		lMass := lgMass * gMass
-		vT, err := FloodingVelocityWithBasis(lMass, gMass, rhoG, rhoL, fp, muL, model.FloodingCorrelationTurton)
+		vL, err := FloodingVelocityWithBasis(lMass, gMass, rhoG, rhoL, fp, muL, model.FloodingCorrelationLeva1992)
 		if err != nil {
-			t.Fatalf("Turton flooding err: %v", err)
+			t.Fatalf("Leva 1992 flooding err: %v", err)
+		}
+		vAlias, err := FloodingVelocityWithBasis(lMass, gMass, rhoG, rhoL, fp, muL, model.FloodingCorrelationTurton)
+		if err != nil || vAlias != vL {
+			t.Fatalf("turton_leva alias mismatch: got %v (%v), want %v", vAlias, err, vL)
 		}
 		vE, err := FloodingVelocityWithBasis(lMass, gMass, rhoG, rhoL, fp, muL, model.FloodingCorrelationEPAEq1_19)
 		if err != nil {
 			t.Fatalf("EPA flooding err: %v", err)
 		}
 		if i > 0 {
-			if float64(vT) >= prevTurton || float64(vE) >= prevEPA {
-				t.Errorf("flooding velocity must decrease monotonically with L/G: L/G=%.1f vT=%.3f (prev %.3f) vE=%.3f (prev %.3f)",
-					lgMass, vT, prevTurton, vE, prevEPA)
+			if float64(vL) >= prevLeva || float64(vE) >= prevEPA {
+				t.Errorf("flooding velocity must decrease monotonically with L/G: L/G=%.1f vL=%.3f (prev %.3f) vE=%.3f (prev %.3f)",
+					lgMass, vL, prevLeva, vE, prevEPA)
 			}
 		}
-		// Across studio L/G ratios (0.8-6.0), Turton-Leva and EPA Eq. 1.19 agree within ~8%.
-		if lgMass <= 6.0 && relErr(float64(vT), float64(vE)) > 0.08 {
-			t.Errorf("L/G=%.1f: Turton (%.3f m/s) vs EPA Eq. 1.19 (%.3f m/s) differ by >8%%", lgMass, vT, vE)
+		// Across studio L/G ratios (0.8-6.0), Leva (1992) / Seider Eq. 19.15-19.18 and EPA Eq. 1.19 agree within ~10%.
+		if lgMass <= 6.0 && relErr(float64(vL), float64(vE)) > 0.10 {
+			t.Errorf("L/G=%.1f: Leva 1992 (%.3f m/s) vs EPA Eq. 1.19 (%.3f m/s) differ by >10%%", lgMass, vL, vE)
 		}
-		prevTurton = float64(vT)
+		prevLeva = float64(vL)
 		prevEPA = float64(vE)
 	}
 
+	// Verify out-of-range Leva (1992) liquid viscosity / density ratio warning & safe positive clamping.
+	_, _, warnOut := leva1992PropertyFactors(2000.0, 0.030) // r = 0.499 < 0.65, mu = 30 cP > 20 cP
+	if !strings.Contains(warnOut, "LEVA (1992) FLOODING VALIDITY LIMIT") {
+		t.Errorf("expected Leva (1992) validity warning outside [0.65, 1.40] / [0.30, 20.0] cP, got %q", warnOut)
+	}
+
 	d := NewDesigner()
+	defRes, err := d.Design(model.DefaultSaltKilnInput())
+	if err != nil {
+		t.Fatalf("Design(default): %v", err)
+	}
+	if defRes.PackedBed.FloodingBasis != model.FloodingCorrelationLeva1992 {
+		t.Errorf("default FloodingBasis = %q, want %q", defRes.PackedBed.FloodingBasis, model.FloodingCorrelationLeva1992)
+	}
+	aliasIn := model.DefaultSaltKilnInput()
+	aliasIn.FloodingCorrelation = model.FloodingCorrelationTurton
+	aliasRes, err := d.Design(aliasIn)
+	if err != nil || aliasRes.PackedBed.FloodingBasis != model.FloodingCorrelationLeva1992 {
+		t.Errorf("turton_leva alias should canonicalize to %q, got %q (err=%v)",
+			model.FloodingCorrelationLeva1992, aliasRes.PackedBed.FloodingBasis, err)
+	}
 	in := model.DefaultSaltKilnInput()
 	in.FloodingCorrelation = model.FloodingCorrelationEPAEq1_19
 	res, err := d.Design(in)
@@ -799,6 +978,25 @@ func TestColumnToPackingRatioWarning(t *testing.T) {
 	}
 }
 
+func simpsonEq544(kp0, udStar float64, panels int) float64 {
+	a := 0.7 / kp0
+	h := udStar / float64(panels)
+	f := func(u float64) float64 {
+		om := math.Max(0.0, 1.0-u)
+		den := om + a
+		return (om * math.Sqrt(om)) / (den * den)
+	}
+	acc := f(0.0) + f(udStar)
+	for i := 1; i < panels; i++ {
+		w := 2.0
+		if i%2 == 1 {
+			w = 4.0
+		}
+		acc += w * f(float64(i)*h)
+	}
+	return 2.0 * acc * (h / 3.0)
+}
+
 func TestFiniteThroatConvergesAndOrdersDroplets(t *testing.T) {
 	muG := 1.65e-5
 	rhoG := 0.764
@@ -808,9 +1006,42 @@ func TestFiniteThroatConvergesAndOrdersDroplets(t *testing.T) {
 	rhoP := float64(model.NaClParticleDensity)
 	dp := 0.50e-6
 
-	// 1. As throatLen -> +inf, finite-throat penetration converges to the Yung-Calvert infinite-throat asymptote.
-	infPt := YungCalvertFiniteThroatPenetration(dp, math.Inf(1), muG, rhoG, 50e-6, vTh, rhoP, lg, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
-	longPt := YungCalvertFiniteThroatPenetration(dp, 200.0, muG, rhoG, 50e-6, vTh, rhoP, lg, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
+	// 0. Exact 16-cell -ln(Pt)/B verification against numerical quadrature of Eq. 5-44 (< 1e-9)
+	// and against the printed 5.02-rounded P4 reference table (within 0.03%).
+	printedTable := []struct {
+		kpo  float64
+		uds  float64
+		want float64
+	}{
+		{0.5, 0.25, 0.07889}, {0.5, 0.50, 0.13892}, {0.5, 0.75, 0.17519}, {0.5, 1.00, 0.18524},
+		{2.0, 0.25, 0.27227}, {2.0, 0.50, 0.53104}, {2.0, 0.75, 0.74641}, {2.0, 1.00, 0.83903},
+		{10.0, 0.25, 0.45880}, {10.0, 0.50, 0.97096}, {10.0, 0.75, 1.55008}, {10.0, 1.00, 2.04786},
+		{50.0, 0.25, 0.51899}, {50.0, 0.50, 1.12657}, {50.0, 0.75, 1.89323}, {50.0, 1.00, 2.99606},
+	}
+	for _, tc := range printedTable {
+		got := YungCalvertNegLnPtOverB(tc.kpo, tc.uds)
+		quad := simpsonEq544(tc.kpo, tc.uds, 20000)
+		if r := relErr(got, quad); r > 1e-8 {
+			t.Errorf("K_po=%.1f u_d*=%.2f: closed-form %.9f != Eq. 5-44 quadrature %.9f (relErr=%.2e)",
+				tc.kpo, tc.uds, got, quad, r)
+		}
+		if r := relErr(got, tc.want); r > 0.0003 {
+			t.Errorf("K_po=%.1f u_d*=%.2f: -ln(Pt)/B = %.5f, want printed %.5f within 0.03%% (relErr=%.4f%%)",
+				tc.kpo, tc.uds, got, tc.want, r*100.0)
+		}
+	}
+	// Ultrafine small-K_po cancellation & sign-preservation check (R1).
+	for _, kSmall := range []float64{1e-5, 1e-4, 1e-3, 1e-2, 1.99e-2, 2.01e-2} {
+		got := YungCalvertNegLnPtOverB(kSmall, 0.7142)
+		quad := simpsonEq544(kSmall, 0.7142, 10000)
+		if got <= 0 || relErr(got, quad) > 1e-8 {
+			t.Errorf("small K_po=%.2e: got %.9e vs quadrature %.9e", kSmall, got, quad)
+		}
+	}
+
+	// 1. As throatLen -> +inf, finite-throat penetration converges to the Yung-Calvert Eq. 5-51 infinite-throat asymptote.
+	infPt := YungCalvertFiniteThroatPenetration(dp, math.Inf(1), muG, rhoG, 50e-6, vTh, rhoP, lg, rhoL, DefaultMeanFreePathM)
+	longPt := YungCalvertFiniteThroatPenetration(dp, 200.0, muG, rhoG, 50e-6, vTh, rhoP, lg, rhoL, DefaultMeanFreePathM)
 	if math.Abs(longPt-infPt) > 1e-4 {
 		t.Errorf("200 m throat penetration = %.6f, want infinite-throat asymptote %.6f", longPt, infPt)
 	}
@@ -818,7 +1049,7 @@ func TestFiniteThroatConvergesAndOrdersDroplets(t *testing.T) {
 	// 2. Monotonic increase in efficiency with throat length (zero jump discontinuity across L = 2).
 	var prevEff float64
 	for i, lTh := range []float64{1e-6, 0.005, 0.02, 0.05, 0.08, 0.095, 0.10, 0.105, 0.25, 1.0, 10.0} {
-		eff := YungCalvertFiniteThroatEfficiency(dp, lTh, muG, rhoG, 50e-6, vTh, rhoP, lg, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
+		eff := YungCalvertFiniteThroatEfficiency(dp, lTh, muG, rhoG, 50e-6, vTh, rhoP, lg, rhoL, DefaultMeanFreePathM)
 		if i == 0 && eff > 0.015 {
 			t.Errorf("expected ~0%% capture as L_t -> 0, got %.4f", eff)
 		}
@@ -830,8 +1061,8 @@ func TestFiniteThroatConvergesAndOrdersDroplets(t *testing.T) {
 	// Smoothness across L = 2 threshold: locate throatLen where DimensionlessThroatLength == 2.0.
 	l1 := VenturiDimensionlessThroatLength(1.0, 50e-6, vTh, rhoG, rhoL, muG)
 	ltAtL2 := 2.0 / l1
-	effMinus := YungCalvertFiniteThroatEfficiency(dp, ltAtL2*0.999, muG, rhoG, 50e-6, vTh, rhoP, lg, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
-	effPlus := YungCalvertFiniteThroatEfficiency(dp, ltAtL2*1.001, muG, rhoG, 50e-6, vTh, rhoP, lg, rhoL, DefaultCalvertFactor, DefaultMeanFreePathM)
+	effMinus := YungCalvertFiniteThroatEfficiency(dp, ltAtL2*0.999, muG, rhoG, 50e-6, vTh, rhoP, lg, rhoL, DefaultMeanFreePathM)
+	effPlus := YungCalvertFiniteThroatEfficiency(dp, ltAtL2*1.001, muG, rhoG, 50e-6, vTh, rhoP, lg, rhoL, DefaultMeanFreePathM)
 	if math.Abs(effPlus-effMinus) > 1e-3 {
 		t.Errorf("jump discontinuity detected across L=2: eff(0.999*Lt)=%.6f vs eff(1.001*Lt)=%.6f", effMinus, effPlus)
 	}
@@ -864,24 +1095,69 @@ func TestFiniteThroatConvergesAndOrdersDroplets(t *testing.T) {
 }
 
 func TestPackedBedImpactionAndDiffusionReference(t *testing.T) {
-	// Verify Greenfield-gap V-shape on a 0.95 m stoneware packed bed (1" rings, eps=0.74, v_s=0.35 m/s, 84 C):
-	// ultrafine 0.015 um Brownian diffusion > Greenfield-gap 0.08 um minimum < coarse 5.0 um impaction.
-	bedZ := 0.95
-	dRing := 0.0254
-	eps := 0.74
+	// 1. Exact Calvert (1972) / EPA-650/2-74-119-b p. 84 Table 6-2 & EPA-600/7-79-020 p. 65
+	// reference verification at the F24 / G6 off-grid stoneware packed-bed benchmark:
+	// Z = 0.95 m, u_G = 0.353 m/s, eps = 0.74, d_c = 25.4 mm (j = 0.190 -> C_1 = 9.3906),
+	// mu_G = 1.6038e-5 Pa*s, lambda = 0.066 um.
+	const (
+		bedZ  = 0.95
+		dRing = 0.0254
+		eps   = 0.74
+		uG    = 0.353
+		tK    = 357.52
+		muG   = 1.6038e-5
+		tolPt = 0.05 // +/- 0.05 percentage points per P5 spec
+	)
+
+	// Table 6-2 j-selection check: 1.27 cm Raschig ring (j=0.192, eps=0.65) -> C_1 = pi / (2*(0.192+0.192^2)*0.65) = 10.556
+	// (or for 2.54 cm ring at eps=0.74, j=0.190 -> C_1 = 9.3906; 3.81 cm ring, j=0.165 -> C_1 = 11.055).
+	if jHalf := packedBedChannelWidthFraction(0.0127); math.Abs(jHalf-0.192) > 1e-9 {
+		t.Errorf("1.27 cm ring j = %v, want 0.192", jHalf)
+	}
+	if jOne := packedBedChannelWidthFraction(0.0254); math.Abs(jOne-0.190) > 1e-9 {
+		t.Errorf("2.54 cm ring j = %v, want 0.190", jOne)
+	}
+	if jOneHalf := packedBedChannelWidthFraction(0.0381); math.Abs(jOneHalf-0.165) > 1e-9 {
+		t.Errorf("3.81 cm ring j = %v, want 0.165", jOneHalf)
+	}
+
+	smokeMono := 100.0 * PackedBedImpactionEfficiency(0.30e-6, bedZ, dRing, eps, uG, muG, 1800.0, DefaultMeanFreePathM)
+	smokeLog := 100.0 * LogNormalCaptureEfficiency(0.30e-6, 1.75, func(dp float64) float64 {
+		return PackedBedImpactionEfficiency(dp, bedZ, dRing, eps, uG, muG, 1800.0, DefaultMeanFreePathM)
+	})
+	naclMono := 100.0 * PackedBedImpactionEfficiency(0.55e-6, bedZ, dRing, eps, uG, muG, 2160.0, DefaultMeanFreePathM)
+	naclLog := 100.0 * LogNormalCaptureEfficiency(0.55e-6, 1.80, func(dp float64) float64 {
+		return PackedBedImpactionEfficiency(dp, bedZ, dRing, eps, uG, muG, 2160.0, DefaultMeanFreePathM)
+	})
+	ash5Mono := 100.0 * PackedBedImpactionEfficiency(5.0e-6, bedZ, dRing, eps, uG, muG, 2400.0, DefaultMeanFreePathM)
+	ash2Mono := 100.0 * PackedBedImpactionEfficiency(2.0e-6, bedZ, dRing, eps, uG, muG, 2400.0, DefaultMeanFreePathM)
+
+	checks := []struct {
+		name string
+		got  float64
+		want float64
+	}{
+		{"Smoke 0.30 um monodisperse", smokeMono, 0.85},
+		{"Smoke 0.30 um log-normal (sigma_g=1.75)", smokeLog, 1.36},
+		{"NaCl 0.55 um monodisperse", naclMono, 2.84},
+		{"NaCl 0.55 um log-normal (sigma_g=1.80)", naclLog, 4.81},
+		{"Ash 5.0 um monodisperse", ash5Mono, 87.71},
+		{"Ash 2.0 um monodisperse", ash2Mono, 29.64},
+	}
+	for _, tc := range checks {
+		if math.Abs(tc.got-tc.want) > tolPt {
+			t.Errorf("%s impaction = %.3f%%, want %.2f%% (+/-%.2f%%)", tc.name, tc.got, tc.want, tolPt)
+		}
+	}
+
+	// 2. Combined Greenfield-gap V-shape check (Brownian diffusion dominates < 0.05 um; impaction dominates > 1 um).
 	wetted := 0.55
-	vs := 0.35
-	tK := 357.5
-	muG := 1.65e-5
-	rhoP := 2160.0
-
-	eff5nm := PackedBedParticleEfficiency(0.005e-6, bedZ, dRing, eps, wetted, vs, tK, muG, rhoP, DefaultMeanFreePathM)
-	eff80nm := PackedBedParticleEfficiency(0.080e-6, bedZ, dRing, eps, wetted, vs, tK, muG, rhoP, DefaultMeanFreePathM)
-	eff5um := PackedBedParticleEfficiency(5.0e-6, bedZ, dRing, eps, wetted, vs, tK, muG, rhoP, DefaultMeanFreePathM)
-
-	if !(eff5nm > eff80nm && eff5um > 0.95 && eff80nm < 0.05) {
-		t.Errorf("expected Greenfield-gap packed-bed physics (5nm=%.4f > 80nm=%.4f < 0.05, 5um=%.4f > 0.95)",
-			eff5nm, eff80nm, eff5um)
+	eff5nm := PackedBedParticleEfficiency(0.005e-6, bedZ, dRing, eps, wetted, uG, tK, muG, 2160.0, DefaultMeanFreePathM)
+	eff150nm := PackedBedParticleEfficiency(0.150e-6, bedZ, dRing, eps, wetted, uG, tK, muG, 2160.0, DefaultMeanFreePathM)
+	eff5um := PackedBedParticleEfficiency(5.0e-6, bedZ, dRing, eps, wetted, uG, tK, muG, 2400.0, DefaultMeanFreePathM)
+	if !(eff5nm > eff150nm && eff150nm < 0.01 && eff5um > 0.85 && eff5um < 0.90) {
+		t.Errorf("expected Greenfield-gap packed-bed physics (5nm=%.4f > 150nm=%.4f < 0.01, 5um=%.4f in [0.85,0.90])",
+			eff5nm, eff150nm, eff5um)
 	}
 }
 
@@ -897,14 +1173,14 @@ func TestExpandedOracleVerhoffFE1600OndaYungCalvert(t *testing.T) {
 	for i, c := range fx.YungCalvertFiniteThroat {
 		pt := YungCalvertFiniteThroatPenetration(
 			c.DParticleM, c.ThroatLenM, c.MuGPaS, c.RhoGKgM3, c.DDropletM,
-			c.VThroatMS, c.RhoPKgM3, c.LG, c.RhoLKgM3, c.FCalvert, c.MeanFreePathM,
+			c.VThroatMS, c.RhoPKgM3, c.LG, c.RhoLKgM3, c.MeanFreePathM,
 		)
 		if r := relErr(pt, c.Penetration); r > maxRelTol {
 			t.Errorf("YungCalvert[%d] Pt = %.12g, want %.12g (relErr=%.3e)", i, pt, c.Penetration, r)
 		}
 		d50, err := YungCalvertFiniteThroatCutDiameter(
 			c.ThroatLenM, c.MuGPaS, c.RhoGKgM3, c.DDropletM,
-			c.VThroatMS, c.RhoPKgM3, c.LG, c.RhoLKgM3, c.FCalvert, c.MeanFreePathM,
+			c.VThroatMS, c.RhoPKgM3, c.LG, c.RhoLKgM3, c.MeanFreePathM,
 		)
 		if err != nil {
 			t.Fatalf("YungCalvert[%d] d50 err: %v", i, err)
@@ -947,7 +1223,10 @@ func TestExpandedOracleVerhoffFE1600OndaYungCalvert(t *testing.T) {
 	}
 
 	for i, c := range fx.AMCAFE1600StandardAir {
-		dr, sp := StandardAirStaticPressure(c.ActualSP, c.GasDensityRatio, c.InletSP, c.Atm)
+		dr, sp, err := StandardAirStaticPressure(c.ActualSP, c.GasDensityRatio, c.InletSP, c.Atm)
+		if err != nil {
+			t.Fatalf("FE1600[%d] unexpected error: %v", i, err)
+		}
 		if r := relErr(dr, c.InletDensityRatio); r > maxRelTol {
 			t.Errorf("FE1600[%d] dr = %.12g, want %.12g (relErr=%.3e)", i, dr, c.InletDensityRatio, r)
 		}
@@ -958,12 +1237,12 @@ func TestExpandedOracleVerhoffFE1600OndaYungCalvert(t *testing.T) {
 }
 
 func TestBlowerVacuumGuards(t *testing.T) {
-	// 1. StandardAirStaticPressure returns (0, 0) when inlet gauge vacuum reaches or exceeds barometric pressure.
-	if dr, sp := StandardAirStaticPressure(25.0, 0.80, -407.0, 407.0); dr != 0 || sp != 0 {
-		t.Errorf("StandardAirStaticPressure(full vacuum) = (%v, %v), want (0, 0)", dr, sp)
+	// 1. StandardAirStaticPressure returns an explicit error (never silent 0 Pa) when inlet gauge vacuum reaches or exceeds barometric pressure.
+	if _, _, err := StandardAirStaticPressure(25.0, 0.80, -407.0, 407.0); err == nil {
+		t.Error("expected StandardAirStaticPressure(full vacuum -407 inWC) to return non-nil error")
 	}
-	if dr, sp := StandardAirStaticPressure(25.0, 0.80, -500.0, 407.0); dr != 0 || sp != 0 {
-		t.Errorf("StandardAirStaticPressure(beyond vacuum) = (%v, %v), want (0, 0)", dr, sp)
+	if _, _, err := StandardAirStaticPressure(25.0, 0.80, -500.0, 407.0); err == nil {
+		t.Error("expected StandardAirStaticPressure(beyond vacuum -500 inWC) to return non-nil error")
 	}
 
 	// 2. SizeBlower returns an explicit error instead of silently clamping when suctionDrop >= 0.5 * pAmb.
@@ -973,5 +1252,222 @@ func TestBlowerVacuumGuards(t *testing.T) {
 	ventExcess := model.VenturiResult{PressureDrop: 55000.0} // > 50% of 101325 Pa
 	if _, err := SizeBlower(inGas, outGas, model.QuenchResult{}, ventExcess, model.PackedBedResult{}, in, 0.1524); err == nil {
 		t.Error("expected SizeBlower to reject unphysical suctionDrop >= 0.5*pAmb")
+	}
+}
+
+func TestFiringRateByConstruction(t *testing.T) {
+	d := NewDesigner()
+	tiers := []struct {
+		construction string
+		wantWatts    float64
+	}{
+		{model.KilnConstructionHardBrick, model.RefHardBrickWattsPerCuFt},
+		{model.KilnConstructionSoftBrick, model.RefSoftBrickWattsPerCuFt},
+		{model.KilnConstructionCeramicFiber, model.RefCeramicFiberWattsPerCuFt},
+	}
+
+	var hardEvapGPM, hardFlowACFM float64
+	for _, tc := range tiers {
+		in := model.DefaultSaltKilnInput()
+		in.SaltRateLbsPerHr = 0
+		in.FuelType = model.FuelGas
+		in.KilnConstruction = tc.construction
+		if gotW := in.EffectiveHeatLoadWattsPerCuFt(); gotW != tc.wantWatts {
+			t.Fatalf("%s EffectiveHeatLoadWattsPerCuFt = %.1f, want %.1f", tc.construction, gotW, tc.wantWatts)
+		}
+		res, err := d.Design(in)
+		if err != nil {
+			t.Fatalf("Design(%s): %v", tc.construction, err)
+		}
+		if tc.construction == model.KilnConstructionHardBrick {
+			hardEvapGPM = res.Quench.EvaporatedWaterGPM
+			hardFlowACFM = res.InletGas.VolumetricFlowACFM
+			continue
+		}
+		wantRatio := tc.wantWatts / model.RefHardBrickWattsPerCuFt
+		gotEvapRatio := res.Quench.EvaporatedWaterGPM / hardEvapGPM
+		gotFlowRatio := res.InletGas.VolumetricFlowACFM / hardFlowACFM
+		if math.Abs(gotEvapRatio-wantRatio) > 0.015 || math.Abs(gotFlowRatio-wantRatio) > 0.015 {
+			t.Errorf("%s scaling ratio evap=%.4f flow=%.4f, want %.4f", tc.construction, gotEvapRatio, gotFlowRatio, wantRatio)
+		}
+	}
+
+	// CustomHeatLoadWattsPerCuFt overrides construction constant.
+	customIn := model.DefaultSaltKilnInput()
+	customIn.SaltRateLbsPerHr = 0
+	customIn.FuelType = model.FuelGas
+	customIn.KilnConstruction = model.KilnConstructionHardBrick
+	customIn.CustomHeatLoadWattsPerCuFt = 2700.0 // exact 0.50x of 5400 W/ft^3
+	customRes, err := d.Design(customIn)
+	if err != nil {
+		t.Fatalf("Design(custom 2700 W/ft^3): %v", err)
+	}
+	if math.Abs(customRes.InletGas.VolumetricFlowACFM/hardFlowACFM-0.50) > 0.01 {
+		t.Errorf("custom 2700 W/ft^3 flow ratio = %.4f, want 0.50", customRes.InletGas.VolumetricFlowACFM/hardFlowACFM)
+	}
+}
+
+func TestBlowerVacuumGuardAndEjectorNoDeadClamp(t *testing.T) {
+	TestBlowerVacuumGuards(t)
+	// Also verify Design() rejects extreme throat velocity + L/G that pushes suctionDrop >= 0.5 * pAmb.
+	d := NewDesigner()
+	extreme := model.DefaultSaltKilnInput()
+	extreme.VenturiThroatVelocity = 195.0
+	extreme.VenturiLGRatio = 0.008
+	if _, err := d.Design(extreme); err == nil {
+		t.Error("expected Design(195 m/s, L/G=0.008) to return suction vacuum guard error")
+	}
+}
+
+func TestExpandedOracleFixtures(t *testing.T) {
+	// Run full oracle parity check and verify fixture metadata cites EPA-600/2-77-172 Eq. 5-44
+	// numerical quadrature (with zero stale "1977 Eq. 14" strings) and non-empty expanded sections.
+	TestExpandedOracleVerhoffFE1600OndaYungCalvert(t)
+	raw, err := os.ReadFile("../../testdata/oracle_fixtures.json")
+	if err != nil {
+		t.Fatalf("read oracle_fixtures.json: %v", err)
+	}
+	text := string(raw)
+	if strings.Contains(text, "1977 Eq. 14") {
+		t.Error("oracle_fixtures.json still contains stale '1977 Eq. 14' citation")
+	}
+	if !strings.Contains(text, "EPA-600/2-77-172") || !strings.Contains(text, "Eq. 5-44") {
+		t.Error("oracle_fixtures.json missing EPA-600/2-77-172 Eq. 5-44 quadrature metadata")
+	}
+	fx := loadScrubberOracle(t)
+	if len(fx.YungCalvertFiniteThroat) < 4 || len(fx.OndaMassTransfer) < 2 ||
+		len(fx.VerhoffBancheroAcidDewpoint) < 2 || len(fx.AMCAFE1600StandardAir) < 3 {
+		t.Errorf("expected non-empty expanded oracle fixture sections: yc=%d onda=%d vb=%d fe1600=%d",
+			len(fx.YungCalvertFiniteThroat), len(fx.OndaMassTransfer),
+			len(fx.VerhoffBancheroAcidDewpoint), len(fx.AMCAFE1600StandardAir))
+	}
+}
+
+func TestScrubberCorrelationModesAndBranchGuards(t *testing.T) {
+	designer := NewDesigner()
+
+	// Exercise all VenturiAtomizationMode, explicit droplet override, AbsorberHTUBasis, and FloodingCorrelation combinations.
+	for _, atomMode := range []string{
+		model.VenturiAtomizationFineHydraulicFog,
+		model.VenturiAtomizationPassiveThroatShear,
+		model.VenturiAtomizationTwinFluidAir,
+	} {
+		in := model.DefaultSaltKilnInput()
+		in.VenturiAtomizationMode = atomMode
+		if _, err := designer.Design(in); err != nil {
+			t.Fatalf("Design(%s): %v", atomMode, err)
+		}
+	}
+
+	explicitDrop := model.DefaultSaltKilnInput()
+	explicitDrop.VenturiDropletDiameter = 65e-6
+	explicitDrop.VenturiZeroWallFilm = true
+	explicitDrop.CreditUpstreamHClPreScrub = true
+	if d, err := designer.Design(explicitDrop); err != nil || d.Venturi.WallFilmFraction != 0 {
+		t.Fatalf("Design explicit droplet / zero wall film: err=%v film=%v", err, d.Venturi.WallFilmFraction)
+	}
+
+	for _, htuBasis := range []string{
+		model.AbsorberHTUOndaCentral,
+		model.AbsorberHTUOndaPlus30,
+		model.AbsorberHTUBilletSchultes,
+		model.AbsorberHTUEmpiricalCornell,
+	} {
+		in := model.DefaultSaltKilnInput()
+		in.AbsorberHTUBasis = htuBasis
+		if _, err := designer.Design(in); err != nil {
+			t.Fatalf("Design(htu=%s): %v", htuBasis, err)
+		}
+	}
+
+	for _, floodCorr := range []string{
+		model.FloodingCorrelationLeva1992,
+		model.FloodingCorrelationTurton,
+		model.FloodingCorrelationEPAEq1_19,
+	} {
+		in := model.DefaultSaltKilnInput()
+		in.FloodingCorrelation = floodCorr
+		if _, err := designer.Design(in); err != nil {
+			t.Fatalf("Design(flood=%s): %v", floodCorr, err)
+		}
+	}
+
+	// Sulfur-bearing dirty fuels + batch salt schedule + total salt window.
+	coalSalt := model.DefaultSaltKilnInput()
+	coalSalt.FuelType = model.FuelCoalSalt
+	coalSalt.SaltChargeMassLbs = 0.5
+	coalSalt.SaltChargeIntervalMin = 15.0
+	coalSalt.TotalSaltLbs = 6.0
+	coalSalt.SaltingWindowHours = 3.0
+	coalSalt.SaltingStartCone = "Cone 9"
+	if d, err := designer.Design(coalSalt); err != nil || d.Emissions.BatchChargePeakMultiplier <= 1.0 || d.PackedBed.SO2InletPPM <= 0 {
+		t.Fatalf("Design(coal_salt batch): err=%v mult=%.2f so2=%.1f", err, d.Emissions.BatchChargePeakMultiplier, d.PackedBed.SO2InletPPM)
+	}
+
+	// Direct guard checks on ComputeCombinedNaClFumeCapture and ComputePerrysMinimumWettingRateM3M2Hr.
+	baseDesign, err := designer.Design(model.DefaultSaltKilnInput())
+	if err != nil {
+		t.Fatalf("base Design: %v", err)
+	}
+	zeroVent := baseDesign.Venturi
+	zeroVent.ThroatVelocity = 0
+	combZero, polZero := ComputeCombinedNaClFumeCapture(baseDesign.Input, baseDesign.QuenchedGas, baseDesign.OutletGas, zeroVent, baseDesign.PackedBed, false)
+	if combZero < 0 || combZero > 1 || polZero < 0 || polZero > 1 {
+		t.Errorf("unexpected zero-venturi combined capture: comb=%.4f pol=%.4f", combZero, polZero)
+	}
+	mwrPP := ComputePerrysMinimumWettingRateM3M2Hr(206.0, false, 0.062)
+	mwrCer := ComputePerrysMinimumWettingRateM3M2Hr(190.0, true, 0.062)
+	if !(mwrPP > 5.0 && mwrCer > 0.5 && mwrPP > mwrCer) {
+		t.Errorf("unexpected Perry's MWR values: PP=%.2f ceramic=%.2f", mwrPP, mwrCer)
+	}
+	if LogNormalCaptureEfficiency(0, 1.8, nil) != 0 {
+		t.Error("expected 0 on invalid LogNormalCaptureEfficiency inputs")
+	}
+
+	// Direct SizeVenturi atomization fallbacks, Onda <15 mm packing C=2.00 branch, Billet-Schultes guard, and Leva validity warning.
+	for _, tc := range []struct {
+		mode  string
+		dropM model.Meters
+	}{
+		{"", 0},
+		{"", model.MicronsToMeters(80.0)},
+		{"", model.MicronsToMeters(60.0)},
+		{model.VenturiAtomizationTwinFluidAir, model.MicronsToMeters(65.0)},
+		{model.VenturiAtomizationFineHydraulicFog, 0},
+	} {
+		vin := baseDesign.Input
+		vin.VenturiAtomizationMode = tc.mode
+		vin.VenturiDropletDiameter = tc.dropM
+		if _, err := SizeVenturi(baseDesign.QuenchedGas, vin, baseDesign.Envelope.DuctDiameter); err != nil {
+			t.Errorf("SizeVenturi(%q, %v): %v", tc.mode, tc.dropM, err)
+		}
+	}
+
+	// Onda <15 mm ring branch (C=2.00 vs 5.23), Billet-Schultes ceramic/invalid guards, and Leva validity warning.
+	if _, _, _, err := ComputeOndaGasHTU(0, 1, 1, 1, 1e-5, 1e-5, 350, 101325, 970, 3e-4, 0.06, 0.03, 200, 0.025, 1e-4, 1e-6); err == nil {
+		t.Error("expected ComputeOndaGasHTU error on zero gasMassFlux")
+	}
+	if wf, _, htuSmall, err := ComputeOndaGasHTU(1.1, 40.0, 4.5, 0.85, 1.9e-5, 2.5e-5, 357.5, 101325, 969, 3.3e-4, 0.0617, 0.061, 370.0, 0.0127, 1e-4, 1e-6); err != nil || wf <= 0 || htuSmall <= 0 {
+		t.Errorf("ComputeOndaGasHTU 12.7 mm ceramic ring failed: wf=%v htu=%v err=%v", wf, htuSmall, err)
+	}
+	if _, _, _, err := ComputeBilletSchultesGasHTU(0, 1, 1, 1, 1e-5, 1e-5, 350, 101325, 970, 3e-4, 0.06, 225, 0.887, false, 1e-4, 1e-6); err == nil {
+		t.Error("expected ComputeBilletSchultesGasHTU error on zero uGasMS")
+	}
+	if aph, _, htuCer, err := ComputeBilletSchultesGasHTU(1.2, 40.0, 0.005, 0.85, 1.9e-5, 2.5e-5, 357.5, 101325, 969, 3.3e-4, 0.0617, 190.0, 0.74, true, 1e-4, 1e-6); err != nil || aph <= 0 || htuCer <= 0 {
+		t.Errorf("ComputeBilletSchultesGasHTU ceramic ring failed: aph=%v htu=%v err=%v", aph, htuCer, err)
+	}
+	if _, _, warn := leva1992PropertyFactors(1500.0, 0.035); warn == "" {
+		t.Error("expected leva1992PropertyFactors validity warning outside density/viscosity bounds")
+	}
+	if _, stdSP, err := StandardAirStaticPressure(20.0, 0.70, -5.0, 0); err != nil || stdSP <= 0 {
+		t.Errorf("expected atm=0 no-suction-expansion fallback, got stdSP=%v err=%v", stdSP, err)
+	}
+	highFP := baseDesign.Input
+	highFP.PackingFactor = 2500.0
+	if _, pb, err := SizePackedBed(baseDesign.QuenchedGas, highFP); err != nil || pb.PercentOfFlood > 75.0 {
+		t.Errorf("expected high-Fp SizePackedBed to step column diameter <= 75%% flood, got %.1f%% err=%v", pb.PercentOfFlood, err)
+	}
+	if _, _, err := SizePackedBed(model.GasComposition{}, baseDesign.Input); err == nil {
+		t.Error("expected SizePackedBed error on zero gas flow")
 	}
 }

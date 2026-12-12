@@ -40,8 +40,8 @@ Claims from earlier drafts that were refuted or corrected during the first and s
 | `F35` Oracle fixtures | Holds in full |
 | `F36` One firing-rate constant | Holds, plus hardcoded `5400.0` at `chimney_spray.go:621` |
 | `F37` Wood-smoke size citation | Holds, plus MOUDI aerodynamic diameter ($d_{ae}$) vs physical diameter ($d_p$) density-double-counting catch |
-| `F38` Minimum-wetting-rate attribution | **Resolved:** Morris & Jackson `< 75 mm` (`0.08 m²/h = 0.85 ft²/hr`) assignment confirmed in *Coulson & Richardson* Vol. 6 Ch. 11 [R49] |
-| `F39` Flooding-curve fit source | **Resolved:** exact cubic traced to the Leva GPDC polynomial in Turton et al. [R50] |
+| `F38` Minimum-wetting-rate attribution | **Resolved:** Morris & Jackson (1953) `< 75 mm` (`0.08 m³/(m·h) = 0.85 ft²/hr`, also reproduced in `[R45]`) vs EPA (2021, PDF p. 79) reverse assignment; *Coulson & Richardson* Vol. 6 §11.14.6 `[R49]` refers to Vol. 2 and quotes Kister & Norman |
+| `F39` Flooding-curve fit source | **Resolved:** exact cubic traced to the Leva (1992) correlation in Seider, Seader & Lewin (3rd ed., Eq. 19.15–19.18) and Haque & Palanki (2025) Table 2 `[R50]` |
 | `F40` Minor constant and citation corrections | Holds |
 
 ---
@@ -61,7 +61,7 @@ Checked number by number against an opened source, or reproduced.
 | Droplet exit-velocity fraction | `venturi.go:230-258` | Match Eq. 5-46, 5-47 (`beta = 0.7171` vs 50,000-step ODE `0.7171`) | [R4] |
 | Throat pressure drop, liquid-acceleration term | `venturi.go:359-360` | Match Eq. 2-8 | [R4] |
 | Cunningham constants 1.257, 0.4, 1.1 | `venturi.go:28-34` | Match Davies (1945); see `F40` for comment attribution | [R5] |
-| Flooding ordinate, abscissa, and cubic polynomial | `pkg/scrubber/packedbed.go:63-80` | Definitions match Eq. 1.17–1.18 [R6]; cubic matches Turton et al. Leva GPDC fit [R50] | [R6], [R50] |
+| Flooding ordinate, abscissa, and cubic polynomial | `pkg/scrubber/packedbed.go:63-80` | Abscissa matches Eq. 1.18 `[R6]`; cubic & density/viscosity ordinate match Seider, Seader & Lewin (3rd ed., Eq. 19.15–19.18, Leva 1992) & Haque & Palanki (2025) Table 2 `[R50]` | [R6], [R50] |
 | 1-inch PP Pall ring area 207 m⁻¹, factor 170 m⁻¹ | `packedbed.go:26`, `pkg/model/types.go:117` | EPA: 63 ft²/ft³ (206.7 m⁻¹), factor 52 ft⁻¹ (170.6 m⁻¹); Perry's: 206 m²/m³, 180 m⁻¹ | [R6], [R7] |
 | Dry spherical Ergun equation | `packedbed.go:38-47` | Exact match (`SizePackedBed` at `:28,210-220` applies Sauter `2.90 mm` times a constant `1.70` irrigated multiplier rather than a dynamic GPDC holdup curve) | [R8] |
 | Verhoff–Banchero dew point | `packedbed.go:314-321` | Algebraically equivalent; water coefficient `0.0294` vs `0.02943` (~0.02 K) | [R9] |
@@ -99,8 +99,8 @@ Checked number by number against an opened source, or reproduced.
 - Generated `daemon.json` (`packet.go:192`) and `configs/kilnscrub.example.json:31` (`0.664 GPM`) scale `MinWaterFlow` to `max(0.15 GPM, 1.15 × evap)` (`0.66 GPM` at 24 cu ft, `1.33 GPM` at 48 cu ft), and `web/src/components/ControlTab.tsx:393,418` displays `minFlowGPM` dynamically.
 - Everywhere else, `"0.25 GPM"` remains hardcoded (`43.3%` of evaporation at 24 cu ft, `21.6%` at 48 cu ft): `plan.go:380,382,384,612-613,1400`; `guide.go:291,300,334,673,675,724`; `cots.go:752,765,784,1323`; `options.go:1572`; `packet.go:387-388` (`README_PACKET.txt` contradicts `daemon.json` in the same zip); `pkg/cad/bom.go:345,355`; `scrubber.go:309`; `types.go:534` (`DefaultSafetyLimits`); `ControlTab.tsx:375,541`; `IndustrialDetail2D.tsx:965,978`; `README.md:17,48,55,70,219,437-438,482,568,588`; seven active `docs/*.md` files; `scripts/generate_gifs.py:1070-1168`; and `studio_test.go:556-557`.
 - **Small kilns fail in the opposite direction:** on `electric_raku_6` (`evap = 0.0791 GPM`, `2×` spray = `0.1582 GPM`), `0.25 GPM` is `316%` of evaporation (`158%` of total spray), while `packet.go:192`'s `0.15 GPM` clamp is **`1.90×` evaporation (`94.8%` of `2×` spray)** — and `2.85×` total spray on a `2 cu ft` Cone 06 test kiln.
-- **COTS hardware constraint:** mechanical piston/shuttle switches (`Gems FS-380`) come only in discrete factory trip ratings (`0.15, 0.25, 0.50, 1.00, 1.50, 2.00 GPM`) with `±15–20%` tolerance and `+0.10–0.25 GPM` reset hysteresis (and polypropylene `FS-380P` in `CONTROL_ALTERNATIVES_AND_RPI_BOM.md:116` is rated `<= 150 °F`, below `184 °F` recirculated sump liquor).
-- Shutdown on loss of scrubber water flow is a required quench interlock [R14].
+- **COTS hardware constraint:** mechanical piston/shuttle switches (`Gems FS-380` brass/316SS `-20..275 °F`, polypropylene `FS-380P` `0..212 °F @ 50 PSI`) come only in discrete factory settings (`0.15, 0.25, 0.50, 1.00, 1.50, 2.00 GPM`) calibrated on rising flow with `±20%` accuracy and `20%` max falling differential (while adjustable `Gems FS-10798` spans `0.50–20.0 GPM` at `±10%` accuracy / `15%` differential up to `300 °F`).
+- Shutdown on loss of scrubber water flow is a recommended quench safety interlock (`[R14]`, §4.4.5, pp. 4-76 to 4-77).
 
 #### F19 — Interlock gaps
 
@@ -109,10 +109,10 @@ Checked number by number against an opened source, or reproduced.
    - While physical `200 °F` snap-disc and flow-switch trips latch in hardware relay `K_SAFE`, the Pi's Modbus relay `K_PI_OK` is wired *downstream* of `K_SAFE` (`CONTROL_ALTERNATIVES_AND_RPI_BOM.md:244`), so **software-only trips** (`0.66/1.33 GPM` scaled flow, fast RTD lead, `EXCESSIVE_DRAFT`, `SENSOR_FAULT`) auto-clear and re-close the bypass damper 2 s after a restart. Also, RPi Read-Only `OverlayFS` (`CONTROL_ALTERNATIVES_AND_RPI_BOM.md:24,137`) wipes `/var/lib/kilnscrub` on reboot unless mounted on persistent storage.
    - Published requirements mandate manual operator reset to leave the safe state [R15], [R16], [R17], [R48].
 2. **A frozen programmable Modbus slave is not detected.**
-   - `modbus_hal.go:479` stamps `clockFn()` on receipt with no optional heartbeat counter check (`600 s` of frozen readings stays `NORMAL`) [R18], [R19]. Note: Sections 2–3 of `CONTROL_ALTERNATIVES_AND_RPI_BOM.md` (`Items 8–10`) poll non-programmable Waveshare RS-485 ADC/TC slaves (which cannot generate a heartbeat), contradicting Section 1 (`lines 55,91`) which assumes a programmable `CLICK PLC`.
+   - `modbus_hal.go:479` stamps `clockFn()` on receipt with no optional heartbeat counter check (`600 s` of frozen readings stays `NORMAL`) (`[R18]` clause 11.9.2, `[R19]`). Note: Sections 2–3 of `CONTROL_ALTERNATIVES_AND_RPI_BOM.md` (`Items 8–10`) poll non-programmable Waveshare RS-485 ADC/TC slaves (which cannot generate a heartbeat), contradicting Section 1 (`lines 55,91`) which assumes a programmable `CLICK PLC`.
 3. **There is no loss-of-draft alarm.**
-   - A `+45 Pa` firebox surge against `30 Pa` fan suction holds `filteredDraft = +15.00 Pa` (kiln pressurized, spilling CO/HCl) and `BlowerVFD = 1.000` in `NORMAL` indefinitely (first trip is `+249.1 Pa` at `interlock.go:218`, widened to `+622.7 Pa` during `StokeHold`). `StateWarning` is pH-only (`controller.go:241-244`). Note: unlike incinerators with automatic fuel cutoff [R14], stopping the ID fan (`StateTripped`) on a burning cordwood kiln worsens positive firebox blowback (`+15 -> +45 Pa`), so loss-of-draft must raise an alarm while keeping `BlowerVFD = 1.0`.
-4. **There is no bypass-damper position feedback.** `SensorReadings` (`types.go:483-493`) has no feedback field, BOM Item 19 specifies switchless `Belimo NFB24-SR` (needs `NFB24-SR-S`), and spring-open / motor-close travel takes `15–20 s` / `75–150 s` [R18].
+   - A `+45 Pa` firebox surge against `30 Pa` fan suction holds `filteredDraft = +15.00 Pa` (kiln pressurized, spilling CO/HCl) and `BlowerVFD = 1.000` in `NORMAL` indefinitely (first trip is `+249.1 Pa` at `interlock.go:218`, widened to `+622.7 Pa` during `StokeHold`). `StateWarning` is pH-only (`controller.go:241-244`). Note: unlike incinerators with automatic fuel cutoff `[R14]`, stopping the ID fan (`StateTripped`) on a burning cordwood kiln worsens positive firebox blowback (`+15 -> +45 Pa`), so loss-of-draft must raise an alarm while keeping `BlowerVFD = 1.0`.
+4. **There is no bypass-damper position feedback.** `SensorReadings` (`types.go:483-493`) has no feedback field, BOM Item 19 specifies switchless `Belimo NFB24-SR` (needs `NFB24-SR-S`; diagnostics per `[R18]` clause 11.9.2), and `Belimo NFB24-SR-S` datasheet specifies `< 20 s` (`< 60 s` at `-30 °C`) spring fail-safe / `95 s` motor travel.
 5. **Trip limits accept ineffective values, and one option exposes `140 °F` PVC.** `500 K` (`440 °F`) and `0.0001 GPM` pass `SafetyLimits.Validate()` (`types.go:544-548`). Furthermore, `eductor_dry_fan` + `parallel_manifold` (`options.go:499-565`) downgrades Stage 3 pipe to `140 °F`-rated Schedule 40 PVC while monitoring upstream `184–200 °F` `QuenchOutletTemp`.
 
 #### F20 — The control tests do not constrain the control law
@@ -143,7 +143,7 @@ Established by overlay mutation testing across `./...`:
   - Liquid water at `84.37 °C`: `ρ_L = 969.0 kg/m³`, `μ_L = 3.365 × 10⁻⁴ Pa·s`, `σ_L = 0.06185 N/m` $\implies$ `a_w / a_t = 0.432–0.436`. *(Note: using the repo's hardcoded `20 °C` water constants `μ_L = 0.001 Pa·s, σ_L = 0.0728 N/m` instead of `84.37 °C` lowers `a_w/a_t` to `0.355` and raises `HTU_G` by `+22%` to `0.370 m`.)*
   - Gas diffusivity of HCl at `357.52 K`:
     1. EPA HCl-in-air (`0.187 cm²/s` at `25 °C` [R6] scaled by `T^1.75` [R26]): `D_G = 0.257 cm²/s` $\implies$ **`HTU_G = 0.302–0.304 m`**.
-    2. **Multicomponent 55.7%-steam flue gas (`H₂O/N₂/CO₂/O₂`)**: non-polar Fuller–Schettler–Giddings + Blanc mixing gives `0.271 cm²/s` (`HTU_G = 0.294 m`); **polar Brokaw (1969) Stockmayer collision integral (`μ_HCl = 1.08 D`, `μ_H2O = 1.85 D`) [R51] + Blanc mixing** (which matches [R26]'s measured `D_HCl-N2` at `296 K`) gives **`D_HCl,mix = 0.233 cm²/s`** $\implies$ **`HTU_G = 0.325 m`**.
+    2. **Multicomponent 55.7%-steam flue gas (`H₂O/N₂/CO₂/O₂`)**: non-polar Fuller–Schettler–Giddings + Blanc mixing gives `0.271 cm²/s` (`HTU_G = 0.294 m`); **polar Brokaw (1969) Stockmayer collision integral (`μ_HCl = 1.08 D`, `μ_H2O = 1.85 D`) `[R51]` + Blanc mixing** (within `+11.8%` at `296 K`, `+17.8%` at `324 K`, and `+1.2%` to `-3.8%` across `373–523 K` vs `[R26]` Table 6 measured `D_HCl-N2`) gives **`D_HCl,mix = 0.233 cm²/s`** $\implies$ **`HTU_G = 0.321–0.349 m`** across `σ_c = 0.033–0.0285 N/m` (`0.334 m` at `0.0308 N/m` virgin iPP).
 
 | Transfer-unit height | Basis (`84.37 °C` sump) | Stage-3-only removal at 1.05 m | Stage-3-only outlet | Depth for 99% (Stage 3 alone) |
 |---|---|---|---|---|
@@ -180,8 +180,8 @@ Established by overlay mutation testing across `./...`:
 
 - Presets default to `50 µm` (`types.go:99`). Both `cots.go:947,1102` and `cad/bom.go:148,277` **already include 2 fine-atomizing Stage 2 throat nozzles**, but `selectSprayNozzle` (`cots.go:493`) mis-sizes all 4 nozzles using Stage 1 quench flow (`0.58 GPM` instead of Stage 2's `1.15 GPM/nozzle`), and feeds Stage 2 from the `15 psi` recirc pump where atomization relies on `70 m/s` throat gas shear (`guide.go:208`).
 - `NukiyamaTanasawaDropletDiameter` (`venturi.go:157-174`) hardcodes `20 °C` fresh water (`109.0 µm`); at actual `84.37 °C` recirculated sump water (`61.85 dyn/cm, 0.337 cP`), Nukiyama–Tanasawa gives **`90.9 µm`** (`-17%`).
-- Dimensionless throat length $L$ for the `80 mm` throat is `1.65` (`50 µm`), `0.70` (`90.9 µm`), and `0.55` (`109 µm`), all `< 2.0` [R4]. Coded infinite-throat `CalvertPenetration` (Eq. 3-29) non-physically predicts *higher* NaCl capture for coarser drops (`86.45%` at `109 µm` > `84.15%` at `50 µm`), whereas Yung, Calvert & Barbarika (1977) finite-throat integration (Eq. 5-44 [R4]) properly reverses this: **`87.77%` (`50 µm`) > `81.94%` (`90.9 µm`) > `78.84%` (`109 µm`)**. (Note: in [R4], Eq. 5-45 is the $L \to \infty$ Allen-drag asymptote with no $f$ factor, distinct from Eq. 3-29's Stokes/Ingebo $f$ model.)
-- `venturiDiffuserLossK = 0.25` (`494 Pa = 1.98 inWC`, `venturi.go:21,361`) accounts for dry gas wall friction + wet-film conical diffuser recovery (`K = 0.15–0.25` throat velocity heads [R52], [R53]); Eq. 2-8 [R4] is liquid acceleration only (`0 Pa` at `L/G = 0`).
+- Dimensionless throat length $l_t$ for the `80 mm` throat is `1.62` (`50 µm`), `0.70` (`90.8 µm`), and `0.55` (`109 µm`), all `< 2.0` `[R4]`. Coded infinite-throat `CalvertPenetration` (Eq. 3-29) non-physically predicts *higher* NaCl capture for coarser drops (`86.45%` at `109 µm` > `84.15%` at `50 µm`), whereas Yung, Calvert & Barbarika (1977, `EPA-600/2-77-172` Eq. 5-44 / finite-throat closed-form Eq. 5-45 with Eq. 5-8 drag and no empirical $f$; Eq. 5-51 is the $l_t \to \infty$ limit `[R4]`) properly reverses this: **`88.05%` (`50 µm`) > `81.25%` (`90.7 µm`) > `78.19%` (`109 µm`)** zero-film (`78.5%` at `50 µm` with `30%` annular wall-film bypass).
+- `venturiDiffuserLossK = 0.25` (`494 Pa = 1.98 inWC`, `venturi.go:21,361`) is a project two-phase wall-friction + diffuser loss allowance (`[R53]` Diagram 5-2 gives `0.07–0.11` for dry conical expansion alone; see `[R52]`); Eq. 2-8 `[R4]` is liquid acceleration only (`0 Pa` at `L/G = 0`).
 
 #### F27 — Ejector dead clamp vs reachable blower total-vacuum singularity
 
@@ -194,7 +194,7 @@ Established by overlay mutation testing across `./...`:
 
 - `guide.go:46-48` and `plan.go:1264-1265` print `8" Tee -> 1.85" throat` by reusing `Venturi.ThroatDiameter`; `EductorAnalysis` (`options.go:15-38`) defines neither a motive jet nozzle diameter $D_n$ nor a mixing-throat diameter $D_t$.
 - Passing `647.1 ACFM` mixed gas (`139.7 °F`) through `1.845"` requires `177.0 m/s` (`62.4 inWC` dynamic head; `367 CFM` motive air alone needs `24.4 inWC` vs the `19.1 inWC` fan), plus `2.30 GPM` throat spray adds a liquid-acceleration momentum sink.
-- Diluted Stage 3 inlet HCl is `385.7 ppm`, yet `guide.go:269` and `urban.go:805` print baseline `~10.0 ppm HCl`; `options.go:361` checks flooding at `13.6 GPM` in the `18"` bed while `guide.go:235`, `plan.go:542`, and `cots.go:993` keep a `5.4 GPM` recirculation pump [R35], [R54].
+- Diluted Stage 3 inlet HCl is `385.7 ppm` (at `100%` HCl; `~38 ppm` at `90/10` default), yet `guide.go:269` and `urban.go:805` print baseline `~10.0 ppm HCl`; `options.go:361` checks flooding at `13.6 GPM` in the `18"` bed while `guide.go:235`, `plan.go:542`, and `cots.go:993` keep a `5.4 GPM` recirculation pump (`[R35]`, `[R54]`).
 
 #### F29 — Parallel-manifold bed pressure drop is omitted from the blower, and the 1-Click Budget Combo floods
 
@@ -248,18 +248,18 @@ Established by overlay mutation testing across `./...`:
 
 #### F38 — Minimum-wetting-rate attribution resolved across textbooks
 
-- *Coulson & Richardson's Chemical Engineering* Vol. 6 (Ch. 11) [R49] and Vol. 2, reproducing Morris & Jackson (*Absorption Towers*, 1953), confirm **`0.08 m³/(m·h)` (`0.85 ft²/hr`) for rings `< 75 mm` (`< 3 in`)** and **`0.12 m³/(m·h)` (`1.3 ft²/hr`) for `> 75 mm` (`> 3 in`)**, verifying that EPA Sec. 5.2 Ch. 1 (`[R6]`) transposed the size threshold.
-- Perry's Table 14-16 [R7] gives a second criterion (`0.5 m³/(m²·h)` superficial flux for unglazed chemical stoneware scaled by `(200/a_p)^0.5`), differing by `28–44×` from Morris & Jackson (`0.51` net / `0.90 m³/(m²·h)` total vs `14.6–23 m³/(m²·h)`). Both criteria should be cited side by side.
+- Morris & Jackson (*Absorption Towers*, 1953; reproduced in `[R45]` slide 16) give **`0.08 m³/(m·h)` (`0.85 ft²/hr`) for packings `< 75 mm` (`< 3 in`)** and **`0.12 m³/(m·h)` (`1.3 ft²/hr`) for `> 75 mm` (`> 3 in`)**, whereas EPA Cost Manual (2021 ed., PDF p. 79 `[R6]`) prints the reverse size assignment (*Coulson & Richardson* Vol. 6 §11.14.6 `[R49]` refers to Vol. 2 and quotes Kister and Norman).
+- Perry's Table 14-16 (p. 14-79 `[R7]`, with handbook text recommending doubling Table 14-16 values for water `σ = 70 mN/m`) gives a superficial-flux criterion (`0.5 m³/(m²·h)` base doubled to `1.03 m³/(m²·h)` for water on `1"` unglazed chemical stoneware; `4.0` doubled to `7.86 m³/(m²·h)` on `1"` PP Pall rings). Both criteria are cited side by side.
 
 #### F39 — Flooding-curve polynomial source located
 
-- The exact cubic $\ln Y = -3.7121 - 1.0371\ln X - 0.1501(\ln X)^2 - 0.007544(\ln X)^3$ at `packedbed.go:72-76` is the published **Leva GPDC flooding correlation polynomial** in **Turton et al., *Analysis, Synthesis, and Design of Chemical Processes*** [R50]. Against EPA Eq. 1.19 [R6], flooding velocity agrees within `0.2%` at `X = 0.099` and is `+10.4%` higher at `X = 0.01`.
+- The exact cubic $\ln Y = -3.7121 - 1.0371\ln X - 0.1501(\ln X)^2 - 0.007544(\ln X)^3$ at `packedbed.go:72-76` is the **Leva (1992) flooding correlation** printed in **Seider, Seader, Lewin & Widagdo, *Product and Process Design Principles*, 3rd ed., Ch. 19, Eq. 19.15–19.18** and reproduced in **Haque & Palanki (2025) Table 2** `[R50]`, paired with ordinate $Y = (U_f^2 F_p / g)(\rho_G/\rho_{\text{H2O}}) f(\rho_L) f(\mu_L)$. Against EPA Eq. 1.19 `[R6]`, flooding velocity agrees closely across the scrubber operating range.
 
 #### F40 — Minor constant and citation corrections
 
 - Gas-phase `H₂O` Shomate range is entered as `298–1700 K` (`shomate.go:125`) vs NIST `500–1700 K` [R1] (`+0.00053 kJ/mol` at `298.15 K`, `0.00%` `Cp` error).
 - Cunningham constants (`1.257, 0.4, 1.1`) at `venturi.go:26` are **Davies (1945)**, not Allen–Raabe (`1.142, 0.558, 0.999`) [R5].
-- Wood LHV `16.0 MJ/kg` at `15%` moisture (`scrubber.go:29`) corresponds to `19.25 MJ/kg` dry resinous kiln wood (vs `15.55 MJ/kg` from `18.73 MJ/kg` mean dry hardwood [R46]).
+- Wood LHV `16.0 MJ/kg` at `15%` moisture (`scrubber.go:29`) corresponds to `19.25 MJ/kg` dry resinous kiln wood (vs `15.55 MJ/kg` from `18.73 MJ/kg` average net calorific value of billets and chopped/split logs on a dry basis in `[R46]` body text; Table 4.3 is elemental composition).
 - Verhoff–Banchero water coefficient is `0.02943` (`packedbed.go:319` has `0.0294`) [R9].
 - Back-calculation tracking-time rule `T_t` cited to Åström & Murray (`types.go:635`) is in Åström (2002) Ch. 6 [R47] (Åström & Murray give the general multiple rule [R20]).
 
@@ -277,8 +277,8 @@ Established by overlay mutation testing across `./...`:
 | "`F15` fix reached only `daemon.json`" (`F18` v2) | **Corrected** (`configs/kilnscrub.example.json` and `ControlTab.tsx` KPI were also updated). |
 | "`StandardAirStaticPressure` has a dead `max(0.5, ...)` clamp" (`F27` v2) | **Refuted** (`blower.go:45,162` is reachable on valid inputs and hides a total-vacuum `0 Pa` return bug). |
 | "150 g/L is SG 1.098" (`F32` v2) | **Corrected** (`1.098 g/cm³` is $\rho_{20}$; hydrometer $SG_{20/20} = 1.100$, $SG_{60/60} = 1.101$). |
-| "Morris & Jackson transposition is not confirmed" (`F38` v2) | **Resolved** (confirmed in *Coulson & Richardson* Vol. 6 Ch. 11 [R49]). |
-| "The flooding-curve fit has no located source" (`F39` v2) | **Resolved** (located verbatim in Turton et al. [R50]). |
+| "Morris & Jackson transposition is not confirmed" (`F38` v2) | **Resolved** (Morris & Jackson 1953 & `[R45]` vs EPA 2021 PDF p. 79 reverse assignment; C&R Vol. 6 §11.14.6 `[R49]` refers to Vol. 2). |
+| "The flooding-curve fit has no located source" (`F39` v2) | **Resolved** (located verbatim in Seider, Seader & Lewin 3rd ed. Eq. 19.15–19.18 & Haque & Palanki 2025 Table 2 `[R50]`, Leva 1992). |
 | "No diffusivity for 56%-steam flue gas found" (`F22` v2) | **Resolved** (`0.233 cm²/s` computed via Brokaw polar Stockmayer + Blanc [R51]). |
 | "The stoking-spike test would pass with the valve pinned" (`F20` v1) | **Refuted** (fails pinned mutants). |
 | "With a 5 s valve it is no better than a fixed valve" (`F21` v1) | **Refuted** (`×2.33` vs `×2.16`). |
@@ -294,21 +294,21 @@ Established by overlay mutation testing across `./...`:
 | R1 | NIST Chemistry WebBook, gas-phase thermochemistry (Shomate) for N₂, CO₂, H₂O, O₂, HCl, SO₂ (`C7727379`, `C124389`, `C7732185`, `C7782447`, `C7647010`, `C7446095`) | Full text |
 | R2 | IAPWS, *Revised Supplementary Release on Saturation Properties of Ordinary Water Substance*, SR1-86 (1992) | Full text |
 | R3 | NIST Chemistry WebBook, saturation properties of water at 298.15 K (`C7732185`) | Full text |
-| R4 | Yung, Calvert & Barbarika (1977), *Venturi Scrubber Performance Model*, EPA-600/2-77-172 | Full text (scan) |
+| R4 | Yung, Calvert & Barbarika (1977), *Venturi Scrubber Performance Model*, EPA-600/2-77-172 (Eq. 5-44/5-45 finite throat, Eq. 5-51 infinite throat); journal summary in *Environ. Sci. Technol.* 12(4):456–459 (1978) | Full text (scan) |
 | R5 | Davies (1945), *Proc. Phys. Soc.* 57:259; Kim et al. (2005), *J. Res. NIST* 110:31 | Abstract; full text |
-| R6 | U.S. EPA, *Air Pollution Control Cost Manual*, Sec. 5.2 Ch. 1, "Wet Scrubbers for Acid Gas" (EPA/452/B-02-001) | Full text |
-| R7 | *Perry's Chemical Engineers' Handbook*, 8th ed., Section 14 (Tables 14-13, 14-16; pp. 14-69 to 14-72) | Secondary reproduction |
+| R6 | U.S. EPA, *Air Pollution Control Cost Manual*, Sec. 5.2 Ch. 1, "Wet Scrubbers for Acid Gas" (EPA/452/B-02-001, Table 1.8 & 70%-flood worked example) and 7th ed. (2021, PDF p. 79 MWR text) | Full text |
+| R7 | *Perry's Chemical Engineers' Handbook*, 8th ed., Section 14 (Table 14-13 on pp. 14-60 to 14-61; Table 14-15 on p. 14-68; Table 14-16 on p. 14-79, doubled for water) | Full text / secondary |
 | R8 | Ergun (1952), *Chem. Eng. Prog.* 48(2):89–94 | Secondary |
 | R9 | Verhoff & Banchero (1974), *Chem. Eng. Prog.* 70(8):71–72; Przybyła (2025), *Arch. Thermodyn.* | Full text (secondary) |
 | R10 | Aerovent / Twin City Fan, *Temperature & Altitude Effects on Fans*, FE-1600 | Full text |
 | R11 | NIST Chemistry WebBook, methane (`C74828`) | Full text |
 | R12 | Spears Manufacturing, CPVC Schedule 80 pipe brochure 80C-2-0620 (ASTM F441) | Full text |
 | R13 | Emerson, *Control Valve Handbook*, 6th ed. (2023), §5.4 | Full text |
-| R14 | U.S. EPA (1981), *Engineering Handbook for Hazardous Waste Incineration*, SW-889, §4.4.5, pp. 4-48, 4-70 | Full text |
+| R14 | U.S. EPA (1981), *Engineering Handbook for Hazardous Waste Incineration*, SW-889, §4.4.5, pp. 4-76 to 4-77 ("recommended" scrubber safety interlocks) | Full text |
 | R15 | NFPA 86 clause 8.2.9, reproduced in NFPA committee report `86_A2022_OVE_AAA_FD_PIResponses.pdf` | Committee report |
 | R16 | IS/IEC 61511-1:2003, clauses 11.2.4, 11.2.7, 12.4.2.4, 15.2.4 | Full text (2003 ed.) |
 | R17 | UK HSE, COMAH Technical Measures, "Control systems" | Full text |
-| R18 | IS/IEC 61511-2:2003, p. 34 and clause 11.2.7 | Full text (2003 ed.) |
+| R18 | IS/IEC 61511-2:2003, clause 10.3.1, clause 11.2.7 (manual reset), and clause 11.9.2 (printed p. 34: stale-signal & feedback diagnostics; damper stroke times from Belimo `NFB24-SR-S` datasheet) | Full text (2003 ed.) |
 | R19 | NI, "Application Development with Modbus" | Full text |
 | R20 | Åström & Murray, *Feedback Systems*, 2nd ed. v3.1.5, §1.2 and pp. 11-16 to 11-18 | Full text |
 | R21 | Seborg et al., *Process Dynamics and Control*, Ch. 15 & Ch. 16 | Full text (slides) |
@@ -325,7 +325,7 @@ Established by overlay mutation testing across `./...`:
 | R32 | Hanna (1976), in Hanna & Hosker, NOAA ATDL 76/11, Appendix A | Full text |
 | R33 | Hanna, Briggs & Hosker (1982), *Handbook on Atmospheric Diffusion*, DOE/TIC-11223, §11-2, Eq. 11.7–11.8 | Full text |
 | R34 | U.S. EPA, *Air Pollution Control Cost Manual*, Sec. 6 Ch. 2, "Wet Scrubbers for Particulate Matter" | Full text |
-| R35 | Sanger (1968), NASA TN D-4445, Appendix B | Full text |
+| R35 | Flügel (1941), *The Design of Jet Pumps*, NACA TM 982, §IV ("Jet pumps for dissimilar substances"); Manganiello & Bogatsky (1945), NACA Report 818 (exhaust-gas ejectors pumping air; replacing Sanger 1968 NASA TN D-4445 equal-density water-jet citation) | Full text |
 | R36 | Raschig GmbH, Pall-Ring bulletin 350 and Ceramic Packings bulletin 1001 | Full text |
 | R37 | U.S. EPA, *Air Pollution Control Cost Manual*, Sec. 5 Ch. 1 (2021 ed.), Table B-1 | Full text |
 | R38 | U.S. DoD, UFC 3-450-01, *Noise and Vibration Control* (2022), Eq. B-5 and Table B-13 | Full text |
@@ -335,25 +335,25 @@ Established by overlay mutation testing across `./...`:
 | R42 | Troy, "Sources of Sodium as Vapor Glaze", *Studio Potter* | Full text |
 | R43 | Ward Burner Systems, "BTU Requirements" (Cone 10 hardbrick, softbrick, fiber firing rates) | Full text |
 | R44 | Kleeman, Schauer & Cass (1999), *Environ. Sci. Technol.* 33(20):3516–3523 | Abstract & MOUDI metadata |
-| R45 | Fermeglia, packed-column design lecture slides, University of Trieste, slide 16 | Full text |
-| R46 | VTT Technology 272 (2016), Table 4.3 and Eq. 2.5 | Full text |
+| R45 | Fermeglia, packed-column design lecture slides, University of Trieste, slide 16 (`MWR = 0.08 m²/h` for `d_p < 75 mm`; `0.12 m²/h` for `d_p > 75 mm`) | Full text |
+| R46 | Krajnc (2015), FAO *Wood Fuels Handbook* / VTT Technology 272 (2016): §4 text (`18.73 MJ/kg` average net calorific value of billets and chopped/split logs on a dry basis), Table 4.3 (elemental composition), and Eq. 2.5 | Full text |
 | R47 | Åström (2002), *Control System Design* lecture notes, Ch. 6, pp. 229–231 | Full text |
 | R48 | ABB, AC500-S safety user manual V1.3.2, "Restart behavior" | Full text |
-| R49 | Sinnott, *Coulson & Richardson's Chemical Engineering*, Vol. 6 (*Chemical Engineering Design*), Ch. 11 (Packed Columns: Morris & Jackson 1953 MWR table) | Secondary textbook |
-| R50 | Turton, Bailie, Whiting, Shaeiwitz & Bhattacharyya, *Analysis, Synthesis, and Design of Chemical Processes*, Leva GPDC flooding polynomial; Haque & Palanki (2025), *Processes* 13(2):424 | Full text / peer-reviewed reproduction |
+| R49 | Morris & Jackson (1953), *Absorption Towers*, Butterworths; *Coulson & Richardson's Chemical Engineering*, Vol. 2 (5th ed.) & Vol. 6 (1996, §11.14.6 referring to Vol. 2 and quoting Kister & Norman) | Primary snippet & textbook |
+| R50 | Seider, Seader, Lewin & Widagdo (2009), *Product and Process Design Principles*, 3rd ed., Ch. 19, Eq. 19.15–19.18 (Leva 1992 flooding correlation); Haque & Palanki (2025), *Processes* 13(2):424, Table 2 | Textbook snippet & full text |
 | R51 | Brokaw (1969), "Predicting Transport Properties of Dilute Gases", *Ind. Eng. Chem. Process Des. Dev.* 8(2):240–253; Poling, Prausnitz & O'Connell (2001), *The Properties of Gases and Liquids*, 5th ed., Ch. 11 | Textbook & primary equations |
-| R52 | Boll (1973), "Particle Collection and Pressure Drop in Venturi Scrubbers", *Ind. Eng. Chem. Fundam.* 12(1):40–50; Leith, Martin & Cooper (1985) | Secondary / peer-reviewed |
-| R53 | Idelchik, *Handbook of Hydraulic Resistance*, Diagram 5-2 (conical diffuser recovery) | Engineering reference |
+| R52 | Boll (1973), "Particle Collection and Pressure Drop in Venturi Scrubbers", *Ind. Eng. Chem. Fundam.* 12(1):40–50; Leith, Cooper & Rudnick (1985), *Aerosol Sci. Technol.* 4(2):239–243 | Peer-reviewed |
+| R53 | Idelchik, *Handbook of Hydraulic Resistance*, AEC-tr-6630 (1966), Diagram 5-2 (dry conical diffuser expansion loss) | Engineering reference |
 | R54 | Keenan, Neumann & Lustwerk (1950), "An Investigation of Ejector Design by Analysis and Experiment", *J. Appl. Mech.* 17:299–309; *Perry's* §10 | Engineering reference |
 
 ---
 
-## Implementation & Verification Summary (`WP1`–`WP7` Closed)
+## Implementation & Verification Summary (Updated Through Part 3 `P1`–`P7` & `D8`–`D13`)
 
-All findings `F17`–`F40` and locked owner decisions `D1`–`D7` have been implemented across Go (`pkg/model`, `pkg/thermo`, `pkg/scrubber`, `pkg/cad`, `pkg/studio`, `internal/control`, `cmd/kilnscrub`), TypeScript/Next.js (`web/`), and `testdata/oracle_fixtures.json`:
+All findings `F17`–`F40`, Part 3 audit findings `G1`–`G16` / `C1`–`C14` ([`SCIENCE_REVIEW_PART3_PLAN.md`](SCIENCE_REVIEW_PART3_PLAN.md)), and locked owner decisions `D1`–`D13` ([`part-3-working-notes.md`](part-3-working-notes.md)) are implemented and verified across Go, TypeScript/Next.js (`web/`), and `testdata/oracle_fixtures.json`:
 
-- **Reference `24 cu.ft.` (`wood_salt_24`) Post-Remediation Benchmark:**
-  - **Stage 1 Quench (`primary_plus_trim`):** `0.578 GPM` evaporation; `0.838 GPM` unvalved `>=60 PSI` primary + `0.607 GPM` fail-OPEN 4–20 mA linear trim (`1.445 GPM` header, `0.947 GPM` floor `> 0.83 GPM` switch reset `> 0.75 GPM` COTS Gems `FS-380` switch `> 0.67 GPM` inline flowmeter software trip `>= 1.15× evap`), `P+I` high-temp override + tick-1 flow-margin feedforward.
-  - **Stage 2 Venturi (`fine_hydraulic_fog` `50 µm`, Yung–Calvert 1977 Eq. 14, `L_t = 0.08 m`, `β = 0.72`):** `70.9%` NaCl fume, `84.8%` wood fly-ash, `32.2%` hydrophobic wood-smoke `PM2.5` (`f = 0.25`), `18.50 inWC` Venturi `ΔP` (`90.8 µm` `passive_throat_shear` at `84.4 °C` hot sump: `15.04 inWC`).
-  - **Stage 3 Packed Bed (`onda_central` at `84.4 °C` hot sump, Brokaw–Blanc `D_HCl = 0.233 cm²/s` in `56%` steam, Kister `1.0 cP` GPDC floor):** `1.50 m` (`4.9 ft`) `1"` PP Pall-ring bed (`a_w/a_t = 43.2%`, `HTU_central = 0.325 m`), `16.0–45.9 ppm` HCl central/`+30%` maldistribution band (Stage 2 alkaline throat pre-scrubs `~45%`), `2.06 inWC` bed `ΔP`, `150 g/L` (`SG_20/20 = 1.100`) brine dump threshold.
-  - **Stage 4 ID Blower & Urban Models:** `21.46 inWC` hot gas (`33.8 inWC` AMCA 210 / `FE-1600` standard air), UFC 3-450-01 octave-band acoustics (`86.7 dBA` bare `@ 3 ft` -> `51.2 dBA` silenced `@ 40 ft`), Hanna–Briggs–Hosker (1982) winter plume (`52 ft` bare -> `4 ft` diluted `@ 35 °F`), persistent atomic interlock latch (`--latch-file` / `--reset`), Modbus heartbeat & damper proof-switch transit timers (`30 s` open / `180 s` close), and alarm-only `LOSS_OF_DRAFT` keeping `BlowerVFD = 1.0`.
+- **Reference `24 cu.ft.` (`wood_salt_24`) Verified Benchmark (`90% NaCl fume / 10% HCl` empirical default split):**
+  - **Stage 1 Quench (`primary_plus_trim`):** `0.578 GPM` evaporation; `0.838 GPM` unvalved `>=60 PSI` primary (`1.45×` evap) + `0.607 GPM` fail-OPEN 4–20 mA linear trim (`1.05×` evap, `1.445 GPM` header): `0.947 GPM` floor `> 0.891 GPM` Gems `FS-10798` max-actuate `> 0.810 GPM` rising-set `> 0.688 GPM` falling-switch-trip `> 0.670 GPM` inline flowmeter software trip `> 0.620 GPM` min-release `> 0.578 GPM` evap; `P+I` high-temp override + tick-1 flow-margin feedforward.
+  - **Stage 2 Venturi (`fine_hydraulic_fog` `50 µm`, `EPA-600/2-77-172` Eq. 5-45 finite throat, Eq. 5-8 drag, no empirical `f`, `L_t = 0.08 m`, `u_d* = 0.71`, `f_film = 30%` annular wall-film bypass):** `78.5%` NaCl fume (`88.1%` zero-film Eq. 5-45 ceiling; Parker 1982 ~20% cut-diameter note disclosed), `87.8%` mineral fly-ash, `60.9%` wood-smoke `PM2.5` (`40.7%` MOUDI low), `18.32 inWC` Venturi `ΔP`.
+  - **Stage 3 Packed Bed (`onda_central` at `84.4 °C` hot sump, virgin iPP `σ_c = 0.0308 N/m`, Brokaw–Blanc `D_HCl = 0.233 cm²/s` in `56%` steam, `leva_1992` Seider Eq. 19.15–19.18 flooding):** `1.55 m` (`5.1 ft`) `1"` PP Pall-ring bed (`a_w/a_t = 41.6%`, `HTU_central = 0.334 m` vs `0.234 m` Billet & Schultes 1999 `25 mm` PP Pall), `1.0–2.9 ppm` salting-window time-average HCl central/`+30%` maldistribution band at `90/10` default (`0.54 g/hr` / `3.4 mg/dscm` HCl, `146.2 g/hr` / `928 mg/dscm` NaCl fume; `96/4` high-fume bound: `0.22 g/hr` HCl, `156.0 g/hr` NaCl fume), `17.2 vs 7.9 m³/(m²·h)` Perry's Table 14-16 MWR, `2.12 inWC` bed `ΔP`, `150 g/L` (`SG_20/20 = 1.100`) brine dump threshold.
+  - **Stage 4 ID Blower, Plume & Interlocks:** `21.33 inWC` hot gas (`33.6 inWC` AMCA 210 / `FE-1600` standard air, explicit total-vacuum error guard), UFC 3-450-01 octave-band acoustics (`86.6 dBA` bare `@ 3 ft` -> `51.1 dBA` silenced / `42.1 dBA` Deluxe `@ 40 ft`), Hanna, Briggs & Hosker (1982) Eq. 11.4/11.7/11.8 bare winter plume (`172 ft` / `52.3 m @ 35 °F`, `< 100 m` height limit) + Lee–Chu/Schatzmann impulse-conserving condensing momentum-jet diluter (`~6 ft` horizontal / `16 ft` vertical), `uid/gid`-preserving atomic interlock latch (`--latch-file` / `--reset` non-zero empty-path guard + surfaced persist errors), Modbus heartbeat & Belimo `NFB24-SR-S` damper proof-switch transit timers (`65 s` cold-winter open / `180 s` close), and alarm-only `LOSS_OF_DRAFT` keeping `BlowerVFD = 1.0`.

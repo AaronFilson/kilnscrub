@@ -201,17 +201,19 @@ func TestRunUIStartsAndStopsCleanly(t *testing.T) {
 
 func TestRunDaemonWithConfigFile(t *testing.T) {
 	cfgPath := filepath.Join("..", "..", "configs", "kilnscrub.example.json")
+	latchPath := filepath.Join(t.TempDir(), "interlock_latch.json")
 	var stdout, stderr bytes.Buffer
 	err := run(context.Background(), []string{
 		"daemon",
 		"--config", cfgPath,
+		"--latch-file", latchPath,
 		"--duration", "200ms",
 	}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("daemon --config failed: %v (stderr: %s)", err, stderr.String())
 	}
 	out := stdout.String()
-	if !strings.Contains(out, "hal=sim") || !strings.Contains(out, "quench_sp=188.0 F") {
+	if !strings.Contains(out, "hal=sim") || !strings.Contains(out, "quench_sp=187.9 F") {
 		t.Errorf("daemon --config output missing expected hal/setpoint:\n%s", out)
 	}
 	if !strings.Contains(out, "tick=1") || !strings.Contains(out, "stopped cleanly") {
@@ -1813,20 +1815,77 @@ func TestCLIDesignPrintsStandardAirAndHClCaveat(t *testing.T) {
 		t.Fatalf("kilnscrub design failed: %v (stderr=%s)", err, stderr.String())
 	}
 	out := stdout.String()
-	if !strings.Contains(out, "33.8 inWC") || !strings.Contains(strings.ToLower(out), "standard air") {
-		t.Errorf("CLI design summary missing 33.8 inWC standard-air blower rating:\n%s", out)
+	if !strings.Contains(out, "33.6 inWC") || !strings.Contains(strings.ToLower(out), "standard air") {
+		t.Errorf("CLI design summary missing 33.6 inWC standard-air blower rating:\n%s", out)
 	}
 	lower := strings.ToLower(out)
 	if !strings.Contains(lower, "onda") || !strings.Contains(lower, "maldistribution") || !strings.Contains(lower, "salting-window") {
 		t.Errorf("CLI design summary missing Stage 3 Onda maldistribution band / salting-window label:\n%s", out)
 	}
+	if !strings.Contains(out, "90/10 Empirical Default") || !strings.Contains(out, "96/4 High-Fume Bound") || !strings.Contains(lower, "scarce") {
+		t.Errorf("CLI design summary missing 90/10 + 96/4 stack mass emission bounds or salt-kiln research note:\n%s", out)
+	}
+
+	// Verify standalone --chlorine-hcl-fraction 0.5 auto-derives remainder (closes G14), plus salt mass & timing flags.
+	for _, argv := range [][]string{
+		{"design", "--chlorine-hcl-fraction", "0.5"},
+		{"design", "--salt-fume-fraction", "0.96"},
+		{"design", "--total-salt-lbs", "9", "--salting-window-hours", "3", "--salting-start-cone", "Cone 9"},
+		{"design", "--salt-charge-lbs", "0.5", "--salt-charge-interval-min", "15"},
+	} {
+		var o, e bytes.Buffer
+		if err := run(context.Background(), argv, &o, &e); err != nil {
+			t.Fatalf("kilnscrub %v failed: %v (stderr=%s)", argv, err, e.String())
+		}
+		if !strings.Contains(o.String(), "Stack Mass Emissions") {
+			t.Errorf("kilnscrub %v missing Stack Mass Emissions output", argv)
+		}
+	}
 }
 
 func TestCLIDaemonResetClearsPersistedLatch(t *testing.T) {
+	// 0. daemon --reset with no resolved latch path must fail non-zero (never silently exit 0).
+	var outEmpty, errEmpty bytes.Buffer
+	if err := run(context.Background(), []string{
+		"daemon", "--hal", "sim", "--reset",
+	}, &outEmpty, &errEmpty); err == nil {
+		t.Fatal("expected daemon --reset without latch path to return non-zero error")
+	}
+
 	latchPath := filepath.Join(t.TempDir(), "interlock_latch.json")
 	seedPayload := `{"version":1,"latched":true,"trip_reason":"HIGH_QUENCH_OUTLET_TEMP","updated_at":"2026-12-11T00:00:00Z"}`
 	if err := os.WriteFile(latchPath, []byte(seedPayload), 0o640); err != nil {
 		t.Fatalf("seed latch file: %v", err)
+	}
+
+	// 0b. daemon --reset --config <example_copy> (carrying latch_state_path, without --latch-file) clears the file.
+	exRaw, err := os.ReadFile("../../configs/kilnscrub.example.json")
+	if err != nil {
+		t.Fatalf("read example config: %v", err)
+	}
+	quotedLatch, _ := json.Marshal(latchPath)
+	exPatched := strings.Replace(string(exRaw), `"/var/lib/kilnscrub/interlock_latch.json"`, string(quotedLatch), 1)
+	if exPatched == string(exRaw) {
+		t.Fatal("expected configs/kilnscrub.example.json to contain default latch_state_path")
+	}
+	exPath := filepath.Join(t.TempDir(), "daemon.json")
+	if err := os.WriteFile(exPath, []byte(exPatched), 0o640); err != nil {
+		t.Fatalf("write patched example config: %v", err)
+	}
+	var outCfgReset, errCfgReset bytes.Buffer
+	if err := run(context.Background(), []string{
+		"daemon", "--reset", "--config", exPath,
+	}, &outCfgReset, &errCfgReset); err != nil {
+		t.Fatalf("daemon --reset --config <example> failed: %v", err)
+	}
+	clearedRaw, err := os.ReadFile(latchPath)
+	if err != nil || strings.Contains(string(clearedRaw), `"latched": true`) {
+		t.Fatalf("expected example-config --reset to clear latched file, got err=%v body=%s", err, string(clearedRaw))
+	}
+
+	// Re-seed latched file for --latch-file flag test.
+	if err := os.WriteFile(latchPath, []byte(seedPayload), 0o640); err != nil {
+		t.Fatalf("re-seed latch file: %v", err)
 	}
 
 	// 1. Running daemon without --reset restores the persisted latch and stays TRIPPED.

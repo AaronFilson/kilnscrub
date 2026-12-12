@@ -1133,7 +1133,7 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
     def y_gpm(val: float) -> float:
         return lerp(wy1 - 7, wy0 + 9, clamp(val / 1.35))
 
-    y_min_flow = y_gpm(0.75)
+    y_min_flow = y_gpm(0.67)
     for dx in range(int(gx0), int(gx1), 10):
         draw.line([(s(dx), s(y_min_flow)), (s(min(dx + 5, gx1)), s(y_min_flow))], fill=(*RED, 160), width=s(1))
     draw_text(draw, (gx0 - 6, y_gpm(1.16)), "1.16", "mono", 8.2, CYAN, "rm")
@@ -1145,10 +1145,10 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
             g1 = INTERLOCK_PROFILE[i + 1]["gpm"]
             p0 = (s(x_fr(i)), s(y_gpm(g0)))
             p1 = (s(x_fr(i + 1)), s(y_gpm(g1)))
-            draw.line([p0, p1], fill=(*(RED if g1 < 0.25 else CYAN), 255), width=s(2.2))
+            draw.line([p0, p1], fill=(*(RED if g1 < 0.67 else CYAN), 255), width=s(2.2))
     draw.ellipse(
         [s(x_fr(frame_idx) - 4), s(y_gpm(gpm) - 4), s(x_fr(frame_idx) + 4), s(y_gpm(gpm) + 4)],
-        fill=(*(RED if gpm < 0.25 else CYAN), 255),
+        fill=(*(RED if gpm < 0.67 else CYAN), 255),
         outline=(*WHITE, 255),
         width=s(1.2),
     )
@@ -1164,8 +1164,8 @@ def render_interlock_frame(frame_idx: int, total_frames: int) -> Image.Image:
         (
             "SPRAY WATER",
             f"{gpm:.2f} GPM",
-            "Trip Floor: < 0.25",
-            RED if gpm < 0.25 else CYAN,
+            "Trip Floor: < 0.67",
+            RED if gpm < 0.67 else CYAN,
         ),
         (
             "BYPASS DAMPER",

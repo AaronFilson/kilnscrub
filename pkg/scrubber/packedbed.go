@@ -11,7 +11,7 @@ import (
 
 // Stage 3 packed-bed HCl absorber & chevron mist eliminator engineering constants.
 const (
-	packedBedTargetFloodFrac     = 0.65   // Design target 65% of flooding velocity (safely <= 75% constraint)
+	packedBedTargetFloodFrac     = 0.60   // Design target 60% of flooding velocity for brine/acid-gas absorbers (EPA Cost Manual / Perry's Sec. 14; safely <= 75% limit)
 	packedBedMaxFloodPct         = 75.0   // Hard upper bound on PercentOfFlood (0..100 scale)
 	packedBedMinDiamM            = 0.25   // Minimum practical CPVC/PP column diameter [m]
 	packedBedMinHeightM          = 0.60   // Minimum practical packing depth [m]
@@ -29,10 +29,16 @@ const (
 	packedBedIrrigatedFactor     = 1.70      // Eckert GPDC irrigated-to-dry liquid holdup pressure drop multiplier
 	nahco3MWKgPerMol             = 0.0840066 // NaHCO3 molar mass [kg/mol]
 	nahco3ExcessFactor           = 1.15      // 15% excess alkalinity buffer for pH 7.5-8.5 control
-	liquidWaterViscosityPaSec    = 0.001     // 1.0 cP reference viscosity [Pa*s] converting SI Pa*s to centipoise in GPDC
-	defaultPPCriticalSigmaNM     = 0.033     // Polypropylene critical surface tension sigma_c [N/m] (Perry's 8th ed. Table 14-15: 33 dyn/cm)
-	defaultCeramicCritSigmaNM    = 0.061     // Unglazed chemical stoneware critical surface tension sigma_c [N/m] (Perry's Table 14-15: 61 dyn/cm)
-	ondaMaldistributionFactor    = 1.30      // Conservative +30% HTU maldistribution band on D/d_p < 15 studio columns (Perry's / Strigle)
+	liquidWaterViscosityPaSec    = 0.001     // 1.0 cP reference viscosity [Pa*s] converting SI Pa*s to centipoise
+	referenceWaterDensityKgM3    = 998.2     // 20 C reference liquid water density [kg/m^3] in Leva (1992) & EPA Eq. 1.19
+	// defaultPPCriticalSigmaNM is the virgin commercial isotactic polypropylene (iPP) surface energy [N/m]
+	// (30.8 mN/m modern 2015-2025 OWRK/Zisman mean; between Fowkes 1964 / Polym. Eng. Sci. 25(8):474 1985
+	// film 28.5 mN/m and Perry's 8th ed. Table 14-17 p. 14-60 polyethylene/plastic 33.0 mN/m).
+	defaultPPCriticalSigmaNM = 0.0308
+	// defaultCeramicCritSigmaNM is unglazed chemical stoneware critical surface tension [N/m]
+	// (Perry's 8th ed. Table 14-17, p. 14-60: 61 dyn/cm = 0.061 N/m).
+	defaultCeramicCritSigmaNM = 0.061
+	ondaMaldistributionFactor = 1.30 // Conservative +30% HTU maldistribution band on D/d_p < 15 studio columns (Perry's / Strigle)
 )
 
 // ErgunPressureDrop computes total dry packed-bed pressure drop [Pa] using the Ergun equation,
@@ -50,10 +56,42 @@ func ErgunPressureDrop(dp, voidage, vs, rho, mu, length float64) (model.Pascal, 
 	return model.Pascal((viscous + inertial) * length), nil
 }
 
+// leva1992PropertyFactors evaluates the liquid density and viscosity correction functions f(rho_L)
+// and f(mu_L) accompanying Leva's (1992, Chem. Eng. Prog. 88(7):65-72) flooding correlation in
+// Seider, Seader & Lewin (Product and Process Design Principles, 3rd ed., 2009, Eq. 19.16-19.18, p. 506)
+// and Haque & Palanki (2025, ChemEngineering 9:137, Table 2):
+//
+//	f(rho_L) = -0.8787 + 2.6776*r - 0.6313*r^2,   r = rho_H2O / rho_L in [0.65, 1.4]
+//	f(mu_L)  = 0.96 * mu_L[cP]^0.19,              mu_L in [0.3, 20.0] cP
+//
+// Out-of-range inputs are clamped to the stated validity domain and return a diagnostic warning string.
+func leva1992PropertyFactors(rhoLiquidKgM3, muLiquidPaS float64) (fRho, fMu float64, warn string) {
+	rRaw := referenceWaterDensityKgM3 / rhoLiquidKgM3
+	muCPRaw := muLiquidPaS / liquidWaterViscosityPaSec
+	rEval := math.Max(0.65, math.Min(1.40, rRaw))
+	muCPEval := math.Max(0.30, math.Min(20.0, muCPRaw))
+	var notes []string
+	if rRaw < 0.65 || rRaw > 1.40 {
+		notes = append(notes, fmt.Sprintf("density ratio rho_H2O/rho_L=%.3f outside Seider Eq. 19.17 domain [0.65, 1.40] (clamped to %.2f)", rRaw, rEval))
+	}
+	if muCPRaw < 0.30 || muCPRaw > 20.0 {
+		notes = append(notes, fmt.Sprintf("liquid viscosity %.3f cP outside Seider Eq. 19.18 domain [0.30, 20.0] cP (clamped to %.2f cP)", muCPRaw, muCPEval))
+	}
+	fRho = -0.8787 + 2.6776*rEval - 0.6313*rEval*rEval
+	fMu = 0.96 * math.Pow(muCPEval, 0.19)
+	if len(notes) > 0 {
+		warn = "LEVA (1992) FLOODING VALIDITY LIMIT: " + strings.Join(notes, "; ") + "."
+	}
+	return fRho, fMu, warn
+}
+
 // EckertFloodingVelocity estimates the column flooding superficial gas velocity [m/s]
-// via the Turton, Bailie, Whiting & Shaeiwitz (Analysis, Synthesis, and Design of Chemical
-// Processes, 4th/5th ed., Ch. 11) polynomial fit to the Leva / Eckert Generalized Pressure
-// Drop Correlation (GPDC) flooding line.
+// via Leva's (1992, Chem. Eng. Prog. 88(7):65-72) flooding correlation as presented in
+// Seider, Seader & Lewin (Product and Process Design Principles, 3rd ed., 2009, Eq. 19.15-19.18, p. 506)
+// and Haque & Palanki (2025, ChemEngineering 9:137, Table 2):
+//
+//	ln(Y) = -3.7121 - 1.0371*ln(X) - 0.1501*(ln(X))^2 - 0.007544*(ln(X))^3
+//	Y     = (U_f^2 * F_p / g) * (rho_G / rho_H2O) * f(rho_L) * f(mu_L)
 func EckertFloodingVelocity(
 	liquidMassFlowKgS float64,
 	gasMassFlowKgS float64,
@@ -63,10 +101,10 @@ func EckertFloodingVelocity(
 	muLiquidPaS float64,
 ) (model.MetersPerSec, error) {
 	if gasMassFlowKgS <= 0 || rhoGas <= 0 || rhoLiquid <= 0 || packingFactor1PerM <= 0 || muLiquidPaS <= 0 {
-		return 0, fmt.Errorf("invalid Eckert flooding inputs")
+		return 0, fmt.Errorf("invalid Leva (1992) / GPDC flooding inputs")
 	}
 
-	// Eckert flow parameter X = (L/G)_mass * sqrt(rho_g / rho_L).
+	// Flow parameter X = (L/G)_mass * sqrt(rho_G / rho_L).
 	x := (liquidMassFlowKgS / gasMassFlowKgS) * math.Sqrt(rhoGas/rhoLiquid)
 	if x < 0.01 {
 		x = 0.01
@@ -75,17 +113,13 @@ func EckertFloodingVelocity(
 		x = 5.0
 	}
 	lnX := math.Log(x)
-	// Turton et al. Ch. 11 polynomial representation of the Leva / Eckert GPDC flooding curve:
-	// ln(Y_flood) = -3.7121 - 1.0371*ln(X) - 0.1501*(ln(X))^2 - 0.007544*(ln(X))^3
 	lnY := -3.7121 - 1.0371*lnX - 0.1501*lnX*lnX - 0.007544*lnX*lnX*lnX
 	yFlood := math.Exp(lnY)
 
-	// Y_flood = (v_flood^2 * F_p * mu_L[cP]^0.2 * (rho_g / rho_L)) / g
-	// where mu_L[cP] = muLiquidPaS / (0.001 Pa*s/cP).
-	viscCP02 := math.Pow(muLiquidPaS/liquidWaterViscosityPaSec, 0.2)
-	vFloodSq := (yFlood * model.StandardGravity * (rhoLiquid / rhoGas)) / (packingFactor1PerM * viscCP02)
+	fRho, fMu, _ := leva1992PropertyFactors(rhoLiquid, muLiquidPaS)
+	vFloodSq := (yFlood * model.StandardGravity * (referenceWaterDensityKgM3 / rhoGas)) / (packingFactor1PerM * fRho * fMu)
 	if vFloodSq <= 0 || math.IsNaN(vFloodSq) || math.IsInf(vFloodSq, 0) {
-		return 0, fmt.Errorf("non-positive Eckert flooding velocity squared: %v", vFloodSq)
+		return 0, fmt.Errorf("non-positive Leva (1992) flooding velocity squared: %v", vFloodSq)
 	}
 	return model.MetersPerSec(math.Sqrt(vFloodSq)), nil
 }
@@ -129,7 +163,7 @@ func EPAFloodingVelocity(
 }
 
 // FloodingVelocityWithBasis evaluates column flooding superficial gas velocity [m/s] using either
-// model.FloodingTurtonLeva (default) or model.FloodingEPAEq119.
+// model.FloodingCorrelationLeva1992 (default; also accepts alias "turton_leva") or model.FloodingCorrelationEPAEq1_19.
 func FloodingVelocityWithBasis(
 	liquidMassFlowKgS float64,
 	gasMassFlowKgS float64,
@@ -237,9 +271,9 @@ func HClGasDiffusivityBrokawBlanc(gas model.GasComposition) float64 {
 	return 1.0 / invD
 }
 
-// HClGasDiffusivityEPAAirScaled returns the U.S. EPA Air Pollution Control Cost Manual (Sec. 5.2
-// Ch. 1, Table 1.2) HCl-in-air reference diffusivity (0.16 cm^2/s at 273.15 K, 1 atm) scaled by
-// (T / 273.15)^1.75 * (101325 / P) [m^2/s].
+// HClGasDiffusivityEPAAirScaled returns the U.S. EPA Air Pollution Control Cost Manual (6th ed.,
+// EPA/452/B-02-001, Sec. 5.2 Ch. 1, Table 1.8) HCl-in-air reference diffusivity (0.187 cm^2/s at
+// 25 C / 298.15 K, 1 atm) scaled by (T / 298.15)^1.75 * (101325 / P) [m^2/s].
 func HClGasDiffusivityEPAAirScaled(tempK model.Kelvin, pressurePa model.Pascal) float64 {
 	tK := float64(tempK)
 	if tK <= 50.0 {
@@ -249,7 +283,90 @@ func HClGasDiffusivityEPAAirScaled(tempK model.Kelvin, pressurePa model.Pascal) 
 	if pPa <= 100.0 {
 		pPa = float64(model.StandardPressurePa)
 	}
-	return 0.16e-4 * math.Pow(tK/273.15, 1.75) * (float64(model.StandardPressurePa) / pPa)
+	return 0.187e-4 * math.Pow(tK/298.15, 1.75) * (float64(model.StandardPressurePa) / pPa)
+}
+
+// ComputePerrysMinimumWettingRateM3M2Hr returns Perry's Chemical Engineers' Handbook (8th ed.,
+// Table 14-16 & Eq. 14-166, p. 14-59; Kister 1992 Table 8.1) minimum wetting rate [m^3/(m^2*h)]:
+//   - Untreated plastic / polypropylene (sigma_c < 35 mN/m): 4.0 m^3/(m^2*h) * (200 / a_p)^0.5,
+//     doubled to 8.0 * (200 / a_p)^0.5 for high-surface-tension aqueous liquor (sigma_L >= 50 mN/m).
+//   - Unglazed ceramic / chemical stoneware (sigma_c ~ 61 mN/m): 0.5 m^3/(m^2*h) * (200 / a_p)^0.5,
+//     doubled to 1.0 * (200 / a_p)^0.5 for aqueous liquor.
+func ComputePerrysMinimumWettingRateM3M2Hr(specificAreaM2M3 float64, isCeramic bool, sigmaLiquidNM float64) float64 {
+	baseM3M2Hr := 4.0
+	if isCeramic {
+		baseM3M2Hr = 0.5
+	}
+	waterMult := 1.0
+	if sigmaLiquidNM >= 0.050 {
+		waterMult = 2.0
+	}
+	return baseM3M2Hr * waterMult * math.Sqrt(200.0/math.Max(specificAreaM2M3, 20.0))
+}
+
+// ComputeBilletSchultesGasHTU evaluates the rate-based gas-phase height of a transfer unit HTU_G [m]
+// for random packings per Billet & Schultes (1993, 1999, Chem. Eng. Res. Des. 77(6):498-504) using
+// packing-specific hydraulic constants measured directly on 25 mm Plastic (PP) Pall Rings (Flagiello
+// et al. 2021, ChemEngineering 5:43, Table 1: eps = 0.887, C_L = 0.905, C_V = 0.446; ceramic Raschig:
+// C_V = 0.410). Unlike Onda (1968), Billet-Schultes embeds polymer surface wettability directly into
+// measured C_L and C_V rather than extrapolating critical surface tension sigma_c.
+func ComputeBilletSchultesGasHTU(
+	uGasMS float64,
+	gasMolarFluxMolM2S float64,
+	uLiquidMS float64,
+	rhoGas, muGas, dGasM2S float64,
+	tempK, pressurePa float64,
+	rhoLiquid, muLiquid, sigmaLiquid float64,
+	specificAreaM2M3, voidage float64,
+	isCeramic bool,
+	yHClIn, yHClOut float64,
+) (aphFrac, kGMolM2SPa, htuGM float64, err error) {
+	if uGasMS <= 0 || gasMolarFluxMolM2S <= 0 || uLiquidMS <= 0 ||
+		rhoGas <= 0 || muGas <= 0 || dGasM2S <= 0 || tempK <= 0 || pressurePa <= 0 ||
+		rhoLiquid <= 0 || muLiquid <= 0 || sigmaLiquid <= 0 || specificAreaM2M3 <= 0 || voidage <= 0.1 || voidage >= 1.0 {
+		return 0, 0, 0, fmt.Errorf("invalid Billet-Schultes correlation parameters")
+	}
+	cV := 0.446 // 25 mm plastic (PP) Pall ring (Billet & Schultes 1999 / Flagiello et al. 2021 Table 1)
+	if isCeramic {
+		cV = 0.410 // 25 mm ceramic Raschig ring
+	}
+	nuL := muLiquid / rhoLiquid
+	nuV := muGas / rhoGas
+	dh := 4.0 * voidage / specificAreaM2M3
+	// Pre-loading dynamic liquid holdup h_L (Eq. 12).
+	hL := math.Cbrt(12.0 * (nuL / model.StandardGravity) * uLiquidMS * specificAreaM2M3 * specificAreaM2M3)
+	if hL >= voidage-0.05 {
+		hL = voidage - 0.05
+	}
+	reL := (uLiquidMS * dh) / nuL
+	weL := (uLiquidMS * uLiquidMS * rhoLiquid * dh) / sigmaLiquid
+	frL := (uLiquidMS * uLiquidMS) / (model.StandardGravity * dh)
+	// Effective interfacial area ratio a_ph / a (Eq. 35).
+	aphFrac = 1.5 * math.Pow(specificAreaM2M3*dh, -0.5) * math.Pow(reL, -0.2) * math.Pow(weL, 0.75) * math.Pow(frL, -0.45)
+	if aphFrac < 0.05 {
+		aphFrac = 0.05
+	} else if aphFrac > 1.25 {
+		aphFrac = 1.25
+	}
+	aph := aphFrac * specificAreaM2M3
+	reV := uGasMS / (specificAreaM2M3 * nuV)
+	scV := nuV / dGasM2S
+	// Gas-side mass transfer coefficient k_V [m/s] (Eq. 33).
+	kVMS := cV * (1.0 / math.Sqrt(math.Max(0.05, voidage-hL))) * math.Sqrt(specificAreaM2M3/dh) * dGasM2S * math.Pow(reV, 0.75) * math.Cbrt(scV)
+	kGMolM2SPa = kVMS / (model.UniversalGasConst * tempK)
+
+	yBIn := math.Max(1e-6, 1.0-math.Max(0, yHClIn))
+	yBOut := math.Max(1e-6, 1.0-math.Max(0, yHClOut))
+	yBM := 0.5 * (yBIn + yBOut)
+	if math.Abs(yBOut-yBIn) > 1e-7 {
+		yBM = (yBOut - yBIn) / math.Log(yBOut/yBIn)
+	}
+	denom := kGMolM2SPa * aph * pressurePa * yBM
+	if denom <= 0 || math.IsNaN(denom) || math.IsInf(denom, 0) {
+		return 0, 0, 0, fmt.Errorf("non-positive Billet-Schultes denominator")
+	}
+	htuGM = gasMolarFluxMolM2S / denom
+	return aphFrac, kGMolM2SPa, htuGM, nil
 }
 
 // ComputeOndaGasHTU evaluates the Onda, Takeuchi & Okumoto (1968, J. Chem. Eng. Jpn. 1(1):56-62)
@@ -312,9 +429,12 @@ func ComputeOndaGasHTU(
 	return wettedFrac, kGMolM2SPa, htuGM, nil
 }
 
-// ComputeVenturiHClPreScrub estimates fractional HCl gas pre-scrubbing in Stage 2's alkaline
-// recirculating venturi throat via Ranz-Marshall (1952) gas-film mass transfer to accelerating
-// spray droplets (bounded conservatively to [0, 0.75] for droplet coalescence & short throat contact).
+// ComputeVenturiHClPreScrub computes an UNVALIDATED heuristic estimate of fractional HCl gas
+// pre-scrubbing in Stage 2's alkaline recirculating venturi throat via Ranz-Marshall (1952) gas-film
+// mass transfer to accelerating spray droplets across the throat length max(0.08, 1.5*D_th).
+// Note: the 0.45 mean slip factor, 0.35 dispersion/coalescence effectiveness, 1.10 NTU cap, and 0.75
+// efficiency cap are project heuristics without pilot-test validation; Stage 3 bed sizing ignores this
+// pre-scrubbing unless DesignInput.CreditUpstreamHClPreScrub is explicitly enabled.
 func ComputeVenturiHClPreScrub(quenchedGas model.GasComposition, input model.DesignInput, dGasM2S float64) float64 {
 	if quenchedGas.HCl <= 0 || quenchedGas.VolumetricFlow <= 0 || quenchedGas.Density <= 0 || quenchedGas.Viscosity <= 0 || dGasM2S <= 0 {
 		return 0
@@ -326,13 +446,13 @@ func ComputeVenturiHClPreScrub(quenchedGas model.GasComposition, input model.Des
 	}
 	dDrop := float64(input.VenturiDropletDiameter)
 	if input.VenturiAtomizationMode == model.VenturiAtomizationPassiveThroatShear || dDrop <= 0 {
-		dDrop = 91e-6
+		dDrop = float64(NukiyamaTanasawaDropletDiameterAtTemp(vTh, lg, quenchedGas.Temperature))
 	} else if input.VenturiAtomizationMode == model.VenturiAtomizationTwinFluidAir {
 		dDrop = 80e-6
 	}
 	aTh := float64(quenchedGas.VolumetricFlow) / vTh
 	dTh := math.Sqrt(4.0 * aTh / math.Pi)
-	throatLen := math.Max(0.08, 3.0*dTh)
+	throatLen := math.Max(0.08, 1.5*dTh)
 
 	// Mean slip velocity ~ 0.45 * v_th across throat acceleration zone; interfacial area a_d ~ 6*(L/G)/d_32
 	// weighted by a 0.35 dispersion/coalescence effectiveness factor across the throat.
@@ -365,28 +485,53 @@ func SizePackedBed(
 	rhoG := float64(quenchedGas.Density)
 	muG := float64(quenchedGas.Viscosity)
 	rhoL, muL, sigmaL := thermo.LiquidWaterProperties(quenchedGas.Temperature)
-	// Per Kister (Distillation Design, 1992, Sec. 8.2.4) & Strigle, floor GPDC flooding viscosity at
-	// 1.0 cP (0.001 Pa*s) so sub-1-cP hot water (~0.33 cP at 84 C) never unconservatively shrinks
-	// column diameter, while Onda (1968) uses true hot-sump rho_L(T), mu_L(T), sigma_L(T).
-	muGPDC := math.Max(muL, liquidWaterViscosityPaSec)
 	fp := input.PackingFactor
 	floodBasis := input.FloodingCorrelation
-	if floodBasis == "" {
-		floodBasis = model.FloodingCorrelationTurton
+	switch floodBasis {
+	case "", model.FloodingCorrelationTurton, model.FloodingCorrelationLeva1992:
+		floodBasis = model.FloodingCorrelationLeva1992
+	}
+	var floodValidityWarn string
+	if floodBasis == model.FloodingCorrelationLeva1992 {
+		_, _, floodValidityWarn = leva1992PropertyFactors(rhoL, muL)
 	}
 	htuBasis := input.AbsorberHTUBasis
 	if htuBasis == "" {
 		htuBasis = model.AbsorberHTUOndaCentral
 	}
 
-	// Iteratively solve column diameter and recirculation liquid flow so both minimum wetting
-	// and flooding constraint (PercentOfFlood <= 75%) at hot-sump liquid properties are satisfied.
+	// Resolve packing specific area a_t [m^2/m^3], critical surface tension sigma_c [N/m],
+	// and Perry's Table 14-16 / Eq. 14-166 minimum wetting rate upfront so recirculation sizing
+	// satisfies Perry's MWR across all kiln sizes.
+	refSpecArea := packedBedRefSpecificAreaM2M3
+	packLower := strings.ToLower(input.PackingName)
+	isCeramicPacking := input.PackingVoidage <= 0.78 ||
+		strings.Contains(packLower, "ceramic") || strings.Contains(packLower, "stoneware") || strings.Contains(packLower, "raschig")
+	if isCeramicPacking {
+		refSpecArea = 190.0 // Perry's Table 14-13 / EPA Table B-1 1" ceramic Raschig ring: 190 m^2/m^3
+	}
+	specificArea := refSpecArea * (packedBedRefNominalDiamM / float64(input.PackingDiameter))
+	if input.PackingSpecificArea > 0 {
+		specificArea = input.PackingSpecificArea
+	}
+	sigmaCrit := defaultPPCriticalSigmaNM
+	if isCeramicPacking {
+		sigmaCrit = defaultCeramicCritSigmaNM
+	}
+	if input.PackingCriticalSurfaceTension > 0 {
+		sigmaCrit = input.PackingCriticalSurfaceTension
+	}
+	perrysMWRM3M2Hr := ComputePerrysMinimumWettingRateM3M2Hr(specificArea, isCeramicPacking, sigmaL)
+	minWettingFluxM3M2S := math.Max(packedBedMinWettingFlux, perrysMWRM3M2Hr/3600.0)
+
+	// Iteratively solve column diameter and recirculation liquid flow so both Perry's minimum wetting rate
+	// and flooding constraint (PercentOfFlood <= 75%) at actual hot-sump liquid properties are satisfied.
 	qRecirc := packedBedLGRatioVol * qGas
 	var colDiam, colArea, vFlood, vSup, pctFlood float64
 
 	for iter := 0; iter < 8; iter++ {
 		lMass := qRecirc * rhoL
-		vf, err := FloodingVelocityWithBasis(lMass, gMass, rhoG, rhoL, fp, muGPDC, floodBasis)
+		vf, err := FloodingVelocityWithBasis(lMass, gMass, rhoG, rhoL, fp, muL, floodBasis)
 		if err != nil {
 			return model.GasComposition{}, model.PackedBedResult{}, err
 		}
@@ -402,8 +547,8 @@ func SizePackedBed(
 		vSup = qGas / colArea
 		pctFlood = (vSup / vFlood) * 100.0
 
-		// Enforce minimum wetting liquid flux across the column cross-section.
-		minRecirc := packedBedMinWettingFlux * colArea
+		// Enforce minimum wetting liquid flux (>= Perry's Table 14-16 MWR) across the column cross-section.
+		minRecirc := minWettingFluxM3M2S * colArea
 		nextRecirc := math.Max(packedBedLGRatioVol*qGas, minRecirc)
 		if math.Abs(nextRecirc-qRecirc)/math.Max(nextRecirc, 1e-12) < 1e-4 && pctFlood <= packedBedMaxFloodPct {
 			qRecirc = nextRecirc
@@ -413,7 +558,7 @@ func SizePackedBed(
 	}
 
 	// Recompute final flooding velocity with converged recirculation rate and enforce <= 75% strictly.
-	vfFinal, err := FloodingVelocityWithBasis(qRecirc*rhoL, gMass, rhoG, rhoL, fp, muGPDC, floodBasis)
+	vfFinal, err := FloodingVelocityWithBasis(qRecirc*rhoL, gMass, rhoG, rhoL, fp, muL, floodBasis)
 	if err != nil {
 		return model.GasComposition{}, model.PackedBedResult{}, err
 	}
@@ -421,8 +566,8 @@ func SizePackedBed(
 	for step := 0; step < 200 && (qGas/(math.Pi*colDiam*colDiam/4.0))/vFlood*100.0 > packedBedMaxFloodPct; step++ {
 		colDiam += 0.025
 		colArea = math.Pi * colDiam * colDiam / 4.0
-		qRecirc = math.Max(packedBedLGRatioVol*qGas, packedBedMinWettingFlux*colArea)
-		vfFinal, err = FloodingVelocityWithBasis(qRecirc*rhoL, gMass, rhoG, rhoL, fp, muGPDC, floodBasis)
+		qRecirc = math.Max(packedBedLGRatioVol*qGas, minWettingFluxM3M2S*colArea)
+		vfFinal, err = FloodingVelocityWithBasis(qRecirc*rhoL, gMass, rhoG, rhoL, fp, muL, floodBasis)
 		if err != nil {
 			return model.GasComposition{}, model.PackedBedResult{}, err
 		}
@@ -431,27 +576,6 @@ func SizePackedBed(
 	colArea = math.Pi * colDiam * colDiam / 4.0
 	vSup = qGas / colArea
 	pctFlood = (vSup / vFlood) * 100.0
-
-	// Resolve packing specific area a_t [m^2/m^3] and critical surface tension sigma_c [N/m]
-	// (honoring explicit DesignInput overrides when provided, F29).
-	refSpecArea := packedBedRefSpecificAreaM2M3
-	packLower := strings.ToLower(input.PackingName)
-	isCeramicPacking := input.PackingVoidage <= 0.78 ||
-		strings.Contains(packLower, "ceramic") || strings.Contains(packLower, "stoneware") || strings.Contains(packLower, "raschig")
-	if isCeramicPacking {
-		refSpecArea = 185.0
-	}
-	specificArea := refSpecArea * (packedBedRefNominalDiamM / float64(input.PackingDiameter))
-	if input.PackingSpecificArea > 0 {
-		specificArea = input.PackingSpecificArea
-	}
-	sigmaCrit := defaultPPCriticalSigmaNM
-	if isCeramicPacking {
-		sigmaCrit = defaultCeramicCritSigmaNM
-	}
-	if input.PackingCriticalSurfaceTension > 0 {
-		sigmaCrit = input.PackingCriticalSurfaceTension
-	}
 
 	// Evaluate Brokaw (1969) polar Stockmayer + Blanc HCl diffusivity and Onda (1968) gas-film HTU_G
 	// at actual Stage 3 hot-sump / saturated gas temperature (~84.4 C), plus Stage 2 Ranz-Marshall
@@ -494,11 +618,34 @@ func SizePackedBed(
 		wettedFrac = 0.65
 	}
 	ondaPlus30HTU := ondaCentralHTU * ondaMaldistributionFactor
+	bsVoidage := input.PackingVoidage
+	if !isCeramicPacking && math.Abs(bsVoidage-0.90) < 0.02 {
+		bsVoidage = 0.887 // Billet & Schultes (1999) / Flagiello et al. (2021) 25 mm PP Pall ring reference voidage
+	}
+	bsWettedFrac, _, billetSchultesHTU, bsErr := ComputeBilletSchultesGasHTU(
+		vSup,
+		quenchedGas.MolarFlowMolPerSec/colArea,
+		lFlux,
+		rhoG, muG, dGasHCl,
+		float64(quenchedGas.Temperature), pGasPa,
+		rhoL, muL, sigmaL,
+		specificArea, bsVoidage,
+		isCeramicPacking,
+		quenchedGas.HCl, quenchedGas.HCl*(1.0-effectiveStage3Target),
+	)
+	if bsErr != nil || billetSchultesHTU <= 0 {
+		billetSchultesHTU = ondaCentralHTU
+	}
 
 	var htu float64
 	switch htuBasis {
 	case model.AbsorberHTUOndaPlus30:
 		htu = ondaPlus30HTU
+	case model.AbsorberHTUBilletSchultes:
+		htu = billetSchultesHTU
+		if bsErr == nil && bsWettedFrac > 0 {
+			wettedFrac = math.Min(1.0, bsWettedFrac)
+		}
 	case model.AbsorberHTUEmpiricalCornell:
 		htu = empiricalHTU
 	default:
@@ -604,11 +751,15 @@ func SizePackedBed(
 		WettedAreaFraction:            wettedFrac,
 		HTUCentral:                    model.Meters(ondaCentralHTU),
 		HTUPlus30:                     model.Meters(ondaPlus30HTU),
+		HTUBilletSchultes:             model.Meters(billetSchultesHTU),
 		HClOutletCentralPPM:           hclOutletCentralPPM,
 		HClOutletPlus30PPM:            hclOutletPlus30PPM,
 		UpstreamHClPreScrubEfficiency: upstreamPreEff,
 		ColumnToPackingRatio:          colToPackRatio,
 		HClGasDiffusivityM2S:          dGasHCl,
+		LiquidFluxM3M2Hr:              lFlux * 3600.0,
+		PerrysMWRM3M2Hr:               perrysMWRM3M2Hr,
+		FloodingValidityWarning:       floodValidityWarn,
 		SO2InletPPM:                   so2InletPPM,
 		SO2OutletPPM:                  so2OutletPPM,
 		SO2RemovalEfficiency:          so2Eff,
@@ -677,24 +828,61 @@ func ComputeSulfurAcidDewPointF(gas model.GasComposition) float64 {
 	return 285.0
 }
 
+// packedBedChannelWidthFraction returns the empirical channel-width fraction j from
+// Calvert et al. (EPA-650/2-74-119-b, 1974, Sec. 6.2.1.2, Table 6-2, p. 84) as a function of
+// nominal packing diameter d_c [m]:
+//   - 0.5" (1.27 cm) Raschig/Pall rings: j = 0.192
+//   - 1.0" (2.54 cm) Raschig/Pall rings: j = 0.190
+//   - 1.5" (3.81 cm) Raschig/Pall rings: j = 0.165
+func packedBedChannelWidthFraction(ringDiamM float64) float64 {
+	switch {
+	case ringDiamM <= 0.019:
+		return 0.192
+	case ringDiamM < 0.032:
+		return 0.190
+	default:
+		return 0.165
+	}
+}
+
 // PackedBedImpactionEfficiency computes fractional aerosol capture by inertial impaction in curved
-// irrigated random-packing channels per Calvert, Goldshmid, Leith & Mehta (1972, Scrubber Handbook,
-// APTD-1161; U.S. EPA Air Pollution Control Cost Manual, EPA/452/B-02-001, Sec. 6 Ch. 2):
+// random-packing channels per Calvert, Goldshmid, Leith & Mehta (1972, Wet Scrubber System Study,
+// Vol. I: Scrubber Handbook, APTD-1161 / EPA-650/2-74-119-b, p. 84 & Table 6-2) and Yung et al.
+// (EPA-600/7-79-020, 1979, Eq. 4-1 to 4-3, pp. 65-66):
 //
-//	K_p,bed = C_c(d_p) * rho_p * d_p^2 * (v_s / eps) / (9 * mu_G * j_c * d_ring)
-//	eta_imp = 1 - exp( -pi * Z_bed * K_p,bed / (2 * j_c * d_ring) ),  j_c = 0.17
+//	K_p = C'(d_p) * rho_p * d_p^2 * u_G / (9 * mu_G * d_c)
+//	C_1 = pi / (2 * (j + j^2) * (eps - H_d))
+//	Pt  = exp( -C_1 * (Z / d_c) * K_p ),   eta_imp = 1 - Pt
+//
+// where u_G is superficial gas velocity, d_c is nominal packing diameter, H_d is dynamic liquid
+// holdup (0 in dry/low-holdup EPA-600/7-79-020 Eq. 4-2), and j is selected from Table 6-2.
+// Note: EPA-650/2-74-119-b p. 84 Eq. 6-7 prints a typographical "Pt = 1 - exp[...]" for penetration,
+// whereas EPA-600/7-79-020 p. 65 Eq. 4-1 prints the physically consistent penetration Pt = exp[...].
 func PackedBedImpactionEfficiency(
 	dParticleM, bedDepthM, ringDiamM, voidage, vSuperficialMS, muGasPaS, rhoParticleKgM3, meanFreePathM float64,
+) float64 {
+	return PackedBedImpactionEfficiencyWithHoldup(
+		dParticleM, bedDepthM, ringDiamM, voidage, 0.0, vSuperficialMS, muGasPaS, rhoParticleKgM3, meanFreePathM,
+	)
+}
+
+// PackedBedImpactionEfficiencyWithHoldup evaluates Calvert's curved-channel impaction efficiency
+// including explicit dynamic liquid holdup H_d (reducing effective gas voidage to eps - H_d).
+func PackedBedImpactionEfficiencyWithHoldup(
+	dParticleM, bedDepthM, ringDiamM, voidage, holdupFrac, vSuperficialMS, muGasPaS, rhoParticleKgM3, meanFreePathM float64,
 ) float64 {
 	if dParticleM <= 0 || bedDepthM <= 0 || ringDiamM <= 0 || voidage <= 0 || voidage >= 1.0 || vSuperficialMS <= 0 || muGasPaS <= 0 || rhoParticleKgM3 <= 0 {
 		return 0
 	}
-	const jChannel = 0.17
-	dChannel := jChannel * ringDiamM
-	uInterstitial := vSuperficialMS / voidage
+	effVoid := voidage - math.Max(0.0, holdupFrac)
+	if effVoid <= 0.02 {
+		effVoid = 0.02
+	}
+	j := packedBedChannelWidthFraction(ringDiamM)
+	c1 := math.Pi / (2.0 * (j + j*j) * effVoid)
 	cc := CunninghamSlip(dParticleM, meanFreePathM)
-	kpBed := (cc * rhoParticleKgM3 * dParticleM * dParticleM * uInterstitial) / (9.0 * muGasPaS * dChannel)
-	expArg := -(math.Pi * bedDepthM * kpBed) / (2.0 * dChannel)
+	kp := (cc * rhoParticleKgM3 * dParticleM * dParticleM * vSuperficialMS) / (9.0 * muGasPaS * ringDiamM)
+	expArg := -c1 * (bedDepthM / ringDiamM) * kp
 	eff := 1.0 - math.Exp(expArg)
 	return math.Max(0, math.Min(1, eff))
 }
@@ -740,4 +928,85 @@ func LogNormalCaptureEfficiency(dgM, sigmaG float64, effFn func(dp float64) floa
 		return 0
 	}
 	return logNormalOverallEfficiency(dgM, sigmaG, effFn)
+}
+
+// ComputeCombinedNaClFumeCapture integrates size-resolved Stage 2 Yung-Calvert venturi penetration
+// and Stage 3 Calvert/Wilson-Geankoplis packed-bed penetration in series across the NaCl fume PSD,
+// avoiding double-crediting Stage 3 inertial impaction on the coarse tail already removed in Stage 2.
+func ComputeCombinedNaClFumeCapture(
+	input model.DesignInput,
+	quenchedGas model.GasComposition,
+	outletGas model.GasComposition,
+	venturi model.VenturiResult,
+	packed model.PackedBedResult,
+	useZeroFilmVenturi bool,
+) (combinedEff, conditionalStage3PolishingEff float64) {
+	naclDgM := 0.55e-6
+	if input.NaClDryMedianMicrons > 0 {
+		naclDgM = float64(model.MicronsToMeters(input.NaClDryMedianMicrons))
+	}
+	naclSigmaG := 1.8
+	if input.NaClGeometricStdDev > 1.0 {
+		naclSigmaG = input.NaClGeometricStdDev
+	}
+	tQuenchK := float64(quenchedGas.Temperature)
+	if tQuenchK <= 0 {
+		tQuenchK = 357.5
+	}
+	rhoL, _, _ := thermo.LiquidWaterProperties(model.Kelvin(tQuenchK))
+	if rhoL <= 0 {
+		rhoL = 969.0
+	}
+	lgRatio := venturi.CoreLGRatio
+	stage2Avg := venturi.OverallNaClFumeEfficiency
+	if useZeroFilmVenturi {
+		lgRatio = venturi.LGRatio
+		stage2Avg = venturi.ZeroFilmNaClEfficiency
+	}
+	if lgRatio <= 0 {
+		lgRatio = venturi.LGRatio
+	}
+	throatLen := float64(venturi.ThroatLength)
+	muGQuench := float64(quenchedGas.Viscosity)
+	rhoGQuench := float64(quenchedGas.Density)
+	dDropM := float64(venturi.DropletDiameter)
+	vThroat := float64(venturi.ThroatVelocity)
+
+	bedDepthM := float64(packed.PackingHeight)
+	ringDiamM := float64(packed.PackingDiameter)
+	voidage := packed.PackingVoidage
+	wettedFrac := packed.WettedAreaFraction
+	if wettedFrac <= 0 {
+		wettedFrac = 0.42
+	}
+	vSup := float64(packed.SuperficialGasVelocity)
+	tBedK := float64(outletGas.Temperature)
+	if tBedK <= 0 {
+		tBedK = tQuenchK
+	}
+	muGBed := float64(outletGas.Viscosity)
+	if muGBed <= 0 {
+		muGBed = muGQuench
+	}
+
+	combinedEff = logNormalOverallEfficiency(naclDgM, naclSigmaG, func(dp float64) float64 {
+		pt2 := 1.0
+		if throatLen > 0 && muGQuench > 0 && rhoGQuench > 0 && dDropM > 0 && vThroat > 0 && lgRatio > 0 {
+			pt2 = YungCalvertFiniteThroatPenetration(
+				dp, throatLen, muGQuench, rhoGQuench, dDropM, vThroat,
+				float64(model.NaClParticleDensity), lgRatio, rhoL, DefaultMeanFreePathM,
+			)
+		} else if stage2Avg > 0 {
+			pt2 = 1.0 - stage2Avg
+		}
+		eta3 := PackedBedParticleEfficiency(
+			dp, bedDepthM, ringDiamM, voidage, wettedFrac, vSup,
+			tBedK, muGBed, float64(model.NaClParticleDensity), DefaultMeanFreePathM,
+		)
+		return 1.0 - pt2*(1.0-eta3)
+	})
+	if stage2Avg < 0.999999 && combinedEff >= stage2Avg {
+		conditionalStage3PolishingEff = 1.0 - (1.0-combinedEff)/math.Max(1.0-stage2Avg, 1e-9)
+	}
+	return combinedEff, conditionalStage3PolishingEff
 }

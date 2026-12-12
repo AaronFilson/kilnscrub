@@ -249,6 +249,7 @@ func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.
 			Commands:          cmd,
 			InterlockActive:   true,
 			StokeHoldActive:   c.stokeHold,
+			LatchPersistError: ilState.LatchPersistError,
 			UpdatedAt:         now,
 		}
 		return cmd
@@ -302,6 +303,9 @@ func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.
 	if lowSprayMargin {
 		warnReasons = append(warnReasons, model.WarnLowSprayMargin)
 	}
+	if ilState.LatchPersistError != "" {
+		warnReasons = append(warnReasons, model.WarnLatchPersist)
+	}
 
 	// Sustained loss-of-draft alarm (D3 / F24): when filtered kiln pressure remains non-negative
 	// (>= 0 Pa, zero suction / positive firebox pressure) despite the ID blower running at full
@@ -341,6 +345,7 @@ func (c *Controller) Step(readings model.SensorReadings, readErr error, dt time.
 		Commands:          cmd,
 		InterlockActive:   false,
 		StokeHoldActive:   c.stokeHold,
+		LatchPersistError: ilState.LatchPersistError,
 		UpdatedAt:         now,
 	}
 	return cmd
@@ -449,6 +454,7 @@ func (c *Controller) Tick(ctx context.Context, hal model.HardwareHAL, dt time.Du
 		c.status.State = StateTripped
 		c.status.Commands = failCmd
 		c.status.InterlockActive = true
+		c.status.LatchPersistError = ilState.LatchPersistError
 		c.status.UpdatedAt = now
 		c.mu.Unlock()
 
@@ -481,12 +487,14 @@ func (c *Controller) ResetInterlock() error {
 	defer c.mu.Unlock()
 
 	if err := c.interlock.Reset(); err != nil {
+		c.status.LatchPersistError = c.interlock.State().LatchPersistError
 		return err
 	}
 	c.draftPID.Reset()
 	c.quenchPID.Reset()
 	c.draftFilter.Reset()
 	c.status.InterlockActive = false
+	c.status.LatchPersistError = ""
 	c.status.Commands.BypassDamperOpen = false
 	c.status.Commands.AlarmLatched = false
 	c.status.Commands.TripReason = model.TripNone

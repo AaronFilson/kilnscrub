@@ -10,9 +10,10 @@ so the script can also run in offline environments without third-party wheels:
   (cross-checked against `chemicals.viscosity.Lucas_gas`).
 - Water saturation vapor pressure Psat(T) via IAPWS-95 (`chemicals.iapws.iapws95_Psat`).
 - Packed-bed pressure drop via Ergun (1952) (`fluids.packed_bed.dP_packed_bed(..., Method="Ergun")`).
-- Venturi scrubber cut diameter d50 via Calvert (1970, 1972) infinite-throat penetration and
-  Yung, Calvert & Barbarika (1977, Environ. Sci. Technol. 12(4):456-459, Eq. 14) finite-throat
-  penetration with Davies (1945) Cunningham slip.
+- Venturi scrubber cut diameter d50 via Calvert (1970, 1972; EPA-600/2-77-172 Eq. 3-29/3-30) infinite-throat
+  penetration and Yung, Calvert & Barbarika (EPA-600/2-77-172 Eq. 5-44/5-45 [finite throat], Eq. 5-51
+  [infinite throat]; Environ. Sci. Technol. 12(4):456-459, 1978) direct numerical quadrature of Eq. 5-44
+  with Eq. 5-8 drag and Davies (1945) Cunningham slip.
 - Verhoff & Banchero (1974, Chem. Eng. Prog. 70(8):71-72) H2SO4 acid dew point.
 - Aerovent / Twin City Fan Engineering Letter FE-1600 / AMCA 210 standard-air static pressure.
 - Onda, Takeuchi & Okumoto (1968, J. Chem. Eng. Jpn. 1(1):56-62) wetted interfacial area and HTU_G.
@@ -40,6 +41,7 @@ except ImportError:
     HAS_FLUIDS = False
 
 try:
+    from scipy.integrate import quad as scipy_quad
     from scipy.optimize import brentq as scipy_brentq
 
     HAS_SCIPY = True
@@ -291,6 +293,28 @@ def calvert_cut_diameter(
     return d50
 
 
+def yung_calvert_eq544_quadrature(kp0: float, ud_star: float, panels: int = 20000) -> float:
+    """Direct numerical quadrature of EPA-600/2-77-172 Eq. 5-44 for -ln(Pt)/B (no closed-form reuse)."""
+    if kp0 <= 0.0 or ud_star <= 0.0:
+        return 0.0
+    a = 0.7 / kp0
+
+    def integrand(u: float) -> float:
+        om_u = max(0.0, 1.0 - u)
+        return (om_u ** 1.5) / ((om_u + a) ** 2)
+
+    h = ud_star / float(panels)
+    acc = integrand(0.0) + integrand(ud_star)
+    for i in range(1, panels):
+        w = 4.0 if (i % 2 == 1) else 2.0
+        acc += w * integrand(i * h)
+    val = 2.0 * acc * (h / 3.0)
+    if HAS_SCIPY:
+        q_val, _ = scipy_quad(integrand, 0.0, ud_star, epsabs=1e-15, epsrel=1e-13)
+        assert abs(val - 2.0 * q_val) / max(2.0 * q_val, 1e-30) < 1e-11
+    return val
+
+
 def yung_calvert_finite_throat_penetration(
     d_p: float,
     throat_len: float,
@@ -301,19 +325,19 @@ def yung_calvert_finite_throat_penetration(
     rho_p: float,
     L_G: float,
     rho_L: float,
-    f_calvert: float,
     mean_free_path: float = 6.6e-8,
 ) -> float:
-    """Yung, Calvert & Barbarika (1977, Environ. Sci. Technol. 12(4):458, Eq. 14) finite-throat penetration."""
+    """Yung, Calvert & Barbarika (EPA-600/2-77-172 Eq. 5-44/5-45, Eq. 5-8 drag; ES&T 12(4):456-459, 1978)
+    finite-throat penetration evaluated by direct numerical quadrature of Eq. 5-44 (no empirical f)."""
     re0 = rho_g * v_throat * d_droplet / mu_g
-    cd0 = max(0.44, 24.0 / re0 + 4.0 / (re0 ** (1.0 / 3.0)))
-    x_star = 3.0 * throat_len * cd0 * rho_g / (16.0 * d_droplet * rho_L)
-    s = 1.0 / (1.0 + x_star + math.sqrt(x_star * x_star + 2.0 * x_star))
+    cd0 = 0.22 + (24.0 / re0) * (1.0 + 0.15 * (re0 ** 0.6))
+    x = (3.0 * throat_len * cd0 * rho_g) / (16.0 * d_droplet * rho_L) + 1.0
+    ud_star = 2.0 * (1.0 - x * x + math.sqrt(x ** 4 - x * x))
     Cc = cunningham_slip(d_p, mean_free_path)
     kp0 = (Cc * rho_p * (d_p ** 2) * v_throat) / (9.0 * mu_g * d_droplet)
-    u = kp0 * f_calvert / 0.7
-    integral = math.log((1.0 + u) / (1.0 + u * s)) - (u * (1.0 - s)) / ((1.0 + u) * (1.0 + u * s))
-    return math.exp(-(2.0 * L_G * rho_L / (cd0 * rho_g)) * integral)
+    neg_ln_pt_over_b = yung_calvert_eq544_quadrature(kp0, ud_star)
+    b_param = (L_G * rho_L) / (rho_g * cd0)
+    return math.exp(-b_param * neg_ln_pt_over_b)
 
 
 def yung_calvert_finite_throat_d50(
@@ -325,12 +349,11 @@ def yung_calvert_finite_throat_d50(
     rho_p: float,
     L_G: float,
     rho_L: float,
-    f_calvert: float,
     mean_free_path: float = 6.6e-8,
 ) -> float:
     def residual(d_p: float) -> float:
         return yung_calvert_finite_throat_penetration(
-            d_p, throat_len, mu_g, rho_g, d_droplet, v_throat, rho_p, L_G, rho_L, f_calvert, mean_free_path
+            d_p, throat_len, mu_g, rho_g, d_droplet, v_throat, rho_p, L_G, rho_L, mean_free_path
         ) - 0.5
 
     return stdlib_brentq(residual, 1e-9, 1e-3)
@@ -457,7 +480,7 @@ def generate_fixtures():
             "viscosity_method": "Lucas (1980, 1984) low-pressure polar gas viscosity (chemicals.viscosity.Lucas_gas)",
             "vapor_pressure_method": "IAPWS-95 saturation vapor pressure (chemicals.iapws.iapws95_Psat)",
             "ergun_method": "Ergun (1952) packed-bed pressure drop (fluids.packed_bed.dP_packed_bed)",
-            "calvert_method": "Calvert (1970, 1972) & Yung-Calvert-Barbarika (1977 Eq. 14) with Davies (1945) slip",
+            "calvert_method": "Calvert (1970, 1972 Eq. 3-29/3-30) & Yung-Calvert-Barbarika (EPA-600/2-77-172 Eq. 5-44 numerical quadrature / Eq. 5-45, Eq. 5-51; ES&T 12(4):456-459, 1978) with Davies (1945) slip",
             "onda_method": "Onda, Takeuchi & Okumoto (1968, J. Chem. Eng. Jpn. 1(1):56-62, Eq. 3 & Eq. 7)",
             "verhoff_banchero_method": "Verhoff & Banchero (1974, Chem. Eng. Prog. 70(8):71-72) H2SO4 dew point",
             "amca_fe1600_method": "Aerovent / Twin City Fan Engineering Letter FE-1600 / AMCA 210 standard air",
@@ -539,49 +562,47 @@ def generate_fixtures():
                 "d50_m": d50,
             })
 
-    # 5. Finite-throat Yung, Calvert & Barbarika (1977 Eq. 14) penetration & cut diameter
+    # 5. Finite-throat Yung, Calvert & Barbarika (EPA-600/2-77-172 Eq. 5-44 quadrature / Eq. 5-45) penetration & cut diameter
     for throat_len in [0.08, 0.20]:
         for d_drop in [50e-6, 80e-6, 90.8e-6]:
-            pt_035 = yung_calvert_finite_throat_penetration(
-                d_p=0.35e-6,
-                throat_len=throat_len,
-                mu_g=1.54e-5,
-                rho_g=0.76,
-                d_droplet=d_drop,
-                v_throat=70.0,
-                rho_p=2160.0,
-                L_G=0.0012,
-                rho_L=969.0,
-                f_calvert=0.50,
-                mean_free_path=6.6e-8,
-            )
             d50_ft = yung_calvert_finite_throat_d50(
                 throat_len=throat_len,
-                mu_g=1.54e-5,
-                rho_g=0.76,
+                mu_g=1.6038e-5,
+                rho_g=0.8062,
                 d_droplet=d_drop,
                 v_throat=70.0,
                 rho_p=2160.0,
                 L_G=0.0012,
                 rho_L=969.0,
-                f_calvert=0.50,
                 mean_free_path=6.6e-8,
             )
-            fixtures["yung_calvert_finite_throat"].append({
-                "d_particle_m": 0.35e-6,
-                "throat_len_m": throat_len,
-                "mu_g_Pa_s": 1.54e-5,
-                "rho_g_kg_m3": 0.76,
-                "d_droplet_m": d_drop,
-                "v_throat_m_s": 70.0,
-                "rho_p_kg_m3": 2160.0,
-                "L_G": 0.0012,
-                "rho_L_kg_m3": 969.0,
-                "f_calvert": 0.50,
-                "mean_free_path_m": 6.6e-8,
-                "penetration": float(pt_035),
-                "d50_m": float(d50_ft),
-            })
+            for dp_test in [0.04e-6, 0.35e-6, 1.00e-6]:
+                pt_val = yung_calvert_finite_throat_penetration(
+                    d_p=dp_test,
+                    throat_len=throat_len,
+                    mu_g=1.6038e-5,
+                    rho_g=0.8062,
+                    d_droplet=d_drop,
+                    v_throat=70.0,
+                    rho_p=2160.0,
+                    L_G=0.0012,
+                    rho_L=969.0,
+                    mean_free_path=6.6e-8,
+                )
+                fixtures["yung_calvert_finite_throat"].append({
+                    "d_particle_m": dp_test,
+                    "throat_len_m": throat_len,
+                    "mu_g_Pa_s": 1.6038e-5,
+                    "rho_g_kg_m3": 0.8062,
+                    "d_droplet_m": d_drop,
+                    "v_throat_m_s": 70.0,
+                    "rho_p_kg_m3": 2160.0,
+                    "L_G": 0.0012,
+                    "rho_L_kg_m3": 969.0,
+                    "mean_free_path_m": 6.6e-8,
+                    "penetration": float(pt_val),
+                    "d50_m": float(d50_ft),
+                })
 
     # 6. Onda, Takeuchi & Okumoto (1968) wetted area & HTU_G (PP Pall rings vs stoneware ceramic rings, cold vs 84.4 C hot sump)
     onda_cases = [

@@ -347,8 +347,8 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			Material: "Refractory-Insulated 316L SS / 24VDC Spring-Return Actuator",
 			Quantity: 1,
 			Unit:     "ea",
-			Spec: fmt.Sprintf("D=%.0fmm high-temp (>1800 F) bypass damper + Stage 1 fail-closed isolation linkage (Belimo NFB24-SR-S w/ auxiliary proof switch), fails OPEN on 200 F hardwired limit / <%.2f GPM flow switch (%.2f GPM software trip) / power loss (connect to NFPA 211 Class A auxiliary bypass stack)",
-				g.ductDia*1000, sh.HardwareSwitchGPM, sh.SoftwareTripGPM),
+			Spec: fmt.Sprintf("D=%.0fmm high-temp (>1800 F) bypass damper + Stage 1 fail-closed isolation linkage (Belimo NFB24-SR-S w/ auxiliary proof switch), fails OPEN on 200 F hardwired limit / backup flow switch (%s; %.2f GPM software trip) / power loss (connect to NFPA 211 Class A auxiliary bypass stack)",
+				g.ductDia*1000, sh.FormatSwitchShort(), sh.SoftwareTripGPM),
 			UnitCostUSD: damperCost,
 			WeightKg:    damperWeightKg,
 		},
@@ -363,8 +363,8 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 				if sh.SprayMode != model.QuenchSprayFixedOpenLoop {
 					valveClause = "316SS 4-20 mA spring-return fail-OPEN linear proportional quench valve + inline Hall/vortex flowmeter"
 				}
-				return fmt.Sprintf("Independent hardwired 200 F manual-reset limit thermostat + 24VDC de-energize-to-trip latching safety relay (use UL-listed excess-temp limit controller + listed fuel-gas shutoff valve where NFPA 86 applies), Type-K inlet TC, Pt100 quench RTD, +/-2 inWC draft transmitter, %.2f GPM Gems FS-380 positive-displacement flow switch (%.2f GPM software trip), %s",
-					sh.HardwareSwitchGPM, sh.SoftwareTripGPM, valveClause)
+				return fmt.Sprintf("Independent hardwired 200 F manual-reset limit thermostat + 24VDC de-energize-to-trip latching safety relay (use UL-listed excess-temp limit controller + listed fuel-gas shutoff valve where NFPA 86 applies), Type-K inlet TC, Pt100 quench RTD, +/-2 inWC draft transmitter, mechanical flow switch (%s; %.2f GPM software trip), %s",
+					sh.FormatSwitchDevice(), sh.SoftwareTripGPM, valveClause)
 			}(),
 			UnitCostUSD: func() float64 {
 				if sh.SprayMode != model.QuenchSprayFixedOpenLoop {

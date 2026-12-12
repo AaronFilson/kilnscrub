@@ -10,7 +10,7 @@
 #   3. Create config and state directories and install daemon.json:
 #        sudo install -d -m 0750 -o root -g kilnscrub /etc/kilnscrub
 #        sudo install -m 0640 -o root -g kilnscrub configs/kilnscrub.example.json /etc/kilnscrub/daemon.json
-#        sudo install -d -m 0750 -o kilnscrub -g kilnscrub /var/lib/kilnscrub
+#        sudo install -d -m 02750 -o kilnscrub -g kilnscrub /var/lib/kilnscrub
 #      (Edit /etc/kilnscrub/daemon.json before starting: set "hal_mode": "modbus",
 #       keep "bypass_coil_deenergize_to_trip": true for fail-safe spring-return PLC coils,
 #       and match your persistent /dev/serial/by-id/... RS-485 device, slave ID, register map,
@@ -22,6 +22,11 @@
 #   5. Verify status and live telemetry logs:
 #        sudo systemctl status kilnscrub-daemon.service
 #        sudo journalctl -u kilnscrub-daemon.service -f
+#   6. Resetting a persisted safety-interlock latch after physical faults clear:
+#      (Stop the running service first so it releases /dev/ttyUSB0 and reloads the cleared latch on start)
+#        sudo systemctl stop kilnscrub-daemon.service
+#        sudo -u kilnscrub /usr/local/bin/kilnscrub daemon --reset --config /etc/kilnscrub/daemon.json --latch-file /var/lib/kilnscrub/interlock_latch.json
+#        sudo systemctl start kilnscrub-daemon.service
 #
 # Safety Note:
 #   Always back up software interlocks with an independent, hard-wired 24 VDC

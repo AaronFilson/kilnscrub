@@ -550,7 +550,7 @@ export function ControlTab({
           ) : (
             <p style={{ fontSize: 12.5, color: "var(--text-muted)", margin: 0 }}>
               Fault injection is disabled in physical Modbus RTU mode. Perform physical fail-safe
-              drills using the hardwired 200°F snap-disc, {fmt(minFlowGPM, 2)} GPM Gems FS-380 flow switch, and E-Stop.
+              drills using the hardwired 200°F snap-disc, datasheet-verified mechanical flow switch / {fmt(minFlowGPM, 2)} GPM flowmeter trip, and E-Stop.
             </p>
           )}
         </div>

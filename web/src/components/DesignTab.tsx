@@ -468,9 +468,9 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
               ? `Fine salt fume · ${
                   isLocal && frugal
                     ? `${fmt(frugal.coarse_ash_capture_pct, 0)}% coarse ash`
-                    : `${fmt(design.venturi.overall_wood_ash_efficiency * 100, 1)}% wood ash`
+                    : `${fmt(design.venturi.overall_wood_ash_efficiency * 100, 1)}% ash (${fmt((design.venturi.zero_film_nacl_efficiency ?? design.venturi.overall_nacl_fume_efficiency) * 100, 1)}% zero-film Eq. 5-45; pilot d₅₀ ~20% > zero-film, Parker 1982)`
                 }`
-              : `Hydrophobic soot (f=0.25) · ${
+              : `EPA Eq. 5-45 (no f; pilot d₅₀ ~20% > zero-film, Parker 1982) · ${
                   isLocal && frugal
                     ? `${fmt(frugal.coarse_ash_capture_pct, 0)}% coarse ash`
                     : `${fmt(design.venturi.overall_wood_ash_efficiency * 100, 1)}% coarse ash`
@@ -497,7 +497,7 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
               ? `SO₂ ${fmt(frugal?.so2_removal_pct, 1)}% (${fmt(frugal?.so2_inlet_ppm, 0)} ppm in)`
               : (design.packed_bed.so2_inlet_ppm ?? 0) > 0
                 ? `SO₂ ${fmt((design.packed_bed.so2_removal_efficiency ?? 0) * 100, 1)}% (${fmt(design.packed_bed.so2_inlet_ppm, 0)} ppm in)`
-                : `${fmt(design.packed_bed.hcl_outlet_ppm, 1)} ppm out${(design.packed_bed.hcl_outlet_plus30_ppm ?? 0) > 0 ? ` (+30%: ${fmt(design.packed_bed.hcl_outlet_plus30_ppm, 1)})` : ""} · ${fmt(cots.actual_percent_of_flood, 0)}% flood`}
+                : `${fmt(design.packed_bed.hcl_outlet_ppm, 1)} ppm out (salting-window time average${(design.packed_bed.hcl_outlet_plus30_ppm ?? 0) > 0 ? `; +30%: ${fmt(design.packed_bed.hcl_outlet_plus30_ppm, 1)}` : ""}) · ${fmt(cots.actual_percent_of_flood, 0)}% flood`}
           </div>
         </div>
 
@@ -882,6 +882,67 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
                     </span>
                   )}
                 </div>
+              </div>
+            )}
+
+            {design.emissions && design.emissions.salt_feed_lbs_per_hr > 0 && (
+              <div className="site-check-item" aria-label="Stack Mass Emissions Summary">
+                <div className="control-row" style={{ marginBottom: 4 }}>
+                  <strong style={{ fontSize: 12.5 }}>
+                    Stack Mass Emissions ({design.emissions.averaging_basis})
+                  </strong>
+                  <span className="pill info">
+                    {fmt(design.emissions.dry_standard_flow_dscm_hr, 1)} dscm/hr dry (20°C, 101.3 kPa)
+                  </span>
+                </div>
+                <div className="grid-3" style={{ gap: 8, marginTop: 4 }}>
+                  <div>
+                    <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                      Active ({Math.round(design.emissions.active.nacl_fume_fraction * 100)}/
+                      {Math.round(design.emissions.active.hcl_fraction * 100)} fume/HCl)
+                    </div>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: "#f8fafc" }}>
+                      HCl {fmt(design.emissions.active.hcl_stack_g_hr, 2)} g/hr ({fmt(design.emissions.active.hcl_stack_mg_dscm, 1)} mg/dscm)
+                    </div>
+                    <div style={{ fontSize: 12, color: "#cbd5e1" }}>
+                      NaCl fume {fmt(design.emissions.active.nacl_fume_stack_g_hr, 1)} g/hr ({fmt(design.emissions.active.nacl_fume_stack_mg_dscm, 0)} mg/dscm)
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                      90% Fume / 10% HCl Default
+                    </div>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: "#f8fafc" }}>
+                      HCl {fmt(design.emissions.bound_90_10.hcl_stack_g_hr, 2)} g/hr ({fmt(design.emissions.bound_90_10.hcl_stack_mg_dscm, 1)} mg/dscm)
+                    </div>
+                    <div style={{ fontSize: 12, color: "#cbd5e1" }}>
+                      NaCl fume {fmt(design.emissions.bound_90_10.nacl_fume_stack_g_hr, 1)} g/hr ({fmt(design.emissions.bound_90_10.nacl_fume_stack_mg_dscm, 0)} mg/dscm)
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                      96% Fume / 4% HCl Bound
+                    </div>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: "#f8fafc" }}>
+                      HCl {fmt(design.emissions.bound_96_4.hcl_stack_g_hr, 2)} g/hr ({fmt(design.emissions.bound_96_4.hcl_stack_mg_dscm, 1)} mg/dscm)
+                    </div>
+                    <div style={{ fontSize: 12, color: "#cbd5e1" }}>
+                      NaCl fume {fmt(design.emissions.bound_96_4.nacl_fume_stack_g_hr, 1)} g/hr ({fmt(design.emissions.bound_96_4.nacl_fume_stack_mg_dscm, 0)} mg/dscm)
+                    </div>
+                  </div>
+                </div>
+                {(design.emissions.batch_charge_peak_multiplier ?? 1) > 1.01 && (
+                  <div style={{ fontSize: 11.5, color: "#fde68a", marginTop: 6 }}>
+                    Transient batch-packet peak (~{fmt(design.emissions.batch_charge_peak_multiplier, 1)}×):{" "}
+                    {fmt(design.emissions.peak_hcl_stack_g_hr, 2)} g/hr HCl ·{" "}
+                    {fmt(design.emissions.peak_nacl_fume_stack_g_hr, 1)} g/hr NaCl fume
+                  </div>
+                )}
+                {design.emissions.research_note && (
+                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 6 }}>
+                    {design.emissions.research_note}
+                  </div>
+                )}
               </div>
             )}
 

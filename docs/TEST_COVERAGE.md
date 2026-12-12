@@ -6,83 +6,84 @@ Generated automatically by [`scripts/branch_coverage.go`](../scripts/branch_cove
 
 | Metric | Covered | Total | Coverage |
 | :--- | ---: | ---: | ---: |
-| **Statements** (matches `go tool cover -func`) | 13305 | 13895 | **95.8%** |
-| **Executable Lines** (token-mapped) | 12885 | 13483 | **95.6%** |
-| **AST Control-Flow Branches** (C1 decision) | 3441 | 4033 | **85.3%** |
+| **Statements** (matches `go tool cover -func`) | 15726 | 16716 | **94.1%** |
+| **Executable Lines** (token-mapped) | 15443 | 16432 | **94.0%** |
+| **AST Control-Flow Branches** (C1 decision) | 4310 | 5274 | **81.7%** |
 
 ## Per-Package Coverage Summary
 
 | Package | Statements | Statement % | Exec Lines | Line % | AST Branches | Branch % | Status (≥85% Line / ≥72% Branch CI Gate) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| `cmd/kilnscrub` | 861 / 914 | 94.2% | 714 / 767 | 93.1% | 283 / 343 | 82.5% | PASS |
-| `internal/control` | 1256 / 1402 | 89.6% | 1170 / 1319 | 88.7% | 431 / 556 | 77.5% | PASS |
-| `internal/web` | 537 / 614 | 87.5% | 489 / 566 | 86.4% | 207 / 272 | 76.1% | PASS |
-| `pkg/cad` | 2405 / 2434 | 98.8% | 1150 / 1179 | 97.5% | 261 / 292 | 89.4% | PASS |
-| `pkg/model` | 169 / 180 | 93.9% | 225 / 236 | 95.3% | 103 / 112 | 92.0% | PASS |
-| `pkg/scrubber` | 730 / 774 | 94.3% | 601 / 645 | 93.2% | 159 / 202 | 78.7% | PASS |
-| `pkg/studio` | 6872 / 7083 | 97.0% | 8163 / 8379 | 97.4% | 1849 / 2086 | 88.6% | PASS |
-| `pkg/thermo` | 475 / 494 | 96.2% | 373 / 392 | 95.2% | 148 / 170 | 87.1% | PASS |
-| **TOTAL** | **13305 / 13895** | **95.8%** | **12885 / 13483** | **95.6%** | **3441 / 4033** | **85.3%** | — |
+| `cmd/kilnscrub` | 876 / 954 | 91.8% | 818 / 896 | 91.3% | 332 / 421 | 78.9% | PASS |
+| `internal/control` | 1630 / 1858 | 87.7% | 1545 / 1777 | 86.9% | 621 / 819 | 75.8% | PASS |
+| `internal/web` | 540 / 649 | 83.2% | 490 / 599 | 81.8% | 207 / 288 | 71.9% | Below Line & Branch |
+| `pkg/cad` | 2416 / 2452 | 98.5% | 1208 / 1244 | 97.1% | 288 / 328 | 87.8% | PASS |
+| `pkg/model` | 480 / 517 | 92.8% | 522 / 565 | 92.4% | 248 / 290 | 85.5% | PASS |
+| `pkg/scrubber` | 1360 / 1496 | 90.9% | 1253 / 1394 | 89.9% | 351 / 487 | 72.1% | PASS |
+| `pkg/studio` | 7849 / 8150 | 96.3% | 9175 / 9483 | 96.8% | 2102 / 2445 | 86.0% | PASS |
+| `pkg/thermo` | 575 / 640 | 89.8% | 432 / 474 | 91.1% | 161 / 196 | 82.1% | PASS |
+| **TOTAL** | **15726 / 16716** | **94.1%** | **15443 / 16432** | **94.0%** | **4310 / 5274** | **81.7%** | — |
 
 ## Per-File Breakdown
 
 | File | Statements | Exec Lines | AST Branches |
 | :--- | ---: | ---: | ---: |
-| `cmd/kilnscrub/main.go` | 861/914 (94.2%) | 714/767 (93.1%) | 283/343 (82.5%) |
-| `internal/control/config.go` | 52/53 (98.1%) | 56/57 (98.2%) | 41/42 (97.6%) |
-| `internal/control/controller.go` | 226/239 (94.6%) | 198/211 (93.8%) | 39/52 (75.0%) |
-| `internal/control/daemon.go` | 128/133 (96.2%) | 95/100 (95.0%) | 35/44 (79.5%) |
+| `cmd/kilnscrub/main.go` | 876/954 (91.8%) | 818/896 (91.3%) | 332/421 (78.9%) |
+| `internal/control/config.go` | 55/58 (94.8%) | 59/62 (95.2%) | 45/48 (93.8%) |
+| `internal/control/controller.go` | 362/383 (94.5%) | 338/359 (94.2%) | 97/120 (80.8%) |
+| `internal/control/daemon.go` | 128/137 (93.4%) | 95/104 (91.3%) | 35/44 (79.5%) |
 | `internal/control/filter.go` | 47/50 (94.0%) | 41/44 (93.2%) | 10/10 (100.0%) |
-| `internal/control/hub.go` | 57/58 (98.3%) | 45/46 (97.8%) | 19/20 (95.0%) |
-| `internal/control/interlock.go` | 94/96 (97.9%) | 97/99 (98.0%) | 35/37 (94.6%) |
-| `internal/control/modbus_hal.go` | 179/200 (89.5%) | 205/226 (90.7%) | 82/101 (81.2%) |
-| `internal/control/modbus_rtu.go` | 233/281 (82.9%) | 209/260 (80.4%) | 103/149 (69.1%) |
-| `internal/control/serial_other.go` | 0/13 (0.0%) | 0/13 (0.0%) | 0/6 (0.0%) |
-| `internal/control/sim_hal.go` | 240/279 (86.0%) | 224/263 (85.2%) | 67/95 (70.5%) |
-| `internal/web/server.go` | 275/320 (85.9%) | 245/290 (84.5%) | 90/128 (70.3%) |
+| `internal/control/hub.go` | 57/58 (98.3%) | 45/46 (97.8%) | 18/20 (90.0%) |
+| `internal/control/interlock.go` | 208/231 (90.0%) | 207/230 (90.0%) | 86/105 (81.9%) |
+| `internal/control/latch_chown_unix.go` | 2/11 (18.2%) | 2/11 (18.2%) | 1/8 (12.5%) |
+| `internal/control/modbus_hal.go` | 262/304 (86.2%) | 291/334 (87.1%) | 139/178 (78.1%) |
+| `internal/control/modbus_rtu.go` | 252/303 (83.2%) | 226/280 (80.7%) | 112/161 (69.6%) |
+| `internal/control/serial_other.go` | 0/16 (0.0%) | 0/16 (0.0%) | 0/8 (0.0%) |
+| `internal/control/sim_hal.go` | 257/307 (83.7%) | 241/291 (82.8%) | 78/117 (66.7%) |
+| `internal/web/server.go` | 278/323 (86.1%) | 246/291 (84.5%) | 90/128 (70.3%) |
 | `internal/web/studio.go` | 89/98 (90.8%) | 85/94 (90.4%) | 39/46 (84.8%) |
-| `internal/web/telemetry.go` | 173/196 (88.3%) | 159/182 (87.4%) | 78/98 (79.6%) |
-| `pkg/cad/bom.go` | 475/482 (98.5%) | 342/349 (98.0%) | 36/44 (81.8%) |
-| `pkg/cad/dxf.go` | 552/563 (98.0%) | 296/307 (96.4%) | 62/72 (86.1%) |
-| `pkg/cad/exporter.go` | 142/144 (98.6%) | 173/175 (98.9%) | 91/92 (98.9%) |
+| `internal/web/telemetry.go` | 173/228 (75.9%) | 159/214 (74.3%) | 78/114 (68.4%) |
+| `pkg/cad/bom.go` | 414/423 (97.9%) | 340/349 (97.4%) | 49/60 (81.7%) |
+| `pkg/cad/dxf.go` | 614/630 (97.5%) | 347/363 (95.6%) | 76/92 (82.6%) |
+| `pkg/cad/exporter.go` | 152/154 (98.7%) | 182/184 (98.9%) | 91/92 (98.9%) |
 | `pkg/cad/stl.go` | 1236/1245 (99.3%) | 339/348 (97.4%) | 72/84 (85.7%) |
-| `pkg/model/types.go` | 129/138 (93.5%) | 185/194 (95.4%) | 103/112 (92.0%) |
+| `pkg/model/types.go` | 440/475 (92.6%) | 482/523 (92.2%) | 248/290 (85.5%) |
 | `pkg/model/units.go` | 40/42 (95.2%) | 40/42 (95.2%) | 0/0 (100.0%) |
-| `pkg/scrubber/blower.go` | 152/155 (98.1%) | 115/118 (97.5%) | 24/28 (85.7%) |
-| `pkg/scrubber/packedbed.go` | 254/270 (94.1%) | 173/189 (91.5%) | 39/52 (75.0%) |
-| `pkg/scrubber/scrubber.go` | 134/144 (93.1%) | 137/147 (93.2%) | 41/52 (78.8%) |
-| `pkg/scrubber/venturi.go` | 190/205 (92.7%) | 176/191 (92.1%) | 55/70 (78.6%) |
-| `pkg/studio/chimney_spray.go` | 709/728 (97.4%) | 419/438 (95.7%) | 91/104 (87.5%) |
-| `pkg/studio/cots.go` | 522/531 (98.3%) | 921/930 (99.0%) | 173/183 (94.5%) |
-| `pkg/studio/frugal.go` | 1109/1127 (98.4%) | 1443/1461 (98.8%) | 317/346 (91.6%) |
-| `pkg/studio/guide.go` | 741/751 (98.7%) | 585/595 (98.3%) | 188/196 (95.9%) |
-| `pkg/studio/options.go` | 929/978 (95.0%) | 936/985 (95.0%) | 219/275 (79.6%) |
-| `pkg/studio/packet.go` | 263/283 (92.9%) | 271/293 (92.5%) | 59/77 (76.6%) |
-| `pkg/studio/plan.go` | 1012/1032 (98.1%) | 2018/2038 (99.0%) | 300/325 (92.3%) |
-| `pkg/studio/presets.go` | 682/710 (96.1%) | 608/639 (95.1%) | 200/230 (87.0%) |
-| `pkg/studio/recirc.go` | 184/192 (95.8%) | 171/179 (95.5%) | 51/59 (86.4%) |
+| `pkg/scrubber/blower.go` | 166/172 (96.5%) | 141/147 (95.9%) | 35/42 (83.3%) |
+| `pkg/scrubber/packedbed.go` | 626/675 (92.7%) | 515/564 (91.3%) | 146/195 (74.9%) |
+| `pkg/scrubber/scrubber.go` | 225/260 (86.5%) | 289/326 (88.7%) | 72/108 (66.7%) |
+| `pkg/scrubber/venturi.go` | 343/389 (88.2%) | 308/357 (86.3%) | 98/142 (69.0%) |
+| `pkg/studio/chimney_spray.go` | 666/688 (96.8%) | 499/522 (95.6%) | 109/124 (87.9%) |
+| `pkg/studio/cots.go` | 563/577 (97.6%) | 970/984 (98.6%) | 193/208 (92.8%) |
+| `pkg/studio/frugal.go` | 1223/1247 (98.1%) | 1518/1542 (98.4%) | 345/382 (90.3%) |
+| `pkg/studio/guide.go` | 763/777 (98.2%) | 637/652 (97.7%) | 209/224 (93.3%) |
+| `pkg/studio/options.go` | 1142/1226 (93.1%) | 1203/1287 (93.5%) | 258/345 (74.8%) |
+| `pkg/studio/packet.go` | 332/356 (93.3%) | 337/363 (92.8%) | 82/115 (71.3%) |
+| `pkg/studio/plan.go` | 1116/1141 (97.8%) | 2128/2153 (98.8%) | 316/347 (91.1%) |
+| `pkg/studio/presets.go` | 761/793 (96.0%) | 638/673 (94.8%) | 216/252 (85.7%) |
+| `pkg/studio/recirc.go` | 232/243 (95.5%) | 234/245 (95.5%) | 68/79 (86.1%) |
 | `pkg/studio/svg.go` | 159/171 (93.0%) | 125/137 (91.2%) | 35/44 (79.5%) |
-| `pkg/studio/urban.go` | 562/580 (96.9%) | 666/684 (97.4%) | 216/247 (87.4%) |
-| `pkg/thermo/quench.go` | 249/262 (95.0%) | 179/192 (93.2%) | 59/74 (79.7%) |
-| `pkg/thermo/shomate.go` | 226/232 (97.4%) | 194/200 (97.0%) | 89/96 (92.7%) |
+| `pkg/studio/urban.go` | 892/931 (95.8%) | 886/925 (95.8%) | 271/325 (83.4%) |
+| `pkg/thermo/quench.go` | 349/369 (94.6%) | 238/258 (92.2%) | 72/94 (76.6%) |
+| `pkg/thermo/shomate.go` | 226/271 (83.4%) | 194/216 (89.8%) | 89/102 (87.3%) |
 
 ## Branch Coverage by Construct Type
 
 | Construct Kind | Covered | Total | Coverage |
 | :--- | ---: | ---: | ---: |
-| `for-body` | 34 | 36 | 94.4% |
-| `for-exit` | 32 | 34 | 94.1% |
-| `if-else` | 134 | 139 | 96.4% |
-| `if-else-if` | 100 | 101 | 99.0% |
-| `if-implicit-else` | 1369 | 1480 | 92.5% |
-| `if-then` | 1296 | 1720 | 75.3% |
-| `range-body` | 74 | 74 | 100.0% |
-| `range-exit` | 68 | 74 | 91.9% |
+| `for-body` | 46 | 51 | 90.2% |
+| `for-exit` | 46 | 49 | 93.9% |
+| `if-else` | 155 | 164 | 94.5% |
+| `if-else-if` | 129 | 132 | 97.7% |
+| `if-implicit-else` | 1776 | 1987 | 89.4% |
+| `if-then` | 1606 | 2283 | 70.3% |
+| `range-body` | 86 | 86 | 100.0% |
+| `range-exit` | 80 | 86 | 93.0% |
 | `select-case` | 10 | 15 | 66.7% |
-| `select-default` | 3 | 4 | 75.0% |
-| `switch-case` | 242 | 263 | 92.0% |
-| `switch-default` | 67 | 78 | 85.9% |
-| `switch-implicit-default` | 9 | 12 | 75.0% |
+| `select-default` | 2 | 4 | 50.0% |
+| `switch-case` | 282 | 303 | 93.1% |
+| `switch-default` | 77 | 95 | 81.1% |
+| `switch-implicit-default` | 12 | 16 | 75.0% |
 | `type-switch-case` | 2 | 2 | 100.0% |
 | `type-switch-implicit-default` | 1 | 1 | 100.0% |
 
@@ -90,152 +91,157 @@ Generated automatically by [`scripts/branch_coverage.go`](../scripts/branch_cove
 
 Packages below the **85% executable line** or **80% AST branch** target are listed first, followed by remaining packages. Within each package, explicit `switch`/`select` arms, `else`/`else if` paths, and loop entry/exit branches are prioritized ahead of defensive error guards.
 
-### `internal/web` (Line 86.4%, Branch 76.1%, 65 uncovered branches — Priority Target)
+### `internal/web` (Line 81.8%, Branch 71.9%, 81 uncovered branches — Priority Target)
 
 | Location | Construct | Function | Condition / Arm |
 | :--- | :--- | :--- | :--- |
-| `internal/web/server.go:179` | `select-case` | `(*Server).ListenAndServe` | `case err := <-errCh` |
-| `internal/web/server.go:245` | `if-else` | `(*Server).handleIndex` | `else of (strings.HasPrefix(cleanRel, "_next/static/"))` |
+| `internal/web/server.go:180` | `select-case` | `(*Server).ListenAndServe` | `case err := <-errCh` |
+| `internal/web/server.go:246` | `if-else` | `(*Server).handleIndex` | `else of (strings.HasPrefix(cleanRel, "_next/static/"))` |
 | `internal/web/server.go:55` | `if-then` | `NewServer` | `err != nil` |
 | `internal/web/server.go:60` | `if-then` | `NewServer` | `err != nil` |
-| `internal/web/server.go:133` | `if-then` | `(*Server).SetSSEKeepaliveInterval` | `d <= 0` |
-| `internal/web/server.go:145` | `if-then` | `(*Server).getSSEKeepaliveInterval` | `d <= 0` |
-| `internal/web/server.go:160` | `if-then` | `(*Server).ListenAndServe` | `err != nil` |
-| `internal/web/server.go:180` | `if-then` | `(*Server).ListenAndServe` | `errors.Is(err, http.ErrServerClosed)` |
-| `internal/web/server.go:189` | `if-then` | `(*Server).ListenAndServe` | `shutdownErr != nil` |
-| `internal/web/server.go:192` | `if-then` | `(*Server).ListenAndServe` | `serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed)` |
-| `internal/web/server.go:221` | `if-then` | `(*Server).handleIndex` | `cleanRel == "" \|\| cleanRel == "." \|\| strings.HasPrefix(cleanRel, "..")` |
-| `internal/web/server.go:231` | `if-then` | `(*Server).handleIndex` | `err != nil` |
+| `internal/web/server.go:134` | `if-then` | `(*Server).SetSSEKeepaliveInterval` | `d <= 0` |
+| `internal/web/server.go:146` | `if-then` | `(*Server).getSSEKeepaliveInterval` | `d <= 0` |
+| `internal/web/server.go:161` | `if-then` | `(*Server).ListenAndServe` | `err != nil` |
+| `internal/web/server.go:181` | `if-then` | `(*Server).ListenAndServe` | `errors.Is(err, http.ErrServerClosed)` |
+| `internal/web/server.go:190` | `if-then` | `(*Server).ListenAndServe` | `shutdownErr != nil` |
+| `internal/web/server.go:193` | `if-then` | `(*Server).ListenAndServe` | `serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed)` |
+| `internal/web/server.go:222` | `if-then` | `(*Server).handleIndex` | `cleanRel == "" \|\| cleanRel == "." \|\| strings.HasPrefix(cleanRel, "..")` |
+| `internal/web/server.go:232` | `if-then` | `(*Server).handleIndex` | `err != nil` |
 
-*...and 53 additional uncovered branches in `internal/web` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
+*...and 69 additional uncovered branches in `internal/web` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
 
-### `internal/control` (Line 88.7%, Branch 77.5%, 125 uncovered branches — Priority Target)
+### `pkg/scrubber` (Line 89.9%, Branch 72.1%, 136 uncovered branches — Priority Target)
 
 | Location | Construct | Function | Condition / Arm |
 | :--- | :--- | :--- | :--- |
+| `pkg/scrubber/packedbed.go:532` | `for-exit` | `SizePackedBed` | `exit/skip (iter < 8)` |
+| `pkg/scrubber/packedbed.go:566` | `for-body` | `SizePackedBed` | `step < 200 && (qGas/(math.Pi*colDiam*colDiam/4.0))/vFlood*100.0 > pac...` |
+| `pkg/scrubber/venturi.go:353` | `for-body` | `YungCalvertFiniteThroatCutDiameter` | `residual(low) < 0 && low > 1e-12` |
+| `pkg/scrubber/venturi.go:356` | `for-body` | `YungCalvertFiniteThroatCutDiameter` | `residual(high) > 0 && high < 1e-2` |
+| `pkg/scrubber/blower.go:53` | `if-then` | `StandardAirStaticPressure` | `inletDensityRatio <= 0` |
+| `pkg/scrubber/blower.go:163` | `if-then` | `SizeBlower` | `pAmb <= 0` |
+| `pkg/scrubber/blower.go:176` | `if-then` | `SizeBlower` | `err != nil` |
+| `pkg/scrubber/blower.go:187` | `if-then` | `SizeBlower` | `tAmb <= 200.0` |
+| `pkg/scrubber/blower.go:219` | `if-then` | `SizeBlower` | `kSys < 0` |
+| `pkg/scrubber/blower.go:240` | `if-then` | `SizeBlower` | `pFanVal < 0` |
+| `pkg/scrubber/packedbed.go:121` | `if-then` | `EckertFloodingVelocity` | `vFloodSq <= 0 \|\| math.IsNaN(vFloodSq) \|\| math.IsInf(vFloodSq, 0)` |
+| `pkg/scrubber/packedbed.go:143` | `if-then` | `EPAFloodingVelocity` | `gasMassFlowKgS <= 0 \|\| rhoGas <= 0 \|\| rhoLiquid <= 0 \|\| packingFactor...` |
+
+*...and 124 additional uncovered branches in `pkg/scrubber` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
+
+### `internal/control` (Line 86.9%, Branch 75.8%, 198 uncovered branches — Priority Target)
+
+| Location | Construct | Function | Condition / Arm |
+| :--- | :--- | :--- | :--- |
+| `internal/control/hub.go:90` | `select-default` | `(*TelemetryHub).Publish` | `default` |
 | `internal/control/hub.go:94` | `select-default` | `(*TelemetryHub).Publish` | `default` |
-| `internal/control/modbus_rtu.go:325` | `select-case` | `(*ModbusRTUClient).roundTrip` | `case <-ctx.Done()` |
-| `internal/control/modbus_rtu.go:328` | `select-case` | `(*ModbusRTUClient).roundTrip` | `case <-timer.C` |
-| `internal/control/modbus_rtu.go:356` | `select-case` | `(*ModbusRTUClient).roundTrip.func@L353` | `case <-ctx.Done()` |
-| `internal/control/modbus_rtu.go:358` | `select-case` | `(*ModbusRTUClient).roundTrip.func@L353` | `case <-doneCh` |
-| `internal/control/modbus_rtu.go:445` | `switch-default` | `(*ModbusRTUClient).roundTrip` | `default` |
-| `internal/control/sim_hal.go:316` | `switch-case` | `(*SimHAL).InjectFault` | `case "clear_heat_spike"` |
-| `internal/control/sim_hal.go:322` | `switch-case` | `(*SimHAL).InjectFault` | `case "clear_water_loss"` |
-| `internal/control/config.go:51` | `if-then` | `ParseDaemonConfig` | `err != io.EOF` |
-| `internal/control/controller.go:53` | `if-then` | `NewController` | `err != nil` |
-| `internal/control/controller.go:58` | `if-then` | `NewController` | `err != nil` |
-| `internal/control/controller.go:99` | `if-then` | `(*Controller).Step` | `now.IsZero()` |
+| `internal/control/modbus_hal.go:70` | `switch-default` | `(ModbusRegisterSpec).Validate` | `default` |
+| `internal/control/modbus_hal.go:214` | `switch-case` | `normalizeModbusParity` | `case ModbusParityOdd, "8O1"` |
+| `internal/control/modbus_hal.go:216` | `switch-case` | `normalizeModbusParity` | `case ModbusParityNone2, "8N2"` |
+| `internal/control/modbus_hal.go:218` | `switch-default` | `normalizeModbusParity` | `default` |
+| `internal/control/modbus_rtu.go:363` | `select-case` | `(*ModbusRTUClient).roundTripOnceLocked` | `case <-ctx.Done()` |
+| `internal/control/modbus_rtu.go:366` | `select-case` | `(*ModbusRTUClient).roundTripOnceLocked` | `case <-timer.C` |
+| `internal/control/modbus_rtu.go:394` | `select-case` | `(*ModbusRTUClient).roundTripOnceLocked.func@L391` | `case <-ctx.Done()` |
+| `internal/control/modbus_rtu.go:396` | `select-case` | `(*ModbusRTUClient).roundTripOnceLocked.func@L391` | `case <-doneCh` |
+| `internal/control/modbus_rtu.go:483` | `switch-default` | `(*ModbusRTUClient).roundTripOnceLocked` | `default` |
+| `internal/control/sim_hal.go:342` | `switch-case` | `(*SimHAL).InjectFault` | `case "clear_heat_spike"` |
 
-*...and 113 additional uncovered branches in `internal/control` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
+*...and 186 additional uncovered branches in `internal/control` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
 
-### `pkg/scrubber` (Line 93.2%, Branch 78.7%, 43 uncovered branches — Priority Target)
-
-| Location | Construct | Function | Condition / Arm |
-| :--- | :--- | :--- | :--- |
-| `pkg/scrubber/packedbed.go:109` | `for-exit` | `SizePackedBed` | `exit/skip (iter < 8)` |
-| `pkg/scrubber/packedbed.go:143` | `for-body` | `SizePackedBed` | `step < 200 && (qGas/(math.Pi*colDiam*colDiam/4.0))/vFlood*100.0 > pac...` |
-| `pkg/scrubber/blower.go:128` | `if-then` | `SizeBlower` | `pAmb <= 0` |
-| `pkg/scrubber/blower.go:167` | `if-then` | `SizeBlower` | `kSys < 0` |
-| `pkg/scrubber/blower.go:188` | `if-then` | `SizeBlower` | `pFanVal < 0` |
-| `pkg/scrubber/packedbed.go:81` | `if-then` | `EckertFloodingVelocity` | `vFloodSq <= 0 \|\| math.IsNaN(vFloodSq) \|\| math.IsInf(vFloodSq, 0)` |
-| `pkg/scrubber/packedbed.go:112` | `if-then` | `SizePackedBed` | `err != nil` |
-| `pkg/scrubber/packedbed.go:139` | `if-then` | `SizePackedBed` | `err != nil` |
-| `pkg/scrubber/packedbed.go:148` | `if-then` | `SizePackedBed` | `err != nil` |
-| `pkg/scrubber/packedbed.go:194` | `if-then` | `SizePackedBed` | `so2Eff > 0.995` |
-| `pkg/scrubber/packedbed.go:211` | `if-then` | `SizePackedBed` | `input.PackingVoidage <= 0.78` |
-| `pkg/scrubber/packedbed.go:217` | `if-then` | `SizePackedBed` | `err != nil` |
-
-*...and 31 additional uncovered branches in `pkg/scrubber` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
-
-### `cmd/kilnscrub` (Line 93.1%, Branch 82.5%, 60 uncovered branches)
+### `cmd/kilnscrub` (Line 91.3%, Branch 78.9%, 89 uncovered branches — Priority Target)
 
 | Location | Construct | Function | Condition / Arm |
 | :--- | :--- | :--- | :--- |
-| `cmd/kilnscrub/main.go:660` | `if-else-if` | `applySizingToProject` | `else of (*sf.saltRate > 0)` |
-| `cmd/kilnscrub/main.go:29` | `if-then` | `main` | `err != nil` |
-| `cmd/kilnscrub/main.go:250` | `if-then` | `runDesign` | `err != nil` |
-| `cmd/kilnscrub/main.go:256` | `if-then` | `runDesign` | `err != nil` |
-| `cmd/kilnscrub/main.go:379` | `if-then` | `runExport` | `err != nil` |
-| `cmd/kilnscrub/main.go:389` | `if-then` | `runExport` | `err != nil` |
-| `cmd/kilnscrub/main.go:393` | `if-then` | `runExport` | `err != nil` |
-| `cmd/kilnscrub/main.go:397` | `if-then` | `runExport` | `err != nil` |
-| `cmd/kilnscrub/main.go:401` | `if-then` | `runExport` | `err != nil` |
-| `cmd/kilnscrub/main.go:404` | `if-then` | `runExport` | `err != nil` |
-| `cmd/kilnscrub/main.go:408` | `if-then` | `runExport` | `err != nil` |
-| `cmd/kilnscrub/main.go:412` | `if-then` | `runExport` | `err != nil` |
+| `cmd/kilnscrub/main.go:229` | `if-else` | `(sizingFlags).applyExplicit` | `else of (*f.venturiWallFilm == 0)` |
+| `cmd/kilnscrub/main.go:823` | `if-else-if` | `applySizingToProject` | `else of (proj.Input.EffectiveSaltRateLbsPerHr() > 0)` |
+| `cmd/kilnscrub/main.go:30` | `if-then` | `main` | `err != nil` |
+| `cmd/kilnscrub/main.go:213` | `if-then` | `(sizingFlags).applyExplicit` | `setFlags["kiln-construction"]` |
+| `cmd/kilnscrub/main.go:216` | `if-then` | `(sizingFlags).applyExplicit` | `setFlags["heat-load-w-cuft"]` |
+| `cmd/kilnscrub/main.go:219` | `if-then` | `(sizingFlags).applyExplicit` | `setFlags["quench-spray-mode"]` |
+| `cmd/kilnscrub/main.go:222` | `if-then` | `(sizingFlags).applyExplicit` | `setFlags["venturi-atomization-mode"]` |
+| `cmd/kilnscrub/main.go:225` | `if-then` | `(sizingFlags).applyExplicit` | `setFlags["venturi-wall-film"]` |
+| `cmd/kilnscrub/main.go:226` | `if-then` | `(sizingFlags).applyExplicit` | `*f.venturiWallFilm == 0` |
+| `cmd/kilnscrub/main.go:234` | `if-then` | `(sizingFlags).applyExplicit` | `setFlags["absorber-htu-basis"]` |
+| `cmd/kilnscrub/main.go:237` | `if-then` | `(sizingFlags).applyExplicit` | `setFlags["flooding-correlation"]` |
+| `cmd/kilnscrub/main.go:240` | `if-then` | `(sizingFlags).applyExplicit` | `setFlags["credit-upstream-hcl"]` |
 
-*...and 48 additional uncovered branches in `cmd/kilnscrub` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
+*...and 77 additional uncovered branches in `cmd/kilnscrub` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
 
-### `pkg/thermo` (Line 95.2%, Branch 87.1%, 22 uncovered branches)
+### `pkg/thermo` (Line 91.1%, Branch 82.1%, 35 uncovered branches)
 
 | Location | Construct | Function | Condition / Arm |
 | :--- | :--- | :--- | :--- |
-| `pkg/thermo/quench.go:143` | `if-then` | `SolveAdiabaticQuench` | `err != nil` |
-| `pkg/thermo/quench.go:172` | `if-then` | `SolveAdiabaticQuench` | `err != nil` |
-| `pkg/thermo/quench.go:177` | `if-then` | `SolveAdiabaticQuench` | `tLow >= tHigh` |
-| `pkg/thermo/quench.go:183` | `if-then` | `SolveAdiabaticQuench.func@L181` | `e != nil` |
-| `pkg/thermo/quench.go:187` | `if-then` | `SolveAdiabaticQuench.func@L181` | `ywSat >= 0.9999` |
-| `pkg/thermo/quench.go:201` | `if-then` | `SolveAdiabaticQuench.func@L181` | `nSO2 > 0` |
-| `pkg/thermo/quench.go:204` | `if-then` | `SolveAdiabaticQuench.func@L181` | `e1 != nil \|\| e2 != nil \|\| e3 != nil \|\| e4 != nil \|\| e5 != nil \|\| e6 !...` |
-| `pkg/thermo/quench.go:212` | `if-then` | `SolveAdiabaticQuench` | `err != nil` |
-| `pkg/thermo/quench.go:218` | `if-then` | `SolveAdiabaticQuench` | `err != nil` |
-| `pkg/thermo/quench.go:237` | `if-then` | `SolveAdiabaticQuench` | `err != nil` |
-| `pkg/thermo/quench.go:242` | `if-then` | `SolveAdiabaticQuench` | `err != nil` |
-| `pkg/thermo/quench.go:261` | `if-then` | `SolveAdiabaticQuench` | `towerDiam < minQuenchTowerDiameterM` |
+| `pkg/thermo/shomate.go:518` | `if-else-if` | `LiquidWaterProperties` | `else of (tK < 273.15)` |
+| `pkg/thermo/quench.go:154` | `if-then` | `SolveAdiabaticQuenchWithMode` | `err != nil` |
+| `pkg/thermo/quench.go:183` | `if-then` | `SolveAdiabaticQuenchWithMode` | `err != nil` |
+| `pkg/thermo/quench.go:188` | `if-then` | `SolveAdiabaticQuenchWithMode` | `tLow >= tHigh` |
+| `pkg/thermo/quench.go:194` | `if-then` | `SolveAdiabaticQuenchWithMode.func@L192` | `e != nil` |
+| `pkg/thermo/quench.go:198` | `if-then` | `SolveAdiabaticQuenchWithMode.func@L192` | `ywSat >= 0.9999` |
+| `pkg/thermo/quench.go:212` | `if-then` | `SolveAdiabaticQuenchWithMode.func@L192` | `nSO2 > 0` |
+| `pkg/thermo/quench.go:215` | `if-then` | `SolveAdiabaticQuenchWithMode.func@L192` | `e1 != nil \|\| e2 != nil \|\| e3 != nil \|\| e4 != nil \|\| e5 != nil \|\| e6 !...` |
+| `pkg/thermo/quench.go:223` | `if-then` | `SolveAdiabaticQuenchWithMode` | `err != nil` |
+| `pkg/thermo/quench.go:229` | `if-then` | `SolveAdiabaticQuenchWithMode` | `err != nil` |
+| `pkg/thermo/quench.go:248` | `if-then` | `SolveAdiabaticQuenchWithMode` | `err != nil` |
+| `pkg/thermo/quench.go:253` | `if-then` | `SolveAdiabaticQuenchWithMode` | `err != nil` |
 
-*...and 10 additional uncovered branches in `pkg/thermo` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
+*...and 23 additional uncovered branches in `pkg/thermo` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
 
-### `pkg/studio` (Line 97.4%, Branch 88.6%, 237 uncovered branches)
+### `pkg/model` (Line 92.4%, Branch 85.5%, 42 uncovered branches)
+
+| Location | Construct | Function | Condition / Arm |
+| :--- | :--- | :--- | :--- |
+| `pkg/model/types.go:290` | `switch-default` | `(DesignInput).Validate` | `default` |
+| `pkg/model/types.go:299` | `switch-default` | `(DesignInput).Validate` | `default` |
+| `pkg/model/types.go:305` | `switch-default` | `(DesignInput).Validate` | `default` |
+| `pkg/model/types.go:326` | `switch-default` | `(DesignInput).Validate` | `default` |
+| `pkg/model/types.go:332` | `switch-default` | `(DesignInput).Validate` | `default` |
+| `pkg/model/types.go:707` | `switch-default` | `ComputeQuenchSpraySpec` | `default` |
+| `pkg/model/types.go:246` | `if-then` | `(DesignInput).Validate` | `!isFinite(d.FuelSulfurPct) \|\| d.FuelSulfurPct < 0 \|\| d.FuelSulfurPct ...` |
+| `pkg/model/types.go:285` | `if-then` | `(DesignInput).Validate` | `!isFinite(d.FiringDurationHours) \|\| d.FiringDurationHours < 0 \|\| d.Fi...` |
+| `pkg/model/types.go:294` | `if-then` | `(DesignInput).Validate` | `!isFinite(d.CustomHeatLoadWattsPerCuFt) \|\| d.CustomHeatLoadWattsPerCu...` |
+| `pkg/model/types.go:309` | `if-then` | `(DesignInput).Validate` | `!isFinite(d.VenturiWallFilmFraction) \|\| d.VenturiWallFilmFraction < 0...` |
+| `pkg/model/types.go:312` | `if-then` | `(DesignInput).Validate` | `!isFinite(d.NaClDryMedianMicrons) \|\| d.NaClDryMedianMicrons < 0 \|\| d....` |
+| `pkg/model/types.go:315` | `if-then` | `(DesignInput).Validate` | `!isFinite(d.NaClGeometricStdDev) \|\| (d.NaClGeometricStdDev != 0 && (d...` |
+
+*...and 30 additional uncovered branches in `pkg/model` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
+
+### `pkg/studio` (Line 96.8%, Branch 86.0%, 343 uncovered branches)
 
 | Location | Construct | Function | Condition / Arm |
 | :--- | :--- | :--- | :--- |
 | `pkg/studio/guide.go:117` | `switch-case` | `GenerateBuildGuide` | `case BuildPathLocalCeramic` |
-| `pkg/studio/options.go:849` | `switch-case` | `eductorEntrainmentRatio` | `case dpInWC <= 4.0` |
-| `pkg/studio/plan.go:282` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 6.5` |
-| `pkg/studio/plan.go:284` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 8.5` |
-| `pkg/studio/plan.go:288` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 12.5` |
-| `pkg/studio/plan.go:292` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 16.5` |
-| `pkg/studio/plan.go:294` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 18.5` |
-| `pkg/studio/plan.go:296` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 20.5` |
-| `pkg/studio/plan.go:300` | `switch-default` | `ansi150FlangeOD` | `default` |
-| `pkg/studio/presets.go:628` | `switch-default` | `(StudioProject).EffectiveLocalDraftMode` | `default` |
-| `pkg/studio/presets.go:652` | `switch-default` | `(StudioProject).EffectiveLocalBoilerSource` | `default` |
-| `pkg/studio/presets.go:662` | `switch-default` | `(StudioProject).EffectiveLocalPumpMode` | `default` |
+| `pkg/studio/options.go:536` | `switch-case` | `analyzeEductor` | `case model.AbsorberHTUOndaPlus30` |
+| `pkg/studio/options.go:538` | `switch-case` | `analyzeEductor` | `case model.AbsorberHTUBilletSchultes` |
+| `pkg/studio/options.go:884` | `switch-default` | `analyzeParallelBed` | `default` |
+| `pkg/studio/options.go:1175` | `switch-case` | `eductorEntrainmentRatio` | `case dpInWC <= 4.0` |
+| `pkg/studio/plan.go:287` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 6.5` |
+| `pkg/studio/plan.go:289` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 8.5` |
+| `pkg/studio/plan.go:293` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 12.5` |
+| `pkg/studio/plan.go:297` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 16.5` |
+| `pkg/studio/plan.go:299` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 18.5` |
+| `pkg/studio/plan.go:301` | `switch-case` | `ansi150FlangeOD` | `case nomIn <= 20.5` |
+| `pkg/studio/plan.go:305` | `switch-default` | `ansi150FlangeOD` | `default` |
 
-*...and 225 additional uncovered branches in `pkg/studio` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
+*...and 331 additional uncovered branches in `pkg/studio` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
 
-### `pkg/cad` (Line 97.5%, Branch 89.4%, 31 uncovered branches)
+### `pkg/cad` (Line 97.1%, Branch 87.8%, 40 uncovered branches)
 
 | Location | Construct | Function | Condition / Arm |
 | :--- | :--- | :--- | :--- |
-| `pkg/cad/bom.go:110` | `if-then` | `(*Exporter).GenerateBOM` | `packingVolM3 < 0.001` |
-| `pkg/cad/bom.go:116` | `if-then` | `(*Exporter).GenerateBOM` | `strings.Contains(packingLower, "ceramic") \|\| strings.Contains(packing...` |
-| `pkg/cad/bom.go:383` | `if-then` | `(*Exporter).FormatBOMCSV` | `err != nil` |
-| `pkg/cad/bom.go:399` | `if-then` | `(*Exporter).FormatBOMCSV` | `err != nil` |
-| `pkg/cad/bom.go:415` | `if-then` | `(*Exporter).FormatBOMCSV` | `err != nil` |
-| `pkg/cad/bom.go:420` | `if-then` | `(*Exporter).FormatBOMCSV` | `err != nil` |
+| `pkg/cad/bom.go:132` | `if-then` | `(*Exporter).GenerateBOM` | `packingVolM3 < 0.001` |
+| `pkg/cad/bom.go:138` | `if-then` | `(*Exporter).GenerateBOM` | `strings.Contains(packingLower, "ceramic") \|\| strings.Contains(packing...` |
+| `pkg/cad/bom.go:439` | `if-then` | `(*Exporter).FormatBOMCSV` | `err != nil` |
+| `pkg/cad/bom.go:455` | `if-then` | `(*Exporter).FormatBOMCSV` | `err != nil` |
+| `pkg/cad/bom.go:471` | `if-then` | `(*Exporter).FormatBOMCSV` | `err != nil` |
+| `pkg/cad/bom.go:476` | `if-then` | `(*Exporter).FormatBOMCSV` | `err != nil` |
 | `pkg/cad/dxf.go:44` | `if-then` | `ComputeFrustumDevelopment` | `err != nil` |
 | `pkg/cad/dxf.go:47` | `if-then` | `ComputeFrustumDevelopment` | `err != nil` |
 | `pkg/cad/dxf.go:50` | `if-then` | `ComputeFrustumDevelopment` | `err != nil` |
 | `pkg/cad/dxf.go:108` | `if-then` | `(*dxfBuilder).trackPoint` | `!isFinite(x) \|\| !isFinite(y)` |
-| `pkg/cad/dxf.go:225` | `if-then` | `(*dxfBuilder).addFrustumPattern` | `dev.IsCylinder` |
-| `pkg/cad/dxf.go:303` | `if-then` | `(*dxfBuilder).build` | `!b.hasPts` |
+| `pkg/cad/dxf.go:198` | `if-then` | `(*dxfBuilder).addRolledCylinderWithPorts` | `p.radiusMM <= 0` |
+| `pkg/cad/dxf.go:249` | `if-then` | `(*dxfBuilder).addFrustumPattern` | `dev.IsCylinder` |
 
-*...and 19 additional uncovered branches in `pkg/cad` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
-
-### `pkg/model` (Line 95.3%, Branch 92.0%, 9 uncovered branches)
-
-| Location | Construct | Function | Condition / Arm |
-| :--- | :--- | :--- | :--- |
-| `pkg/model/types.go:28` | `switch-case` | `IsSolidDirtyFuel` | `case FuelCoal, FuelCoalSalt, FuelPeat, FuelPeatSalt, FuelBiomassAg, FuelBi...` |
-| `pkg/model/types.go:30` | `switch-default` | `IsSolidDirtyFuel` | `default` |
-| `pkg/model/types.go:39` | `switch-case` | `DefaultFuelSulfurPct` | `case FuelCoal, FuelCoalSalt` |
-| `pkg/model/types.go:41` | `switch-case` | `DefaultFuelSulfurPct` | `case FuelPeat, FuelPeatSalt` |
-| `pkg/model/types.go:43` | `switch-case` | `DefaultFuelSulfurPct` | `case FuelBiomassAg, FuelBiomassAgSalt` |
-| `pkg/model/types.go:45` | `switch-default` | `DefaultFuelSulfurPct` | `default` |
-| `pkg/model/types.go:149` | `if-then` | `(DesignInput).Validate` | `!isFinite(d.FuelSulfurPct) \|\| d.FuelSulfurPct < 0 \|\| d.FuelSulfurPct ...` |
-| `pkg/model/types.go:663` | `if-implicit-else` | `(*ControlConfig).Sync` | `!(c.DraftFilterTimeConst > 0)` |
-| `pkg/model/types.go:688` | `if-implicit-else` | `(ControlConfig).Validate` | `!(expectedTau > 0)` |
+*...and 28 additional uncovered branches in `pkg/cad` (run `go run ./scripts/branch_coverage.go -profile coverage.out -top 100` for the complete list).*
 
 ## Methodology & Reproducibility
 

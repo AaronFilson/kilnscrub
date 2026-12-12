@@ -212,8 +212,10 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 			fmt.Fprintf(&b, "2. **Twin-Fluid Air-Atomizing Venturi Nozzle (`%.1f SCFM @ 40 PSI`):** Mount the `$75` 316L twin-fluid air-atomizing nozzle cross-flow/counter-current at the venturi throat entry (`%.2f GPM` water + `%.1f SCFM` shop air through an inline regulator & moisture trap) to generate **`25 um` SMD droplets** at reduced `%.0f m/s` throat velocity (active twin-fluid jet shear `v_rel ~75 m/s` achieves Calvert `d50 = %.2f um` parity while slashing total static pressure to `%.1f inWC`).\n",
 				a.Compressor.AtomizeSCFMNeeded, d.Venturi.LiquidFlowGPM, a.Compressor.AtomizeSCFMNeeded, d.Venturi.ThroatVelocity, activeTwinFluidD50Microns(d), a.BlowerDrive.RequiredStaticInWC)
 		} else {
-			fmt.Fprintf(&b, "2. Mount 2 opposed spray injection ports right at the venturi throat entry (`%.2f GPM` liquid flow) so high-velocity `%.0f m/s` gas shears the water into fine droplets that capture submicron ash and salt fume (`d50 = %.2f um`).\n",
-				d.Venturi.LiquidFlowGPM, d.Venturi.ThroatVelocity, d.Venturi.CutDiameterD50Microns)
+			fmt.Fprintf(&b, "2. Mount 2 opposed spray injection ports right at the venturi throat entry (`%.2f GPM` liquid flow) so high-velocity `%.0f m/s` gas shears the water into fine droplets that capture submicron ash and salt fume (`d50 = %.2f um`, `%.1f%%` NaCl fume capture at `%.0f%%` annular wall film; `%.1f%%` zero-film EPA-600/2-77-172 Eq. 5-45 ceiling at `d50 = %.2f um` — note zero-film theory predicts cut diameters ~20%% smaller than measured in Parker, Le & Calvert 1982 & Rudnick et al. 1986 pilot tests).\n",
+				d.Venturi.LiquidFlowGPM, d.Venturi.ThroatVelocity, d.Venturi.CutDiameterD50Microns,
+				d.Venturi.OverallNaClFumeEfficiency*100.0, d.Venturi.WallFilmFraction*100.0,
+				d.Venturi.ZeroFilmNaClEfficiency*100.0, d.Venturi.ZeroFilmCutDiameterD50Microns)
 		}
 		b.WriteString("3. Bolt the venturi exit into the lower gas inlet plenum of Stage 3 using an expanded PTFE full-face gasket.\n\n")
 	}
@@ -233,16 +235,20 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	}
 	b.WriteString("2. **CPVC Solvent-Welding Best Practice:** Chamfer pipe edges, wipe clean, apply purple ASTM F656 primer liberally to both pipe and socket, apply heavy-bodied Schedule 80 CPVC cement, seat with a 1/4-turn twist, hold 30 seconds, and allow **24 hours full cure** before hot-water or firing service.\n")
 	if a.ParallelBed.Enabled {
-		fmt.Fprintf(&b, "3. **Shell-Less Uniseal %.0f\" Parallel Pipe Bundle (NO External Large Pipe):** Hole-saw **%d ports** in the top and bottom `1/2\"` HDPE/CPVC flat collector plates (`$95`), press in **%d rubber Uniseals** (`$5.50` each), slide in **%d bare risers** of `%.0f\"` %s (`ID %.3f\"`), seat packing support screens at the bottom of every pipe, fill each riser to **%.1f\" depth** with **%s** (`D/d_p = %.2f >= 7.5`), and mount the **balanced %d-port calibrated liquid spray manifold** (`$65`, `%.1f GPM` total) above the top plate.\n",
+		fmt.Fprintf(&b, "3. **Shell-Less Uniseal %.0f\" Parallel Pipe Bundle (NO External Large Pipe):** Hole-saw **%d ports** in the top and bottom `1/2\"` HDPE/CPVC flat collector plates (`$95`), press in **%d rubber Uniseals** (`$5.50` each), slide in **%d bare risers** of `%.0f\"` %s (`ID %.3f\"`), seat packing support screens at the bottom of every pipe, fill each riser to **%.1f\" depth** with **%s** (`D/d_p = %.2f`), and mount the **balanced %d-port calibrated liquid spray manifold** (`$65`, `%.1f GPM` total) above the top plate.\n",
 			a.ParallelBed.PipeNominalIn, a.ParallelBed.PipeCount, 2*a.ParallelBed.PipeCount, a.ParallelBed.PipeCount, a.ParallelBed.PipeNominalIn, a.ParallelBed.PipeMaterial, a.ParallelBed.PipeActualIDIn,
 			d.PackedBed.PackingHeight.Inches(), c.PackingMedia.Name, a.ParallelBed.WallRatioDToDp, a.ParallelBed.PipeCount, d.PackedBed.RecirculationFlowGPM)
 	} else {
 		fmt.Fprintf(&b, "3. Install the lower polypropylene/FRP packing support grate at least `12\"` above the gas inlet port, pour in **%s** to a bed depth of **%.1f\" (%.2f m)**, and pin the top hold-down grid so gas surges cannot fluidize the rings.\n",
 			c.PackingMedia.Name, d.PackedBed.PackingHeight.Inches(), float64(d.PackedBed.PackingHeight))
-		fmt.Fprintf(&b, "4. Mount the top liquid distributor nozzle/header (`%.1f GPM` counter-current recirculation from the mag-drive pump via a 50-mesh inline Y-strainer).\n", d.PackedBed.RecirculationFlowGPM)
+		fmt.Fprintf(&b, "4. Mount the top liquid distributor nozzle/header (`%.1f GPM` counter-current recirculation = `%.1f m3/(m2*h)` liquid flux vs `%.1f m3/(m2*h)` Perry's Table 14-16 minimum wetting rate, via a 50-mesh inline Y-strainer).\n",
+			d.PackedBed.RecirculationFlowGPM, d.PackedBed.LiquidFluxM3M2Hr, d.PackedBed.PerrysMWRM3M2Hr)
+		fmt.Fprintf(&b, "   - **Mass-Transfer & Diffusivity Basis Note:** Onda, Takeuchi & Okumoto (1968) fitted ceramic, glass, PVC, and paraffin-coated Raschig rings, Berl saddles, spheres, and rods (not polypropylene or Pall rings; virgin iPP `sigma_c = 30.8 mN/m` gives `HTU = %.2f m`, vs `%.2f m` on Billet & Schultes 1999 measured `25 mm` PP Pall ring `C_V = 0.446`). Brokaw (1969) polar `HCl-N2` binary diffusivity vs Tang, Cox & Kalberer (2014, Table 6) measurements across `296–523 K`: `296 K: 131.9 vs 118 (+11.8%%)`, `324 K: 155.6 vs 132 (+17.8%%)`, `373 K: 200.4 vs 198 (+1.2%%)`, `423 K: 250.5 vs 259 (-3.3%%)`, `474 K: 305.9 vs 318 (-3.8%%)`, `523 K: 363.1 vs 370 (-1.9%%) Torr*cm2/s` (`HCl-H2O` binary pair unmeasured).\n",
+			float64(d.PackedBed.HTUCentral), float64(d.PackedBed.HTUBilletSchultes))
 	}
 	if p.PackingMediaOption == PackingMediaDIYCeramicRings {
-		b.WriteString("   - **DIY Stoneware Rings Support Note:** Unglazed kiln-fired stoneware rings (~46 lb/cu.ft., 70% voidage) are acid-proof and 2000 F-proof, but heavy — reinforce the lower packing support screen with FRP bar grating or 316L stainless cross-rods.\n")
+		fmt.Fprintf(&b, "   - **DIY Stoneware Rings Support Note:** Unglazed kiln-fired stoneware rings (~46 lb/cu.ft., %.0f%% voidage, modeled with Perry's Table 14-13 ceramic Raschig surrogate for unmeasured potter rings) are acid-proof and 2000 F-proof, but heavy — reinforce the lower packing support screen with FRP bar grating or 316L stainless cross-rods.\n",
+			a.PackingMedia.Voidage*100.0)
 	}
 	fmt.Fprintf(&b, "5. Seat the **3-pass polypropylene chevron mist eliminator** (`%.1f\"` thick) above the spray distributor so clean exhaust exits mist-free.\n\n", d.PackedBed.DemisterHeight.Inches())
 
@@ -267,8 +273,12 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 		fmt.Fprintf(&b, "3. Connect a vertical discharge stack rising at least **%.0f ft** above grade (predicted sound: **%.1f dBA at %.0f ft**; wear hearing protection per OSHA 29 CFR 1910.95 near an unsilenced blower or add an acoustic silencer).\n",
 			u.Plume.MinStackHeightFt, u.Noise.PropertyLineDBA, u.Noise.PropertyLineFt)
 	}
-	guideHClCaveat := fmt.Sprintf(" *(salting-window time-avg; Onda 1968 central/+30%% maldistribution band `%.1f–%.1f ppm`, Stage 2 alkaline throat pre-scrubs `~%.0f%%`)*",
-		d.PackedBed.HClOutletCentralPPM, d.PackedBed.HClOutletPlus30PPM, d.PackedBed.UpstreamHClPreScrubEfficiency*100.0)
+	guideHClCaveat := fmt.Sprintf(" *(salting-window time-avg; Onda 1968 central/+30%% maldistribution band `%.1f–%.1f ppm`)*",
+		d.PackedBed.HClOutletCentralPPM, d.PackedBed.HClOutletPlus30PPM)
+	if d.Input.CreditUpstreamHClPreScrub {
+		guideHClCaveat = fmt.Sprintf(" *(salting-window time-avg; Onda 1968 central/+30%% maldistribution band `%.1f–%.1f ppm`, Stage 2 unvalidated throat pre-scrub estimate `~%.0f%%` credited)*",
+			d.PackedBed.HClOutletCentralPPM, d.PackedBed.HClOutletPlus30PPM, d.PackedBed.UpstreamHClPreScrubEfficiency*100.0)
+	}
 	hclPelClause := "above the `5 ppm` **OSHA 29 CFR 1910.1000** ceiling PEL — NEVER discharge indoors!"
 	if d.PackedBed.HClOutletPPM <= 5.0 {
 		hclPelClause = "within the `5 ppm` **OSHA 29 CFR 1910.1000** ceiling PEL as a salting-window time-average, though batch salt-packet bursts and +30%% maldistribution can exceed `5 ppm` — NEVER discharge indoors!"
@@ -286,13 +296,25 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 501.3.1 Setbacks (`0 ppm HCl`):** Terminate the vertical discharge stack outdoors at least **%.0f ft** above grade, **>= 10 ft** from property lines and operable windows/air intakes, and **>= 3 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning condensed water vapor to the sump.\n",
 			u.Plume.MinStackHeightFt)
 	}
+	if d.Emissions.SaltFeedLbsPerHr > 0 {
+		fmt.Fprintf(&b, "   - **Stack Mass Emissions (`%s`, `%.1f dscm/hr` dry @ 20 C, 101.325 kPa):** Active `%.0f/%.0f` NaCl-fume/HCl split -> **`%.2f g/hr` HCl (`%.1f mg/dscm`)** & **`%.1f g/hr` NaCl fume (`%.0f mg/dscm`)** | `90/10` empirical default -> `%.2f g/hr` HCl (`%.1f mg/dscm`) & `%.1f g/hr` NaCl fume (`%.0f mg/dscm`) | `96/4` high-fume bound -> `%.2f g/hr` HCl (`%.1f mg/dscm`) & `%.1f g/hr` NaCl fume (`%.0f mg/dscm`). *%s*\n",
+			d.Emissions.AveragingBasis, d.Emissions.DryStandardFlowDSCMPerHr,
+			d.Emissions.Active.NaClFumeFraction*100.0, d.Emissions.Active.HClFraction*100.0,
+			d.Emissions.Active.HClStackGramsPerHr, d.Emissions.Active.HClStackMgPerDSCM,
+			d.Emissions.Active.NaClFumeStackGramsPerHr, d.Emissions.Active.NaClFumeStackMgPerDSCM,
+			d.Emissions.Bound90_10.HClStackGramsPerHr, d.Emissions.Bound90_10.HClStackMgPerDSCM,
+			d.Emissions.Bound90_10.NaClFumeStackGramsPerHr, d.Emissions.Bound90_10.NaClFumeStackMgPerDSCM,
+			d.Emissions.Bound96_4.HClStackGramsPerHr, d.Emissions.Bound96_4.HClStackMgPerDSCM,
+			d.Emissions.Bound96_4.NaClFumeStackGramsPerHr, d.Emissions.Bound96_4.NaClFumeStackMgPerDSCM,
+			d.Emissions.ResearchNote)
+	}
 	if c.PlumeDiluter != nil {
-		fmt.Fprintf(&b, "5. **Optional Squirrel-Cage Plume Dilution Assembly (`%s`):** Install the **%s** strictly **downstream** of the Stage 4 blower (never in place of the %.1f inWC radial blower) via a **CPVC/FRP/316L** Y/tee mixing plenum (never galvanized steel in wet HCl exhaust) topped with the **%.0f\" high-velocity exit cone (`~3,400 FPM`)**. This shortens horizontal winter steam reach from **~%.0f ft bare down to ~%.0f ft** (dissipating before your %.0f ft property line). *Optional Waste-Heat Upgrade:* Mount the squirrel-cage blower on the **cool intake side** blowing ambient air through a sheet-metal shroud around the kiln exterior/hot flue into the mixing tee to recover free kiln heat and shrink the steam cloud even further!\n\n",
+		fmt.Fprintf(&b, "5. **Optional Squirrel-Cage Plume Dilution Assembly (`%s`):** Install the **%s** strictly **downstream** of the Stage 4 blower (never in place of the %.1f inWC radial blower) via a **CPVC/FRP/316L** Y/tee mixing plenum (never galvanized steel in wet HCl exhaust) topped with the **%.0f\" high-velocity exit cone (`~3,400 FPM`)**. This shortens horizontal winter steam reach from **~%.0f ft (`%.1f m`, Hanna Eq. 11.8 buoyant plume, `< 100 m` height limit) down to ~%.0f ft (`%.1f m`, Lee-Chu/Schatzmann condensing momentum jet — outside Eq. 11.8's buoyant-plume basis)** vs your %.0f ft property line. *Optional Waste-Heat Upgrade:* Mount the squirrel-cage blower on the **cool intake side** blowing ambient air through a sheet-metal shroud around the kiln exterior/hot flue into the mixing tee to recover free kiln heat and shrink the steam cloud even further!\n\n",
 			c.PlumeDiluter.SKU, c.PlumeDiluter.Name, d.Blower.TotalStaticPressureInWC, c.PlumeDiluter.NominalIn,
-			u.Plume.BarePlumeLengthFt, u.Plume.DilutedPlumeLengthFt, p.PropertyLineFt)
+			u.Plume.BarePlumeLengthFt, u.Plume.BarePlumeLengthM, u.Plume.DilutedPlumeLengthFt, u.Plume.DilutedPlumeLengthM, p.PropertyLineFt)
 	} else {
-		fmt.Fprintf(&b, "5. **Plume Note:** Bare winter steam reach is ~%.0f ft. If your neighbor's fence is close, enable `include_plume_diluter` for a 120V %.0f CFM squirrel-cage dilution blower + CPVC/FRP/316L mixing tee & high-velocity exit cone (~%.0f ft diluted reach).\n\n",
-			u.Plume.BarePlumeLengthFt, u.Plume.DilutionCFMNeeded, u.Plume.DilutedPlumeLengthFt)
+		fmt.Fprintf(&b, "5. **Plume Note:** Bare winter steam reach is ~%.0f ft (`%.1f m`, Hanna Eq. 11.8 buoyant plume, `z_l = %.1f m < 100 m` height limit). If your neighbor's fence is close, enable `include_plume_diluter` for a 120V %.0f CFM squirrel-cage dilution blower + CPVC/FRP/316L mixing tee & high-velocity exit cone (~%.0f ft / `%.1f m` diluted reach via Lee-Chu/Schatzmann condensing momentum jet, outside Eq. 11.8's buoyant-plume basis).\n\n",
+			u.Plume.BarePlumeLengthFt, u.Plume.BarePlumeLengthM, u.Plume.BarePlumeHeightM, u.Plume.DilutionCFMNeeded, u.Plume.DilutedPlumeLengthFt, u.Plume.DilutedPlumeLengthM)
 	}
 
 	b.WriteString("### Step 5 — NFPA 86 Independent Hardwired Safety Loop & Fail-Safe Bypass Damper\n")
@@ -300,7 +322,12 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	if p.ControlTier == ControlTierElectromechanicalOnly {
 		b.WriteString("2. **Electromechanical Safety & Manual Control Panel (`electromechanical_only`):** Zero software required — wire the 24 VDC spring-return actuator and blower Run-Enable/contactor directly through the **latching manual-reset safety relay** driven by:\n")
 		b.WriteString("   - **Hardwired thermal limit:** Independent `200 F (93.3 C)` manual-reset bimetallic snap-disc thermostat on the quench outlet transition\n")
-		fmt.Fprintf(&b, "   - **Low-flow switch:** Brass/316SS mechanical quench spray flow switch (`< %.2f GPM`, reset `%.2f GPM`)\n", sh.HardwareSwitchGPM, sh.HardwareSwitchResetGPM)
+		if sh.CatalogSwitchFits {
+			fmt.Fprintf(&b, "   - **Low-flow switch:** Brass/316SS `%s` mechanical quench spray flow switch (`< %.2f GPM` falling trip, `%.2f GPM` rising set; worst-case band `%.2f–%.2f GPM`)\n",
+				sh.HardwareSwitchModel, sh.HardwareSwitchGPM, sh.HardwareSwitchResetGPM, sh.HardwareSwitchMinReleaseGPM, sh.HardwareSwitchMaxActuateGPM)
+		} else {
+			fmt.Fprintf(&b, "   - **Low-flow switch:** %s\n", sh.HardwareSwitchSummary)
+		}
 		if usesVFD {
 			b.WriteString("   - **E-Stop & Manual Draft Dial:** NEMA 4X twist-to-release E-Stop (NC) + analog Dwyer Magnehelic draft gauge + manual VFD frequency knob\n")
 		} else {
@@ -309,7 +336,13 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	} else {
 		b.WriteString("2. **Independent Hardwired 24 VDC Safety Loop (De-Energize to Trip — Overrides Software/Pi):** Wire the 24 VDC spring-return actuator and VFD Run-Enable/STO through a **latching manual-reset safety relay** driven by normally-closed hardwired field switches:\n")
 		b.WriteString("   - **Primary hardwired thermal limit:** Independent `200 F (93.3 C)` manual-reset bimetallic snap-disc thermostat on the quench outlet transition (aligned with the `200 F / 93.3 C` software RTD cutoff)\n")
-		fmt.Fprintf(&b, "   - **Low-flow interlocks:** Brass/316SS Gems FS-380 mechanical backup switch (`< %.2f GPM`) + inline Hall/vortex flow transmitter (`< %.2f GPM` software trip = `1.15x` design evaporation)\n", sh.HardwareSwitchGPM, sh.SoftwareTripGPM)
+		if sh.CatalogSwitchFits {
+			fmt.Fprintf(&b, "   - **Low-flow interlocks:** Brass/316SS `%s` mechanical backup switch (`< %.2f GPM` falling trip, `%.2f GPM` rising set; band `%.2f–%.2f GPM`) + inline Hall/vortex flow transmitter (`< %.2f GPM` software trip = `1.15x` design evaporation)\n",
+				sh.HardwareSwitchModel, sh.HardwareSwitchGPM, sh.HardwareSwitchResetGPM, sh.HardwareSwitchMinReleaseGPM, sh.HardwareSwitchMaxActuateGPM, sh.SoftwareTripGPM)
+		} else {
+			fmt.Fprintf(&b, "   - **Low-flow interlocks:** Inline Hall/vortex flow transmitter (`< %.2f GPM` software trip = `1.15x` design evaporation; mechanical backup: `%s`)\n",
+				sh.SoftwareTripGPM, sh.HardwareSwitchSummary)
+		}
 		b.WriteString("   - **E-Stop & Exhaust Proving (NFPA 86):** NEMA 4X twist-to-release E-Stop (NC) + optional blower running/airflow proving interlock for gas-fired kilns\n")
 		b.WriteString("   - **Power loss or Modbus software trip (`200 F` / `> 5 s` fault):** Keep `bypass_coil_deenergize_to_trip: true` (default) on fail-safe PLC/relay coils so any power loss, RS-485 disconnect, or OS freeze releases the spring-return damper **OPEN**\n")
 	}
@@ -343,7 +376,11 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	}
 	fmt.Fprintf(&b, "- [ ] **Draft Sensor Zero & Calibration:** With blower OFF, zero the `+/-2 inWC` draft gauge/transmitter; start blower and confirm smooth tracking at `%.2f inWC` gentle kiln suction.\n",
 		d.Input.TargetKilnDraftInWC)
-	fmt.Fprintf(&b, "- [ ] **Fail-Safe Bypass Trip Drill (Water Loss):** Throttle the quench water isolation valve until flow drops below `%.2f GPM` (`%.2f GPM` software trip) — confirm hardwired safety relay latches and spring-return bypass damper snaps **OPEN**.\n", sh.HardwareSwitchGPM, sh.SoftwareTripGPM)
+	if sh.CatalogSwitchFits {
+		fmt.Fprintf(&b, "- [ ] **Fail-Safe Bypass Trip Drill (Water Loss):** Throttle the quench water isolation valve until flow drops below `%.2f GPM` (`%s` switch; `%.2f GPM` software trip) — confirm hardwired safety relay latches and spring-return bypass damper snaps **OPEN**.\n", sh.HardwareSwitchGPM, sh.HardwareSwitchModel, sh.SoftwareTripGPM)
+	} else {
+		fmt.Fprintf(&b, "- [ ] **Fail-Safe Bypass Trip Drill (Water Loss):** Throttle the quench water isolation valve until flow drops below `%.2f GPM` software trip (`%s`) — confirm safety relay latches and spring-return bypass damper snaps **OPEN**.\n", sh.SoftwareTripGPM, sh.FormatSwitchShort())
+	}
 	if p.ControlTier == ControlTierElectromechanicalOnly {
 		b.WriteString("- [ ] **Fail-Safe Bypass Trip Drill (200 F Hardwired Limit / Power Loss):** Pull 24 VDC control power and test the `200 F` hardwired snap-disc — confirm bypass damper springs **OPEN** immediately and blower contactor drops out.\n")
 	} else {
@@ -686,9 +723,9 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 		sh = model.ComputeQuenchSpraySpec(d.Quench.EvaporatedWaterGPM, d.Input.QuenchSprayMode)
 	}
 	if p.ControlTier == ControlTierElectromechanicalOnly {
-		fmt.Fprintf(&b, "- [ ] **Mandatory Bypass Trip Test:** Toggle the mechanical flow switch (`< %.2f GPM`) and verify the **hardwired `200 F` snap-disc safety relay** — confirm the spring-return hot-gas bypass damper snaps **OPEN** cleanly, then press manual Reset.\n", sh.HardwareSwitchGPM)
+		fmt.Fprintf(&b, "- [ ] **Mandatory Bypass Trip Test:** Toggle the mechanical flow switch (%s) and verify the **hardwired `200 F` snap-disc safety relay** — confirm the spring-return hot-gas bypass damper snaps **OPEN** cleanly, then press manual Reset.\n", sh.FormatSwitchShort())
 	} else {
-		fmt.Fprintf(&b, "- [ ] **Mandatory Bypass Trip Test:** Toggle the flow interlock (`< %.2f GPM` COTS switch / `< %.2f GPM` software trip) and verify the **hardwired `200 F` snap-disc safety relay** (and aligned `200 F` software cutoff) — confirm the spring-return hot-gas bypass damper snaps **OPEN** cleanly, then press manual Reset.\n", sh.HardwareSwitchGPM, sh.SoftwareTripGPM)
+		fmt.Fprintf(&b, "- [ ] **Mandatory Bypass Trip Test:** Toggle the flow interlock (%s / `< %.2f GPM` software trip) and verify the **hardwired `200 F` snap-disc safety relay** (and aligned `200 F` software cutoff) — confirm the spring-return hot-gas bypass damper snaps **OPEN** cleanly, then press manual Reset.\n", sh.FormatSwitchShort(), sh.SoftwareTripGPM)
 	}
 	if usesVFD {
 		b.WriteString("- [ ] **Start Wet Stages BEFORE Lighting Kiln:** Start recirculation pump -> open quench spray -> start blower at low VFD speed (20–25 Hz).\n\n")
@@ -737,7 +774,7 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 	// 3. Emergency / Fault Response.
 	b.WriteString("## 3. If the Safety Interlock Trips Mid-Firing\n\n")
 	b.WriteString("1. **Do NOT panic or seal the kiln:** The spring-return bypass damper is designed to fail **OPEN**, safely venting hot flue gas up the NFPA 211 auxiliary bypass chimney while protecting the plastic scrubber stages.\n")
-	fmt.Fprintf(&b, "2. **Check the trip reason:** Most trips are either a kinked supply line / clogged strainer (`QUENCH_WATER_LOSS < %.2f GPM` software / `< %.2f GPM` switch) or temporary nozzle fouling (`200 F` hardwired snap-disc / `HIGH_QUENCH_OUTLET_TEMP >= 200 F`).\n", sh.SoftwareTripGPM, sh.HardwareSwitchGPM)
+	fmt.Fprintf(&b, "2. **Check the trip reason:** Most trips are either a kinked supply line / clogged strainer (`QUENCH_WATER_LOSS < %.2f GPM` software / %s) or temporary nozzle fouling (`200 F` hardwired snap-disc / `HIGH_QUENCH_OUTLET_TEMP >= 200 F`).\n", sh.SoftwareTripGPM, sh.FormatSwitchShort())
 	fmt.Fprintf(&b, "3. **Restore water & cooling first:** Confirm quench spray flow is back above `%.2f GPM` and outlet temp is `< 185 F` before resetting the hardwired safety relay and clicking **Reset Interlock**.\n\n", sh.FloorSprayGPM)
 
 	// 4. Post-Firing Cooldown, Recirculation Reuse & Neutralized Drain Disposal.

@@ -773,10 +773,14 @@ func selectSensorKit(design model.ScrubberDesign) COTSPart {
 func selectSensorKitForTier(tier string, design model.ScrubberDesign) COTSPart {
 	ductIn := math.Max(6.0, math.Ceil(design.Envelope.DuctDiameter.Inches()))
 	damperCost := round2(265.0 + 22.0*ductIn)
-	hardwiredSafetyCost := 248.0 // 200 F manual-reset snap-disc ($35) + brass/316SS Gems FS-380 high-temp flow switch ($95) + 24VDC latching safety relay & NEMA 4X E-stop/reset/strobe ($118)
+	hardwiredSafetyCost := 248.0 // 200 F manual-reset snap-disc ($35) + brass/316SS Gems high-temp flow switch ($95) + 24VDC latching safety relay & NEMA 4X E-stop/reset/strobe ($118)
 	sh := design.Quench.SprayHardware
-	if sh.HardwareSwitchGPM <= 0 {
+	if sh.HeaderCapacityGPM <= 0 {
 		sh = model.ComputeQuenchSpraySpec(design.Quench.EvaporatedWaterGPM, design.Input.QuenchSprayMode)
+	}
+	switchMat := "Brass-316SS Field-Calibrated Flow Switch"
+	if sh.CatalogSwitchFits {
+		switchMat = "Brass-316SS " + sh.HardwareSwitchModel + " Flow Switch"
 	}
 
 	if tier == ControlTierElectromechanicalOnly {
@@ -785,11 +789,11 @@ func selectSensorKitForTier(tier string, design model.ScrubberDesign) COTSPart {
 			SKU:         "KIT-ELECTROMECH-SAFE-V1",
 			Name:        "Non-Listed Studio Electromechanical 200 F Safety Loop, Magnehelic Gauge & Linked Fail-Safe Bypass Damper Kit",
 			NominalIn:   ductIn,
-			Material:    "316L SS Limit Thermostat / Brass-316SS Gems FS-380 Flow Switch / NEMA 4X / 24VDC Latching Safety Relay / Dwyer Magnehelic / High-Temp Bypass + Stage 1 Isolation Damper",
+			Material:    "316L SS Limit Thermostat / " + switchMat + " / NEMA 4X / 24VDC Latching Safety Relay / Dwyer Magnehelic / High-Temp Bypass + Stage 1 Isolation Damper",
 			Source:      "AutomationDirect / Dwyer / Gems Sensors / Belimo / Honeywell",
 			UnitCostUSD: round2(analogGaugeAndDialCost + damperCost + hardwiredSafetyCost),
 			WeightKg:    11.0,
-			Notes:       fmt.Sprintf(`Zero-software non-listed studio electromechanical kit: includes independent hardwired 200 F manual-reset limit thermostat + %.2f GPM brass/316SS Gems FS-380 mechanical flow switch (reset %.2f GPM) + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Dwyer Magnehelic draft gauge, manual VFD knob, and %.0f" Belimo NFB24-SR-S spring-return fail-open hot-gas bypass damper w/ linked fail-closed Stage 1 isolation (Note: formal NFPA 86 compliance requires a UL-listed excess-temp limit controller + listed fuel shutoff; provide separate NFPA 211 Class A bypass chimney).`, sh.HardwareSwitchGPM, sh.HardwareSwitchResetGPM, ductIn),
+			Notes:       fmt.Sprintf(`Zero-software non-listed studio electromechanical kit: includes independent hardwired 200 F manual-reset limit thermostat + brass/316SS %s + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Dwyer Magnehelic draft gauge, manual VFD knob, and %.0f" Belimo NFB24-SR-S spring-return fail-open hot-gas bypass damper w/ linked fail-closed Stage 1 isolation (Note: formal NFPA 86 compliance requires a UL-listed excess-temp limit controller + listed fuel shutoff; provide separate NFPA 211 Class A bypass chimney).`, sh.FormatSwitchDevice(), ductIn),
 		}
 	}
 
@@ -798,12 +802,12 @@ func selectSensorKitForTier(tier string, design model.ScrubberDesign) COTSPart {
 		SKU:         "KIT-MODBUS-SAFE-V2",
 		Name:        "Non-Listed Studio Raspberry Pi Modbus RTU Sensor, Fail-Open Proportional Quench Valve, Inline Flowmeter & Linked Bypass Kit",
 		NominalIn:   ductIn,
-		Material:    "316L SS Thermowells & Proportional Fail-Open Valve / Brass-316SS Flowmeter & Gems FS-380 Switch / NEMA 4X / RPi Modbus RTU / 24VDC Latching Safety Relay / Belimo NFB24-SR-S Bypass Damper",
+		Material:    "316L SS Thermowells & Proportional Fail-Open Valve / Brass-316SS Flowmeter & " + switchMat + " / NEMA 4X / RPi Modbus RTU / 24VDC Latching Safety Relay / Belimo NFB24-SR-S Bypass Damper",
 		Source:      "AutomationDirect / Dwyer / Belimo / Gems Sensors / Atlas Scientific",
 		UnitCostUSD: round2(rpiModbusAutomationCost + damperCost + hardwiredSafetyCost),
 		WeightKg:    16.2,
-		Notes: fmt.Sprintf(`Non-listed studio control kit (Stage 1 %s: %.2f GPM max header, %.2f GPM floor): includes independent hardwired 200 F manual-reset limit thermostat + %.2f GPM brass/316SS Gems FS-380 mechanical backup flow switch + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Raspberry Pi + RS-485 Modbus RTU I/O, Type-K flue TC, Pt100 quench RTD (200 F software cutoff), Dwyer +/-2 inWC draft transmitter, inline Hall/vortex flow transmitter (%.2f GPM software trip), pH probe, 1/2" 316SS 4-20 mA spring-return fail-OPEN linear proportional spray valve (%s), and %.0f" Belimo NFB24-SR-S spring-return fail-open bypass damper w/ auxiliary blade end-switch & linked fail-closed Stage 1 isolation (Note: formal NFPA 86 / UL 508A compliance requires the Deluxe certified UL 508A panel + FM/UL-listed excess-temp controller; provide separate NFPA 211 Class A bypass chimney).`,
-			sh.SprayMode, sh.HeaderCapacityGPM, sh.FloorSprayGPM, sh.HardwareSwitchGPM, sh.SoftwareTripGPM, sh.ValveCharacteristic, ductIn),
+		Notes: fmt.Sprintf(`Non-listed studio control kit (Stage 1 %s: %.2f GPM max header, %.2f GPM floor): includes independent hardwired 200 F manual-reset limit thermostat + brass/316SS %s + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Raspberry Pi + RS-485 Modbus RTU I/O, Type-K flue TC, Pt100 quench RTD (200 F software cutoff), Dwyer +/-2 inWC draft transmitter, inline Hall/vortex flow transmitter (%.2f GPM software trip), pH probe, 1/2" 316SS 4-20 mA spring-return fail-OPEN linear proportional spray valve (%s), and %.0f" Belimo NFB24-SR-S spring-return fail-open bypass damper w/ auxiliary blade end-switch & linked fail-closed Stage 1 isolation (Note: formal NFPA 86 / UL 508A compliance requires the Deluxe certified UL 508A panel + FM/UL-listed excess-temp controller; provide separate NFPA 211 Class A bypass chimney).`,
+			sh.SprayMode, sh.HeaderCapacityGPM, sh.FloorSprayGPM, sh.FormatSwitchDevice(), sh.SoftwareTripGPM, sh.ValveCharacteristic, ductIn),
 	}
 }
 
@@ -814,20 +818,24 @@ func selectSensorKitForProject(project StudioProject, design model.ScrubberDesig
 	}
 	ductIn := math.Max(6.0, math.Ceil(design.Envelope.DuctDiameter.Inches()))
 	sh := design.Quench.SprayHardware
-	if sh.HardwareSwitchGPM <= 0 {
+	if sh.HeaderCapacityGPM <= 0 {
 		sh = model.ComputeQuenchSpraySpec(design.Quench.EvaporatedWaterGPM, design.Input.QuenchSprayMode)
+	}
+	switchMat := "Field-Calibrated Flow Switch"
+	if sh.CatalogSwitchFits {
+		switchMat = sh.HardwareSwitchModel + " Switch"
 	}
 	const deluxeUL508AUpgradeCost = 780.0 // Certified UL 508A shop-labeled NEMA 4X enclosure, FM/UL-listed NFPA 86 1/16-DIN 200 F excess-temp limit controller, dual Type-K thermowells, inline flow transmitter, flow-through pH probe, pilot stack light & alarm horn
 	return COTSPart{
 		SKU:         "DLX-UL508A-N4X-PANEL",
 		Name:        "Certified UL 508A Shop-Labeled NEMA 4X Control/VFD Panel, FM/UL-Listed NFPA 86 200 F Excess-Temp Limit, Fail-Open Proportional Valve & Linked Bypass Kit",
 		NominalIn:   ductIn,
-		Material:    "UL 508A Certified NEMA 4X 316 SS Panel / FM-UL Listed NFPA 86 1/16-DIN 200 F Excess-Temp Limit / 316SS Fail-Open Proportional Spray Valve / Dual Type-K Thermowells / Inline Flow Transmitter & Gems FS-380 Switch / Flow-Through pH / Stack Light & Horn",
+		Material:    "UL 508A Certified NEMA 4X 316 SS Panel / FM-UL Listed NFPA 86 1/16-DIN 200 F Excess-Temp Limit / 316SS Fail-Open Proportional Spray Valve / Dual Type-K Thermowells / Inline Flow Transmitter & " + switchMat + " / Flow-Through pH / Stack Light & Horn",
 		Source:      "Certified UL 508A Panel Shop / AutomationDirect / Dwyer / Belimo / Gems Sensors / Atlas Scientific",
 		UnitCostUSD: round2(base.UnitCostUSD + deluxeUL508AUpgradeCost),
 		WeightKg:    round2(base.WeightKg + 13.5),
-		Notes: fmt.Sprintf(`Custom Fab Deluxe certified UL 508A shop-labeled NEMA 4X panel (control_tier=%s, Stage 1 %s): through-door NEC 430.102 lockable disconnect, 3%% input line reactor, HF-GFCI, GS21 VFD subpanel, independent FM/UL-listed NFPA 86 1/16-DIN 200 F (93.3 C) excess-temperature limit controller + %.2f GPM brass/316SS Gems FS-380 mechanical flow switch + hardwired 24VDC latching safety relay + E-stop, dual 316L Type-K thermowells, inline flow transmitter (%.2f GPM software trip), 1/2" 316SS 4-20 mA spring-return fail-OPEN linear modulating spray valve, flow-through pH probe, pilot stack light/alarm horn, and %.0f" refractory-insulated Belimo NFB24-SR-S spring-return fail-open bypass damper w/ blade end-switch & linked fail-closed Stage 1 isolation (connect to customer-supplied NFPA 211 Class A bypass chimney).`,
-			project.ControlTier, sh.SprayMode, sh.HardwareSwitchGPM, sh.SoftwareTripGPM, ductIn),
+		Notes: fmt.Sprintf(`Custom Fab Deluxe certified UL 508A shop-labeled NEMA 4X panel (control_tier=%s, Stage 1 %s): through-door NEC 430.102 lockable disconnect, 3%% input line reactor, HF-GFCI, GS21 VFD subpanel, independent FM/UL-listed NFPA 86 1/16-DIN 200 F (93.3 C) excess-temperature limit controller + brass/316SS %s + hardwired 24VDC latching safety relay + E-stop, dual 316L Type-K thermowells, inline flow transmitter (%.2f GPM software trip), 1/2" 316SS 4-20 mA spring-return fail-OPEN linear modulating spray valve, flow-through pH probe, pilot stack light/alarm horn, and %.0f" refractory-insulated Belimo NFB24-SR-S spring-return fail-open bypass damper w/ blade end-switch & linked fail-closed Stage 1 isolation (connect to customer-supplied NFPA 211 Class A bypass chimney).`,
+			project.ControlTier, sh.SprayMode, sh.FormatSwitchDevice(), sh.SoftwareTripGPM, ductIn),
 	}
 }
 
@@ -946,9 +954,6 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 		baseSmallPackCost := packCuFt * geom.packUnitCost
 		manifoldHardwareCost := round2(math.Max(150.0, parallelBed.ManifoldCostUSD-baseSmallPackCost))
 		pipePrefix := "PAR-CPVC80"
-		if geom.isPVC {
-			pipePrefix = "PAR-PVC40"
-		}
 		colPart = COTSPart{
 			SKU:         fmt.Sprintf("%s-%02dX%.0f-UNISEAL", pipePrefix, parallelBed.PipeCount, parallelBed.PipeNominalIn),
 			Name:        fmt.Sprintf(`Shell-Less Uniseal Parallel Bundle (%d × %.0f" %s + Flat Collector Plates + %d Uniseals + Spray Header)`, parallelBed.PipeCount, parallelBed.PipeNominalIn, parallelBed.PipeMaterial, 2*parallelBed.PipeCount),
@@ -1375,8 +1380,8 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 			fmt.Sprintf("Architecture: alignment=%s, packed_bed=%s (%.0f\" pipe), venturi=%s, blower_drive=%s, packing_media=%s, compact_u_turn=%v, shared_sump=%v, controls=%s.",
 				p.StageAlignment, p.PackedBedLayout, p.ParallelPipeSizeIn, p.VenturiLayout, p.BlowerDriveOption, p.PackingMediaOption, p.CompactFootprint, p.SharedBaffledSump, p.ControlTier),
 			fmt.Sprintf("Packed absorber snapped=%v -> %.1f\" equiv ID operating at %.1f%% of Eckert flooding velocity (design limit <= 75%%).", p.SnapToCOTS, actualColIDIn, actualPctFlood),
-			fmt.Sprintf("NFPA 86 & ASTM F441: Stage 3 Sch 80 CPVC/FRP components MUST be protected by an independent hardwired 200 F manual-reset snap-disc + %.2f GPM COTS mechanical flow switch + 24VDC de-energize-to-trip latching safety relay driving the spring-return fail-open hot-gas bypass damper (paired with the 200 F / %.2f GPM inline flowmeter software trip).",
-				design.Quench.SprayHardware.HardwareSwitchGPM, design.Quench.SprayHardware.SoftwareTripGPM),
+			fmt.Sprintf("NFPA 86 & ASTM F441: Stage 3 Sch 80 CPVC/FRP components MUST be protected by an independent hardwired 200 F manual-reset snap-disc + %s + 24VDC de-energize-to-trip latching safety relay driving the spring-return fail-open hot-gas bypass damper (paired with the 200 F / %.2f GPM inline flowmeter software trip).",
+				design.Quench.SprayHardware.FormatSwitchDevice(), design.Quench.SprayHardware.SoftwareTripGPM),
 			"NEC 430.102 / 430.122 / 210.8(F) / 110.28: Size VFD branch circuit at >=125% VFD rated 1-phase input current, install lockable NEMA 4X sight disconnect (<=50 ft), house IP20 VFD in NEMA 4X enclosure, and use line-side HF-rated GFCI + input line reactor.",
 			"IPC 608 / 702.5 / 803.1, 40 CFR 403.5 & NFPA 91: Isolate potable water via Air Gap (>=1\") or ASSE 1013 RPZ; cool drain/blowdown <=140 F, verify pH 6.5-8.5 (>=5.0 federal floor), NEVER discharge to a septic tank, and obtain POTW pretreatment clearance for chloride TDS & dissolved heavy-metal chlorides (Cu, Cr, Co, Pb, Cd, Zn, Ba); include NFPA 91 duct cleanouts/low-point drains and ASTM E84 Class 1 plastic ducting.",
 		},

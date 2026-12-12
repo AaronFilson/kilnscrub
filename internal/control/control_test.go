@@ -1567,8 +1567,9 @@ func TestDamperFeedbackMismatch(t *testing.T) {
 	}
 
 	// 2. Separate controller trips on water loss (wantOpen = true), but damper jams closed (open = false).
-	// Within 20 s (< 30 s spring-return grace), TripReason remains QUENCH_WATER_LOSS; after >30 s,
-	// even if water flow recovers, stuck-closed damper escalates to BYPASS_DAMPER_FAULT and blocks Reset!
+	// Within 55 s (< 65 s cold-winter -30 C spring-return grace per Belimo NFB24-SR-S datasheet), TripReason
+	// remains QUENCH_WATER_LOSS; after >65 s, even if water flow recovers, stuck-closed damper escalates to
+	// BYPASS_DAMPER_FAULT and blocks Reset!
 	ctrl2, _ := NewController(cfg)
 	now = now.Add(time.Second)
 	rLowWater := nominalReadings(now)
@@ -1578,23 +1579,23 @@ func TestDamperFeedbackMismatch(t *testing.T) {
 	_ = ctrl2.Step(rLowWater, nil, dt, now)
 
 	// Restore water immediately, while damper remains stuck closed (open = false).
-	for sec := 1; sec <= 20; sec++ {
+	for sec := 1; sec <= 55; sec++ {
 		now = now.Add(dt)
 		r := nominalReadings(now)
 		r.BypassDamperOpen = &openFalse
 		_ = ctrl2.Step(r, nil, dt, now)
 	}
 	if ctrl2.Status().Commands.TripReason != model.TripWaterLoss {
-		t.Fatalf("expected TripWaterLoss during 20 s spring-return transit (< 30 s), got %s", ctrl2.Status().Commands.TripReason)
+		t.Fatalf("expected TripWaterLoss during 55 s spring-return transit (< 65 s), got %s", ctrl2.Status().Commands.TripReason)
 	}
-	for sec := 21; sec <= 35; sec++ {
+	for sec := 56; sec <= 70; sec++ {
 		now = now.Add(dt)
 		r := nominalReadings(now)
 		r.BypassDamperOpen = &openFalse
 		_ = ctrl2.Step(r, nil, dt, now)
 	}
 	if ctrl2.Status().Commands.TripReason != model.TripDamperFault {
-		t.Fatalf("expected escalation to TripDamperFault when damper stays jammed closed >30 s, got %s",
+		t.Fatalf("expected escalation to TripDamperFault when damper stays jammed closed >65 s, got %s",
 			ctrl2.Status().Commands.TripReason)
 	}
 	if err := ctrl2.ResetInterlock(); err == nil {
@@ -1608,5 +1609,132 @@ func TestDamperFeedbackMismatch(t *testing.T) {
 	_ = ctrl2.Step(rOpened, nil, dt, now)
 	if err := ctrl2.ResetInterlock(); err != nil {
 		t.Fatalf("expected ResetInterlock to succeed once damper reached expected open position: %v", err)
+	}
+}
+
+func TestExampleConfigFeedforwardAndLatchPersistError(t *testing.T) {
+	raw, err := os.ReadFile("../../configs/kilnscrub.example.json")
+	if err != nil {
+		t.Fatalf("read configs/kilnscrub.example.json: %v", err)
+	}
+	dcfg, err := ParseDaemonConfig(raw)
+	if err != nil {
+		t.Fatalf("ParseDaemonConfig(example): %v", err)
+	}
+	if dcfg.Control.LatchStatePath == "" {
+		t.Fatal("expected configs/kilnscrub.example.json to carry non-empty control.latch_state_path")
+	}
+	if dcfg.Control.DesignEvaporationGPM <= 0 || dcfg.Control.HeaderCapacityGPM <= 0 || dcfg.Control.PrimaryUnvalvedGPM <= 0 {
+		t.Fatalf("expected example config to carry Stage 1 spray design capacities, got evap=%.3f header=%.3f primary=%.3f",
+			dcfg.Control.DesignEvaporationGPM, dcfg.Control.HeaderCapacityGPM, dcfg.Control.PrimaryUnvalvedGPM)
+	}
+	if dcfg.Control.QuenchPID.Kd != 0 {
+		t.Errorf("expected example config quench_pid.kd == 0, got %v", dcfg.Control.QuenchPID.Kd)
+	}
+	if dcfg.Sim.KilnInput == nil {
+		t.Fatal("expected example config sim.kiln_input to be populated")
+	}
+
+	// 1. Controller started on example config raises LOW_SPRAY_MARGIN when flow drops below 1.25x design evaporation
+	// while remaining above the software low-water trip threshold.
+	cfg := dcfg.Control
+	cfg.LatchStatePath = filepath.Join(t.TempDir(), "example_latch.json")
+	ctrl, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController(example): %v", err)
+	}
+	now := time.Date(2026, 12, 11, 16, 0, 0, 0, time.UTC)
+	lowMarginGPM := 1.19 * cfg.DesignEvaporationGPM // > 1.15x trip, < 1.25x margin threshold
+	r := model.SensorReadings{
+		DraftPa:             cfg.TargetDraftPa,
+		DraftInWC:           cfg.TargetDraftInWC,
+		QuenchInletTemp:     cfg.DesignInletTempK,
+		QuenchOutletTemp:    cfg.DesignAdiabaticSatTempK,
+		WaterFlow:           model.GPMToCubicMetersPerSec(lowMarginGPM),
+		WaterFlowGPM:        lowMarginGPM,
+		SumpPH:              8.0,
+		BlowerSpeedFraction: 0.5,
+		Timestamp:           now,
+	}
+	_ = ctrl.Step(r, nil, cfg.LoopInterval, now)
+	st := ctrl.Status()
+	if st.InterlockActive {
+		t.Fatalf("unexpected hard trip at %.3f GPM (> %.3f GPM trip): %+v", lowMarginGPM, cfg.Safety.MinWaterFlow.GPM(), st)
+	}
+	if st.State != StateWarning || st.WarningReason != model.WarnLowSprayMargin {
+		t.Fatalf("expected StateWarning (%s) at %.3f GPM (< 1.25x evap %.3f GPM), got state=%s warn=%s",
+			model.WarnLowSprayMargin, lowMarginGPM, 1.25*cfg.DesignEvaporationGPM, st.State, st.WarningReason)
+	}
+
+	// 2. Failing latch write on runtime trip is recorded and surfaced in ControlStatus.LatchPersistError (not discarded).
+	baseDir := t.TempDir()
+	blockerPath := filepath.Join(baseDir, "runtime_blocker")
+	badCfg := dcfg.Control
+	badCfg.LatchStatePath = filepath.Join(blockerPath, "latch.json")
+	badCtrl, err := NewController(badCfg) // blockerPath does not exist yet -> ENOENT -> starts NORMAL
+	if err != nil {
+		t.Fatalf("NewController(badPath): %v", err)
+	}
+	if err := os.WriteFile(blockerPath, []byte("regular-file-blocks-mkdir"), 0o600); err != nil {
+		t.Fatalf("write blocker file: %v", err)
+	}
+	rTrip := r
+	rTrip.QuenchOutletTemp = model.FahrenheitToKelvin(205.0)
+	_ = badCtrl.Step(rTrip, nil, badCfg.LoopInterval, now.Add(time.Second))
+	tripSt := badCtrl.Status()
+	if !tripSt.InterlockActive || tripSt.Commands.TripReason != model.TripHighQuenchTemp || tripSt.LatchPersistError == "" {
+		t.Fatalf("expected failing runtime latch write to surface in ControlStatus.LatchPersistError, got %+v", tripSt)
+	}
+}
+
+func TestClosedLoopOutputFloorProtectsColdLightOff(t *testing.T) {
+	// Closed-loop verification on a fully_modulated 2.5x header during cool kiln light-off (450 F inlet -> ~125 F outlet << 188 F SP):
+	// negative temperature error e = T_out - T_sp ~ -35 K drives unsaturated PID output well below MinOutput (0.65).
+	// With the output floor active, SimHAL spray flow holds at >= 0.65 * 1.445 = 0.939 GPM > 0.67 GPM trip;
+	// if the output floor were removed, valve command would collapse and trip QUENCH_WATER_LOSS.
+	refIn := model.DefaultSaltKilnInput()
+	refIn.PeakExitTempF = 450.0
+	sp := model.ComputeQuenchSpraySpec(0.5776, model.QuenchSprayFullyModulated)
+
+	cfg := model.DefaultControlConfig()
+	cfg.QuenchSprayMode = model.QuenchSprayFullyModulated
+	cfg.DesignEvaporationGPM = 0.5776
+	cfg.DesignInletTempK = model.FahrenheitToKelvin(2400.0)
+	cfg.DesignAdiabaticSatTempK = model.FahrenheitToKelvin(183.9)
+	cfg.PrimaryUnvalvedGPM = 0
+	cfg.HeaderCapacityGPM = sp.HeaderCapacityGPM
+	cfg.QuenchPID.MinOutput = sp.RecommendedMinOutput
+	cfg.Safety.MinWaterFlow = model.GPMToCubicMetersPerSec(sp.SoftwareTripGPM)
+
+	simCfg := DefaultSimHALConfig()
+	simCfg.KilnInput = &refIn
+	simCfg.NominalInletTemp = model.FahrenheitToKelvin(450.0)
+	simCfg.BaselineQuenchTemp = model.FahrenheitToKelvin(125.0)
+	simCfg.MaxWaterFlowGPM = sp.HeaderCapacityGPM
+	simCfg.PrimaryUnvalvedFlowGPM = 0
+	simCfg.NominalWaterFlowGPM = sp.SteadySprayGPM
+	simCfg.ValveTimeConst = 5 * time.Second
+
+	hal := NewSimHAL(simCfg)
+	hal.SetManualStepping(true)
+	ctrl, err := NewController(cfg)
+	if err != nil {
+		t.Fatalf("NewController: %v", err)
+	}
+	ctx := context.Background()
+	dt := 100 * time.Millisecond
+	for i := 0; i < 600; i++ {
+		st, err := ctrl.Tick(ctx, hal, dt)
+		if err != nil {
+			t.Fatalf("tick %d: %v", i, err)
+		}
+		if st.InterlockActive || st.Commands.BypassDamperOpen {
+			t.Fatalf("closed-loop cold light-off tripped at tick %d (reason=%s, flow=%.3f GPM, cmd=%.3f)",
+				i, st.Commands.TripReason, st.Readings.WaterFlowGPM, st.Commands.QuenchSprayValve)
+		}
+		if st.Commands.QuenchSprayValve < cfg.QuenchPID.MinOutput-1e-6 {
+			t.Fatalf("QuenchSprayValve %.4f fell below MinOutput %.4f", st.Commands.QuenchSprayValve, cfg.QuenchPID.MinOutput)
+		}
+		hal.Step(dt)
 	}
 }

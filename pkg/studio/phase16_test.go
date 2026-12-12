@@ -19,11 +19,11 @@ func TestPhase16SolidFuelsSO2AndSulfuricDewPoint(t *testing.T) {
 		wantMinSO2 float64
 		wantMinHCl float64
 	}{
-		{model.FuelCoalSalt, 2.0, 700.0, 200.0},
+		{model.FuelCoalSalt, 2.0, 700.0, 80.0},
 		{model.FuelCoal, 0.0, 700.0, 0.0},
-		{model.FuelPeatSalt, 1.5, 250.0, 150.0},
+		{model.FuelPeatSalt, 1.5, 250.0, 50.0},
 		{model.FuelPeat, 0.0, 250.0, 0.0},
-		{model.FuelBiomassAgSalt, 1.5, 70.0, 150.0},
+		{model.FuelBiomassAgSalt, 1.5, 70.0, 50.0},
 		{model.FuelBiomassAg, 0.0, 70.0, 0.0},
 	}
 

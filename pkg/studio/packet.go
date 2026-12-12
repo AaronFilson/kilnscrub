@@ -69,20 +69,70 @@ func (e *Evaluator) Evaluate(project StudioProject) (StudioEvaluation, error) {
 		return StudioEvaluation{}, fmt.Errorf("studio design: %w", err)
 	}
 
-	// Propagate parallel-manifold irrigated Ergun bed dP and flooding percentage into the active
-	// Stage 3 & Stage 4 blower design before COTS BOM, Urban electrical/acoustics, and ShopPlan run (F20).
-	if !project.IsLocalCeramic() && project.PackedBedLayout == PackedBedLayoutParallelManifold {
+	// Propagate dry-fan eductor dilution, enlarged Stage 3 recirculation flow, cooler-column Onda HTU/HCl,
+	// and parallel-manifold irrigated Ergun bed dP/flooding into the active Stage 3 & Stage 4 design
+	// before COTS BOM, Urban electrical/acoustics/plume, ShopPlan, and BuildGuide run (G12, F20).
+	if !project.IsLocalCeramic() {
 		edTmp := analyzeEductor(project, design)
-		pbTmp := analyzeParallelBed(project, design, edTmp)
-		if pbTmp.BedDPInWC > 0 {
-			newBedPa := model.InWCToPascal(pbTmp.BedDPInWC)
-			design.PackedBed.BedPressureDrop = newBedPa
-			design.PackedBed.TotalPressureDrop = newBedPa + design.PackedBed.DemisterPressureDrop
-			design.PackedBed.TotalPressureDropInWC = design.PackedBed.TotalPressureDrop.InWC()
-			design.PackedBed.PercentOfFlood = pbTmp.ActualFloodPct
-			if !edTmp.Enabled {
-				if reSized, bErr := scrubber.SizeBlower(design.InletGas, design.OutletGas, design.Quench, design.Venturi, design.PackedBed, design.Input, design.Envelope.DuctDiameter); bErr == nil {
-					design.Blower = reSized
+		if edTmp.Enabled {
+			if edTmp.EnlargedBedActualIDIn > 0 {
+				design.PackedBed.ColumnDiameter = model.InchesToMeters(edTmp.EnlargedBedActualIDIn)
+				if design.PackedBed.PackingDiameter > 0 {
+					design.PackedBed.ColumnToPackingRatio = float64(design.PackedBed.ColumnDiameter / design.PackedBed.PackingDiameter)
+				}
+			}
+			if edTmp.EnlargedRecircGPM > 0 {
+				design.PackedBed.RecirculationFlowGPM = edTmp.EnlargedRecircGPM
+				design.PackedBed.RecirculationFlow = model.GPMToCubicMetersPerSec(edTmp.EnlargedRecircGPM)
+				design.PackedBed.LiquidFluxM3M2Hr = edTmp.Stage3LiquidFluxM3M2Hr
+				design.PackedBed.PerrysMWRM3M2Hr = edTmp.Stage3PerrysMWRM3M2Hr
+			}
+			if edTmp.stage3FloodVelMS > 0 {
+				design.PackedBed.FloodingVelocity = model.MetersPerSec(edTmp.stage3FloodVelMS)
+				design.PackedBed.SuperficialGasVelocity = model.MetersPerSec(edTmp.stage3SuperficialVelMS)
+			}
+			design.PackedBed.PercentOfFlood = edTmp.EnlargedBedFloodPct
+			if edTmp.stage3WettedFrac > 0 {
+				design.PackedBed.WettedAreaFraction = edTmp.stage3WettedFrac
+			}
+			if edTmp.Stage3HTUM > 0 {
+				design.PackedBed.HTU = model.Meters(edTmp.Stage3HTUM)
+			}
+			design.PackedBed.HClInletPPM = edTmp.Stage3HClInletPPM
+			design.PackedBed.HClOutletPPM = edTmp.Stage3HClOutletPPM
+			design.PackedBed.HClOutletCentralPPM = edTmp.Stage3HClOutletCentralPPM
+			design.PackedBed.HClOutletPlus30PPM = edTmp.Stage3HClOutletPlus30PPM
+			if edTmp.Stage3HClRemovalEfficiency > 0 {
+				design.PackedBed.HClRemovalEfficiency = edTmp.Stage3HClRemovalEfficiency
+			}
+			if edTmp.stage3BedDPPa > 0 {
+				design.PackedBed.BedPressureDrop = model.Pascal(edTmp.stage3BedDPPa)
+				design.PackedBed.DemisterPressureDrop = model.Pascal(edTmp.stage3DemisterDPPa)
+				design.PackedBed.TotalPressureDrop = design.PackedBed.BedPressureDrop + design.PackedBed.DemisterPressureDrop
+				design.PackedBed.TotalPressureDropInWC = design.PackedBed.TotalPressureDrop.InWC()
+			}
+			if edTmp.mixedOutletGas.MolarFlowMolPerSec > 0 {
+				design.OutletGas = edTmp.mixedOutletGas
+			}
+			design.Emissions = scrubber.ComputeStackEmissionsSummary(design.Input, design.QuenchedGas, design.OutletGas, design.Venturi, design.PackedBed)
+		}
+		if project.PackedBedLayout == PackedBedLayoutParallelManifold {
+			pbTmp := analyzeParallelBed(project, design, edTmp)
+			if pbTmp.BedDPInWC > 0 {
+				newBedPa := model.InWCToPascal(pbTmp.BedDPInWC)
+				design.PackedBed.BedPressureDrop = newBedPa
+				design.PackedBed.TotalPressureDrop = newBedPa + design.PackedBed.DemisterPressureDrop
+				design.PackedBed.TotalPressureDropInWC = design.PackedBed.TotalPressureDrop.InWC()
+				design.PackedBed.PercentOfFlood = pbTmp.ActualFloodPct
+				if pbTmp.RecircFlowGPM > design.PackedBed.RecirculationFlowGPM {
+					design.PackedBed.RecirculationFlowGPM = pbTmp.RecircFlowGPM
+					design.PackedBed.RecirculationFlow = model.GPMToCubicMetersPerSec(pbTmp.RecircFlowGPM)
+					design.PackedBed.LiquidFluxM3M2Hr = pbTmp.LiquidFluxM3M2Hr
+				}
+				if !edTmp.Enabled {
+					if reSized, bErr := scrubber.SizeBlower(design.InletGas, design.OutletGas, design.Quench, design.Venturi, design.PackedBed, design.Input, design.Envelope.DuctDiameter); bErr == nil {
+						design.Blower = reSized
+					}
 				}
 			}
 		}
@@ -223,6 +273,7 @@ func buildDaemonJSON(eval StudioEvaluation) ([]byte, error) {
 	}
 
 	ctrl.QuenchSprayMode = sh.SprayMode
+	ctrl.LatchStatePath = "/var/lib/kilnscrub/interlock_latch.json"
 	ctrl.DesignEvaporationGPM = eval.Design.Quench.EvaporatedWaterGPM
 	ctrl.DesignInletTempK = eval.Design.InletGas.Temperature
 	ctrl.DesignAdiabaticSatTempK = eval.Design.Quench.AdiabaticSatTemp
@@ -426,7 +477,7 @@ func buildPacketReadme(eval StudioEvaluation) []byte {
 		}
 		sh := eval.Design.Quench.SprayHardware
 		fmt.Fprintf(&b, "SAFETY REMINDER (NFPA 86 / IPC 608 / NEC 430): Always install and test the\n")
-		fmt.Fprintf(&b, "independent hardwired 200 F snap-disc + %.2f GPM COTS mechanical flow switch +\n", sh.HardwareSwitchGPM)
+		fmt.Fprintf(&b, "independent hardwired 200 F snap-disc + %s +\n", sh.FormatSwitchDevice())
 		fmt.Fprintf(&b, "24VDC de-energize-to-trip safety relay driving the spring-return fail-open hot-gas\n")
 		fmt.Fprintf(&b, "bypass damper (paired with the 200 F / %.2f GPM inline flowmeter software trip),\n", sh.SoftwareTripGPM)
 		fmt.Fprintf(&b, "IPC 608 Air Gap/RPZ backflow preventer, and NEC 430.102 lockable sight disconnect\n")
