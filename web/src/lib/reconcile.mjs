@@ -10,6 +10,21 @@ export function reconcileProject(proj) {
     next.input.firing_duration_hours = next.firing_duration_hours;
   }
 
+  if (next.corrosion_tier === "hobby_316l") {
+    next.corrosion_tier = "standard_316l";
+  }
+  if (next.flooding_correlation === "turton_leva") {
+    next.flooding_correlation = "leva_1992";
+  }
+  if (next.input.flooding_correlation === "turton_leva") {
+    next.input.flooding_correlation = "leva_1992";
+  }
+  if (![2, 3, 4, 8].includes(Math.round(next.parallel_pipe_size_in || 0))) {
+    next.parallel_pipe_size_in = 4;
+  } else {
+    next.parallel_pipe_size_in = Math.round(next.parallel_pipe_size_in);
+  }
+
   if (next.build_path !== "local_ceramic_masonry") {
     next.zero_electricity = false;
     next.local_draft_mode = "natural_chimney";
@@ -82,15 +97,67 @@ export function reconcileProject(proj) {
     next.deluxe_variable_throat_vfd = false;
   }
 
+  const rawHCl = Math.max(0, Number(next.input.salt_to_hcl_fraction) || 0);
+  const rawFume = Math.max(0, Number(next.input.salt_to_fume_fraction) || 0);
+  const rawRet = Math.min(1, Math.max(0, Number(next.input.salt_retained_fraction) || 0));
+  if (rawHCl > 0 && rawFume > 0) {
+    const splitSum = rawHCl + rawFume + rawRet;
+    if (Math.abs(splitSum - 1.0) > 1e-4 && splitSum > 0) {
+      const normHCl = Number((rawHCl / splitSum).toFixed(4));
+      const normRet = Number(Math.min(1 - normHCl, rawRet / splitSum).toFixed(4));
+      next.input.salt_to_hcl_fraction = normHCl;
+      next.input.salt_retained_fraction = normRet;
+      next.input.salt_to_fume_fraction = Number(Math.max(0, 1 - normHCl - normRet).toFixed(4));
+    }
+  } else if (rawHCl + rawFume + rawRet > 1.0) {
+    const clampedHCl = Math.min(1, rawHCl);
+    const clampedRet = Math.min(1 - clampedHCl, rawRet);
+    next.input.salt_to_hcl_fraction = Number(clampedHCl.toFixed(4));
+    next.input.salt_retained_fraction = Number(clampedRet.toFixed(4));
+    next.input.salt_to_fume_fraction =
+      rawFume > 0 ? Number(Math.max(0, 1 - clampedHCl - clampedRet).toFixed(4)) : 0;
+  }
+
   if (next.vapor_glaze_mode === "salt") {
     if (!(next.salting_hours > 0)) {
-      next.salting_hours = Math.min(3.0, next.firing_duration_hours || 10);
+      next.salting_hours =
+        next.input.salting_window_hours > 0
+          ? next.input.salting_window_hours
+          : Math.min(3.0, next.firing_duration_hours || 10);
     }
-    if (next.salting_hours > next.firing_duration_hours) {
+    if (next.firing_duration_hours > 0 && next.salting_hours > next.firing_duration_hours) {
       next.salting_hours = next.firing_duration_hours;
     }
+    if (next.salting_hours > 48) {
+      next.salting_hours = 48;
+    }
     if (!(next.input.salt_rate_lbs_per_hr > 0)) {
-      next.input.salt_rate_lbs_per_hr = 2.0;
+      if (next.input.total_salt_lbs > 0 && next.salting_hours > 0) {
+        next.input.salt_rate_lbs_per_hr = Number(
+          (next.input.total_salt_lbs / next.salting_hours).toFixed(4)
+        );
+      } else if (
+        next.input.salt_charge_mass_lbs > 0 &&
+        next.input.salt_charge_interval_min > 0
+      ) {
+        next.input.salt_rate_lbs_per_hr = Number(
+          ((next.input.salt_charge_mass_lbs * 60) / next.input.salt_charge_interval_min).toFixed(4)
+        );
+      } else {
+        next.input.salt_rate_lbs_per_hr = 2.0;
+      }
+    }
+    next.input.salting_window_hours = next.salting_hours;
+    next.input.total_salt_lbs = Number(
+      (next.input.salt_rate_lbs_per_hr * next.salting_hours).toFixed(4)
+    );
+    if (next.input.salt_charge_interval_min > 0) {
+      next.input.salt_charge_mass_lbs = Number(
+        ((next.input.salt_rate_lbs_per_hr * next.input.salt_charge_interval_min) / 60).toFixed(4)
+      );
+    } else {
+      next.input.salt_charge_interval_min = 0;
+      next.input.salt_charge_mass_lbs = 0;
     }
     if (next.input.fuel_type === "wood") next.input.fuel_type = "wood_salt";
     if (next.input.fuel_type === "gas") next.input.fuel_type = "gas_salt";
@@ -100,6 +167,10 @@ export function reconcileProject(proj) {
   } else {
     next.salting_hours = 0;
     next.input.salt_rate_lbs_per_hr = 0;
+    next.input.total_salt_lbs = 0;
+    next.input.salting_window_hours = 0;
+    next.input.salt_charge_mass_lbs = 0;
+    next.input.salt_charge_interval_min = 0;
     if (next.input.fuel_type === "wood_salt") next.input.fuel_type = "wood";
     if (next.input.fuel_type === "gas_salt") next.input.fuel_type = "gas";
     if (next.input.fuel_type === "coal_salt") next.input.fuel_type = "coal";

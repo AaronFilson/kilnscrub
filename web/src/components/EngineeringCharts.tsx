@@ -159,11 +159,11 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
         </svg>
       </div>
 
-      {/* 2. Calvert Particulate Capture Curve / Local Ceramic Capture Profile */}
+      {/* 2. Yung–Calvert Particulate Capture Curve / Local Ceramic Capture Profile */}
       <div className="card">
         <div className="card-header">
           <h3 className="card-title">
-            {isLocal && frugal ? "Local Ceramic Capture Profile" : "Calvert Particulate Capture Curve"}
+            {isLocal && frugal ? "Local Ceramic Capture Profile" : "Yung–Calvert Particulate Capture Curve"}
           </h3>
           <span className="pill ok">
             {isLocal && frugal

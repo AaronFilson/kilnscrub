@@ -548,6 +548,18 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 		if bsErr == nil && bsWet > 0 {
 			wettedFracMix = math.Min(1.0, bsWet)
 		}
+	case model.AbsorberHTUEmpiricalCornell:
+		cornellHTUMix := scrubber.ComputeCornellGasHTU(
+			float64(model.InchesToMeters(enlargedIDIn)),
+			packHeightM,
+			packDiamM,
+			enlargedFloodPct,
+			(qRecircMix/math.Max(enlargedArea, 1e-6))*rhoLMix,
+			rhoMix, muGMix, dGasHClMix, rhoLMix, muLMix, sigmaLMix, isCeramic,
+		)
+		if cornellHTUMix > 0 {
+			htuMix = cornellHTUMix
+		}
 	}
 	hclEffMix := math.Min(0.999999, 1.0-math.Exp(-packHeightM/math.Max(htuMix, 1e-6)))
 	hclInPPMMix := mixedInletGas.HCl * 1e6

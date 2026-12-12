@@ -167,7 +167,12 @@ export function ControlTab({
       : 0.25;
   const minSumpPH = config?.safety?.min_sump_ph ?? 6.5;
   const maxSumpPH = config?.safety?.max_sump_ph ?? 9.5;
-  const quenchSliderMaxF = Math.max(160, Math.min(195, Math.floor(maxTempF) - 5));
+  const roundedMaxTempF = Math.round(maxTempF * 100) / 100;
+  const maxSafeSetpointF = Math.min(195, Math.floor(roundedMaxTempF) - 5);
+  const quenchSliderMaxF =
+    roundedMaxTempF > 160
+      ? Math.max(160, Math.min(Math.floor(roundedMaxTempF - 0.5), maxSafeSetpointF))
+      : Math.max(100, Math.floor(roundedMaxTempF - 1));
   const clampedQuenchInputF = Math.min(quenchInputF, quenchSliderMaxF);
 
   const handleApplySetpoints = async () => {

@@ -417,9 +417,6 @@ export function StudioSidebar({
                     const rate = parseFloat(e.target.value);
                     patchInput({
                       salt_rate_lbs_per_hr: rate,
-                      total_salt_lbs: parseFloat((rate * project.salting_hours).toFixed(2)),
-                      salt_charge_mass_lbs: 0,
-                      salt_charge_interval_min: 0,
                     });
                   }}
                 />
@@ -443,71 +440,86 @@ export function StudioSidebar({
                     const hrs = parseFloat(e.target.value);
                     patch({
                       salting_hours: hrs,
-                      input: {
-                        ...project.input,
-                        salting_window_hours: hrs,
-                        total_salt_lbs: parseFloat((project.input.salt_rate_lbs_per_hr * hrs).toFixed(2)),
-                      },
                     });
                   }}
                 />
               </div>
             </div>
 
-            <div className="control">
-              <div className="control-row">
-                <label htmlFor="in-salt-hcl-frac">NaCl → Fume / HCl Split</label>
-                <span className="control-val">
-                  {Math.round(((project.input.salt_to_fume_fraction ?? (1 - (project.input.salt_to_hcl_fraction || 0.10) - (project.input.salt_retained_fraction || 0)))) * 100)}% fume /{" "}
-                  {Math.round((project.input.salt_to_hcl_fraction || 0.10) * 100)}% HCl
-                </span>
-              </div>
-              <div className="seg-group" role="group" aria-label="Salt to HCl Partition">
-                {(
-                  [
-                    { hcl: 0.10, fume: 0.90, label: "90/10", sub: "Seasoned default" },
-                    { hcl: 0.04, fume: 0.96, label: "96/4", sub: "High-fume bound" },
-                    { hcl: 0.25, fume: 0.75, label: "75/25", sub: "New brick / steam" },
-                  ] as const
-                ).map((opt) => {
-                  const activeHCl = project.input.salt_to_hcl_fraction || 0.10;
-                  return (
-                    <button
-                      key={opt.label}
-                      type="button"
-                      className={`seg-btn ${Math.abs(activeHCl - opt.hcl) < 0.005 ? "active" : ""}`}
-                      onClick={() =>
-                        patchInput({
-                          salt_to_hcl_fraction: opt.hcl,
-                          salt_to_fume_fraction: opt.fume,
-                          salt_retained_fraction: 0,
-                        })
-                      }
-                    >
-                      {opt.label}
-                      <span className="seg-sub">{opt.sub}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <input
-                id="in-salt-hcl-frac"
-                type="range"
-                min={0.02}
-                max={1.0}
-                step={0.02}
-                value={project.input.salt_to_hcl_fraction || 0.10}
-                onChange={(e) => {
-                  const hcl = parseFloat(e.target.value);
-                  const ret = Math.min(1 - hcl, project.input.salt_retained_fraction || 0);
-                  patchInput({
-                    salt_to_hcl_fraction: hcl,
-                    salt_to_fume_fraction: parseFloat(Math.max(0, 1 - hcl - ret).toFixed(4)),
-                    salt_retained_fraction: ret,
-                  });
-                }}
-              />
-            </div>
+            {(() => {
+              const rawHCl = Math.max(0, project.input.salt_to_hcl_fraction ?? 0);
+              const rawFume = Math.max(0, project.input.salt_to_fume_fraction ?? 0);
+              const rawRet = Math.min(1, Math.max(0, project.input.salt_retained_fraction ?? 0));
+              let activeHCl: number;
+              let activeFume: number;
+              if (rawHCl <= 0 && rawFume <= 0) {
+                const rem = Math.max(0, 1 - rawRet);
+                activeHCl = 0.10 * rem;
+                activeFume = 0.90 * rem;
+              } else if (rawHCl > 0 && rawFume <= 0) {
+                activeHCl = rawHCl;
+                activeFume = Math.max(0, 1 - rawHCl - rawRet);
+              } else if (rawFume > 0 && rawHCl <= 0) {
+                activeFume = rawFume;
+                activeHCl = Math.max(0, 1 - rawFume - rawRet);
+              } else {
+                const s = rawHCl + rawFume + rawRet;
+                activeHCl = rawHCl / s;
+                activeFume = rawFume / s;
+              }
+              return (
+                <div className="control">
+                  <div className="control-row">
+                    <label htmlFor="in-salt-hcl-frac">NaCl → Fume / HCl Split</label>
+                    <span className="control-val">
+                      {Math.round(activeFume * 100)}% fume / {Math.round(activeHCl * 100)}% HCl
+                    </span>
+                  </div>
+                  <div className="seg-group" role="group" aria-label="Salt to HCl Partition">
+                    {(
+                      [
+                        { hcl: 0.10, fume: 0.90, label: "90/10", sub: "Seasoned default" },
+                        { hcl: 0.04, fume: 0.96, label: "96/4", sub: "High-fume bound" },
+                        { hcl: 0.25, fume: 0.75, label: "75/25", sub: "New brick / steam" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        className={`seg-btn ${Math.abs(activeHCl - opt.hcl) < 0.005 ? "active" : ""}`}
+                        onClick={() =>
+                          patchInput({
+                            salt_to_hcl_fraction: opt.hcl,
+                            salt_to_fume_fraction: opt.fume,
+                            salt_retained_fraction: 0,
+                          })
+                        }
+                      >
+                        {opt.label}
+                        <span className="seg-sub">{opt.sub}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    id="in-salt-hcl-frac"
+                    type="range"
+                    min={0.01}
+                    max={1.0}
+                    step={0.01}
+                    value={Math.max(0.01, activeHCl)}
+                    onChange={(e) => {
+                      const hcl = parseFloat(e.target.value);
+                      const ret = Math.min(1 - hcl, project.input.salt_retained_fraction ?? 0);
+                      patchInput({
+                        salt_to_hcl_fraction: hcl,
+                        salt_to_fume_fraction: parseFloat(Math.max(0, 1 - hcl - ret).toFixed(4)),
+                        salt_retained_fraction: ret,
+                      });
+                    }}
+                  />
+                </div>
+              );
+            })()}
 
             {isAll && (
               <div className="seg-grid-2x2">
@@ -537,7 +549,7 @@ export function StudioSidebar({
                         const rate = project.input.salt_rate_lbs_per_hr || 2.0;
                         patchInput({
                           salt_charge_interval_min: mins,
-                          salt_charge_mass_lbs: parseFloat(((rate * mins) / 60).toFixed(3)),
+                          salt_charge_mass_lbs: parseFloat(((rate * mins) / 60).toFixed(4)),
                         });
                       }
                     }}
@@ -643,7 +655,16 @@ export function StudioSidebar({
               <select
                 id="in-local-region"
                 value={project.local_region}
-                onChange={(e) => patch({ local_region: e.target.value })}
+                onChange={(e) =>
+                  patch({
+                    local_region: e.target.value,
+                    input: {
+                      ...project.input,
+                      ambient_pressure_pa: 101325,
+                      ambient_temp_k: 293.15,
+                    },
+                  })
+                }
               >
                 <option value="nairobi">Nairobi / East Africa (1,660 m · KES)</option>
                 <option value="mumbai">Mumbai / Western India (Sea Level · INR)</option>
@@ -817,7 +838,13 @@ export function StudioSidebar({
                             local_pump_mode: "sump_pool_no_pump",
                             local_afterburner: true,
                             ambient_winter_f: 54,
-                            input: { ...project.input, fuel_type: "coal_salt", salt_rate_lbs_per_hr: 2.0 },
+                            input: {
+                              ...project.input,
+                              fuel_type: "coal_salt",
+                              salt_rate_lbs_per_hr: 2.0,
+                              ambient_pressure_pa: 101325,
+                              ambient_temp_k: 293.15,
+                            },
                           })
                         )
                       }
@@ -844,7 +871,13 @@ export function StudioSidebar({
                             local_pump_mode: "manual_treadle",
                             local_afterburner: true,
                             ambient_winter_f: 38,
-                            input: { ...project.input, fuel_type: "peat", salt_rate_lbs_per_hr: 0.0 },
+                            input: {
+                              ...project.input,
+                              fuel_type: "peat",
+                              salt_rate_lbs_per_hr: 0.0,
+                              ambient_pressure_pa: 101325,
+                              ambient_temp_k: 293.15,
+                            },
                           })
                         )
                       }
@@ -871,7 +904,13 @@ export function StudioSidebar({
                             local_pump_mode: "manual_treadle",
                             local_afterburner: true,
                             ambient_winter_f: 78,
-                            input: { ...project.input, fuel_type: "biomass_ag_salt", salt_rate_lbs_per_hr: 1.5 },
+                            input: {
+                              ...project.input,
+                              fuel_type: "biomass_ag_salt",
+                              salt_rate_lbs_per_hr: 1.5,
+                              ambient_pressure_pa: 101325,
+                              ambient_temp_k: 293.15,
+                            },
                           })
                         )
                       }
@@ -898,7 +937,13 @@ export function StudioSidebar({
                             local_pump_mode: "manual_treadle",
                             local_afterburner: true,
                             ambient_winter_f: 36,
-                            input: { ...project.input, fuel_type: "peat_salt", salt_rate_lbs_per_hr: 1.5 },
+                            input: {
+                              ...project.input,
+                              fuel_type: "peat_salt",
+                              salt_rate_lbs_per_hr: 1.5,
+                              ambient_pressure_pa: 101325,
+                              ambient_temp_k: 293.15,
+                            },
                           })
                         )
                       }
@@ -1066,10 +1111,11 @@ export function StudioSidebar({
                 <div className="control">
                   <label>Parallel Pipe Size</label>
                   <div className="seg-group">
-                    {[2, 3, 4].map((sz) => (
+                    {[2, 3, 4, 8].map((sz) => (
                       <button
                         key={sz}
                         type="button"
+                        data-parallel-pipe-size={sz}
                         className={`seg-btn ${project.parallel_pipe_size_in === sz ? "active" : ""}`}
                         onClick={() => patch({ parallel_pipe_size_in: sz })}
                       >
@@ -1344,254 +1390,325 @@ export function StudioSidebar({
       {/* STEP 5: Collapsed Advanced Engineering Parameters */}
       <details id="advanced-engineering-drawer" className="adv-drawer">
         <summary>Advanced Engineering Parameters</summary>
-        <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-          <div className="control">
-            <div className="control-row">
-              <label htmlFor="in-venturi-vel">Venturi Throat Velocity</label>
-              <span className="control-val">
-                {project.input.venturi_throat_velocity_m_s.toFixed(0)} m/s
-              </span>
+        {(() => {
+          const isEductor = !isLocal && project.stage_alignment === "eductor_dry_fan";
+          const isAirAtom =
+            !isLocal &&
+            !isEductor &&
+            project.blower_drive_option === "compressor_air_atomize";
+          const venturiVelLocked = isLocal || isEductor;
+          const venturiVelMax = isAirAtom ? 48 : 105;
+          const displayedVenturiVel = isEductor
+            ? 32
+            : isAirAtom
+              ? Math.min(48, project.input.venturi_throat_velocity_m_s)
+              : project.input.venturi_throat_velocity_m_s;
+
+          const mediaOpt = project.packing_media_option || "pp_pall_rings";
+          const isParallelBed = !isLocal && project.packed_bed_layout === "parallel_manifold";
+          const pipeSz = project.parallel_pipe_size_in || 4;
+          const packingLocked = isLocal || isParallelBed || mediaOpt !== "pp_pall_rings";
+          let effectiveVoidage = project.input.packing_voidage;
+          let effectivePackDiamIn = mToIn(project.input.packing_diameter_m || 0.0254);
+          if (isLocal) {
+            effectiveVoidage = 0.74;
+            effectivePackDiamIn = 1.0;
+          } else if (isParallelBed) {
+            if (pipeSz === 2) {
+              effectiveVoidage = 0.62;
+              effectivePackDiamIn = 0.25;
+            } else if (pipeSz === 3) {
+              effectiveVoidage = 0.63;
+              effectivePackDiamIn = 0.375;
+            } else if (pipeSz === 8) {
+              effectivePackDiamIn = 1.0;
+              effectiveVoidage =
+                mediaOpt === "diy_ceramic_rings"
+                  ? 0.74
+                  : mediaOpt === "aquaculture_bioballs"
+                    ? 0.85
+                    : 0.90;
+            } else {
+              effectivePackDiamIn = mediaOpt === "diy_ceramic_rings" ? 0.5 : 0.625;
+              effectiveVoidage =
+                mediaOpt === "diy_ceramic_rings"
+                  ? 0.64
+                  : mediaOpt === "aquaculture_bioballs"
+                    ? 0.85
+                    : 0.87;
+            }
+          } else if (mediaOpt === "diy_ceramic_rings") {
+            effectiveVoidage = 0.74;
+            effectivePackDiamIn = 1.0;
+          } else if (mediaOpt === "aquaculture_bioballs") {
+            effectiveVoidage = 0.85;
+            effectivePackDiamIn = 1.125;
+          }
+
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+              <div className="control">
+                <div className="control-row">
+                  <label htmlFor="in-venturi-vel">Venturi Throat Velocity</label>
+                  <span className="control-val">
+                    {isLocal
+                      ? "Off-grid draft"
+                      : isEductor
+                        ? "~32 m/s (eductor)"
+                        : isAirAtom
+                          ? `${displayedVenturiVel.toFixed(0)} m/s (≤48 air-atom)`
+                          : `${displayedVenturiVel.toFixed(0)} m/s`}
+                  </span>
+                </div>
+                <input
+                  id="in-venturi-vel"
+                  type="range"
+                  min={35}
+                  max={venturiVelMax}
+                  step={1}
+                  disabled={venturiVelLocked}
+                  value={Math.max(35, Math.min(venturiVelMax, displayedVenturiVel))}
+                  onChange={(e) =>
+                    patchInput({
+                      venturi_throat_velocity_m_s: parseFloat(e.target.value),
+                    })
+                  }
+                />
+              </div>
+
+              <div className="control">
+                <div className="control-row">
+                  <label htmlFor="in-venturi-lg">Venturi L/G Ratio</label>
+                  <span className="control-val">
+                    {project.input.venturi_lg_ratio.toFixed(4)}
+                  </span>
+                </div>
+                <input
+                  id="in-venturi-lg"
+                  type="range"
+                  min={0.0005}
+                  max={0.003}
+                  step={0.0001}
+                  disabled={isLocal}
+                  value={project.input.venturi_lg_ratio}
+                  onChange={(e) =>
+                    patchInput({ venturi_lg_ratio: parseFloat(e.target.value) })
+                  }
+                />
+              </div>
+
+              <div className="control">
+                <div className="control-row">
+                  <label htmlFor="in-hcl-target">Target HCl Removal</label>
+                  <span className="control-val">
+                    {(project.input.target_hcl_removal * 100).toFixed(1)}%
+                  </span>
+                </div>
+                <input
+                  id="in-hcl-target"
+                  type="range"
+                  min={80}
+                  max={99.5}
+                  step={0.5}
+                  value={project.input.target_hcl_removal * 100}
+                  onChange={(e) =>
+                    patchInput({
+                      target_hcl_removal: parseFloat(e.target.value) / 100,
+                    })
+                  }
+                />
+              </div>
+
+              <div className="control">
+                <div className="control-row">
+                  <label htmlFor="in-kiln-draft">Target Kiln Draft (<span className="unit-literal">inWC</span>)</label>
+                  <span className="control-val">
+                    {project.input.target_kiln_draft_in_wc.toFixed(3)} inWC
+                  </span>
+                </div>
+                <input
+                  id="in-kiln-draft"
+                  type="range"
+                  min={-0.3}
+                  max={-0.01}
+                  step={0.005}
+                  value={project.input.target_kiln_draft_in_wc}
+                  onChange={(e) =>
+                    patchInput({
+                      target_kiln_draft_in_wc: parseFloat(e.target.value),
+                    })
+                  }
+                />
+              </div>
+
+              <div className="control">
+                <div className="control-row">
+                  <label htmlFor="in-compressor-scfm">Shop Air Compressor</label>
+                  <span className="control-val">
+                    {project.shop_compressor_scfm.toFixed(0)} SCFM
+                  </span>
+                </div>
+                <input
+                  id="in-compressor-scfm"
+                  type="range"
+                  min={5}
+                  max={40}
+                  step={1}
+                  value={project.shop_compressor_scfm}
+                  onChange={(e) =>
+                    patch({ shop_compressor_scfm: parseFloat(e.target.value) })
+                  }
+                />
+              </div>
+
+              <div className="control">
+                <div className="control-row">
+                  <label htmlFor="in-packing-void">Packing Voidage</label>
+                  <span className="control-val">
+                    {effectiveVoidage.toFixed(2)}
+                    {packingLocked ? " (media)" : ""}
+                  </span>
+                </div>
+                <input
+                  id="in-packing-void"
+                  type="range"
+                  min={0.60}
+                  max={0.95}
+                  step={0.01}
+                  disabled={packingLocked}
+                  value={effectiveVoidage}
+                  onChange={(e) =>
+                    patchInput({ packing_voidage: parseFloat(e.target.value) })
+                  }
+                />
+              </div>
+
+              <div className="control">
+                <div className="control-row">
+                  <label htmlFor="in-packing-diam">Packing Size</label>
+                  <span className="control-val">
+                    {effectivePackDiamIn.toFixed(2)}&quot;
+                    {packingLocked ? " (media)" : ""}
+                  </span>
+                </div>
+                <input
+                  id="in-packing-diam"
+                  type="range"
+                  min={packingLocked ? 0.25 : 0.5}
+                  max={2.0}
+                  step={0.125}
+                  disabled={packingLocked}
+                  value={effectivePackDiamIn}
+                  onChange={(e) =>
+                    patchInput({
+                      packing_diameter_m: parseFloat(e.target.value) * 0.0254,
+                    })
+                  }
+                />
+              </div>
+
+              <label className="checkbox-row">
+                <input
+                  id="in-snap-cots"
+                  type="checkbox"
+                  checked={project.snap_to_cots}
+                  onChange={(e) => patch({ snap_to_cots: e.target.checked })}
+                />
+                <span>Snap Vessels to Standard COTS Pipe Sizes</span>
+              </label>
+
+              <div className="control">
+                <label htmlFor="in-venturi-atomization">Stage 2 Atomization Basis</label>
+                <select
+                  id="in-venturi-atomization"
+                  disabled={venturiVelLocked}
+                  value={
+                    project.venturi_atomization_mode ||
+                    project.input.venturi_atomization_mode ||
+                    ""
+                  }
+                  onChange={(e) => patch({ venturi_atomization_mode: e.target.value })}
+                >
+                  <option value="">
+                    Auto / Passive Throat Gas-Shear (Nukiyama–Tanasawa Default)
+                  </option>
+                  <option value="passive_throat_shear">
+                    Passive Throat Gas-Shear (Nukiyama–Tanasawa @ 184°F · 15 PSI Open Ports)
+                  </option>
+                  <option value="twin_fluid_air">
+                    Twin-Fluid Air-Atomizing (80 µm @ ALR 0.08 · 100%-Duty Air)
+                  </option>
+                  <option value="fine_hydraulic_fog">
+                    Fine Hydraulic Fog (50 µm @ ≥150–500 PSI Clean Water · Clogs on Brine)
+                  </option>
+                </select>
+              </div>
+
+              <div className="control">
+                <label htmlFor="in-absorber-htu">Stage 3 Absorber HTU Basis</label>
+                <select
+                  id="in-absorber-htu"
+                  value={
+                    project.absorber_htu_basis ||
+                    project.input.absorber_htu_basis ||
+                    "onda_central"
+                  }
+                  onChange={(e) => patch({ absorber_htu_basis: e.target.value })}
+                >
+                  <option value="onda_central">
+                    Onda (1968) Central HTU @ Hot Sump (iPP 30.5 mN/m)
+                  </option>
+                  <option value="onda_plus30">
+                    Onda (1968) +30% Conservative Maldistribution Bound
+                  </option>
+                  <option value="billet_schultes_1999">
+                    Billet &amp; Schultes (1999) Size-Specific PP Pall / Raschig
+                  </option>
+                  <option value="empirical_cornell">
+                    Cornell, Knapp &amp; Fair (1960) / Bolles &amp; Fair (1982) Gas-Film HTU
+                  </option>
+                </select>
+              </div>
+
+              <div className="control">
+                <label htmlFor="in-flooding-corr">Stage 3 Flooding Correlation</label>
+                <select
+                  id="in-flooding-corr"
+                  value={
+                    (project.flooding_correlation ||
+                      project.input.flooding_correlation ||
+                      "leva_1992") === "turton_leva"
+                      ? "leva_1992"
+                      : project.flooding_correlation ||
+                        project.input.flooding_correlation ||
+                        "leva_1992"
+                  }
+                  onChange={(e) => patch({ flooding_correlation: e.target.value })}
+                >
+                  <option value="leva_1992">Leva (1992) / Seider Eq. 19.15–19.18 Cubic Fit</option>
+                  <option value="epa_eq_1_19">U.S. EPA Cost Manual Eq. 1.19</option>
+                </select>
+              </div>
+
+              <label className="checkbox-row">
+                <input
+                  id="in-credit-prescrub"
+                  type="checkbox"
+                  checked={
+                    !!(
+                      project.credit_upstream_hcl_prescrub ||
+                      project.input.credit_upstream_hcl_prescrub
+                    )
+                  }
+                  onChange={(e) =>
+                    patch({ credit_upstream_hcl_prescrub: e.target.checked })
+                  }
+                />
+                <span>Credit Stage 1/2 Upstream HCl Pre-Scrubbing</span>
+              </label>
             </div>
-            <input
-              id="in-venturi-vel"
-              type="range"
-              min={35}
-              max={105}
-              step={1}
-              value={project.input.venturi_throat_velocity_m_s}
-              onChange={(e) =>
-                patchInput({
-                  venturi_throat_velocity_m_s: parseFloat(e.target.value),
-                })
-              }
-            />
-          </div>
-
-          <div className="control">
-            <div className="control-row">
-              <label htmlFor="in-venturi-lg">Venturi L/G Ratio</label>
-              <span className="control-val">
-                {project.input.venturi_lg_ratio.toFixed(4)}
-              </span>
-            </div>
-            <input
-              id="in-venturi-lg"
-              type="range"
-              min={0.0005}
-              max={0.003}
-              step={0.0001}
-              value={project.input.venturi_lg_ratio}
-              onChange={(e) =>
-                patchInput({ venturi_lg_ratio: parseFloat(e.target.value) })
-              }
-            />
-          </div>
-
-          <div className="control">
-            <div className="control-row">
-              <label htmlFor="in-hcl-target">Target HCl Removal</label>
-              <span className="control-val">
-                {(project.input.target_hcl_removal * 100).toFixed(1)}%
-              </span>
-            </div>
-            <input
-              id="in-hcl-target"
-              type="range"
-              min={80}
-              max={99.5}
-              step={0.5}
-              value={project.input.target_hcl_removal * 100}
-              onChange={(e) =>
-                patchInput({
-                  target_hcl_removal: parseFloat(e.target.value) / 100,
-                })
-              }
-            />
-          </div>
-
-          <div className="control">
-            <div className="control-row">
-              <label htmlFor="in-kiln-draft">Target Kiln Draft (<span className="unit-literal">inWC</span>)</label>
-              <span className="control-val">
-                {project.input.target_kiln_draft_in_wc.toFixed(3)} inWC
-              </span>
-            </div>
-            <input
-              id="in-kiln-draft"
-              type="range"
-              min={-0.3}
-              max={-0.01}
-              step={0.005}
-              value={project.input.target_kiln_draft_in_wc}
-              onChange={(e) =>
-                patchInput({
-                  target_kiln_draft_in_wc: parseFloat(e.target.value),
-                })
-              }
-            />
-          </div>
-
-          <div className="control">
-            <div className="control-row">
-              <label htmlFor="in-compressor-scfm">Shop Air Compressor</label>
-              <span className="control-val">
-                {project.shop_compressor_scfm.toFixed(0)} SCFM
-              </span>
-            </div>
-            <input
-              id="in-compressor-scfm"
-              type="range"
-              min={5}
-              max={40}
-              step={1}
-              value={project.shop_compressor_scfm}
-              onChange={(e) =>
-                patch({ shop_compressor_scfm: parseFloat(e.target.value) })
-              }
-            />
-          </div>
-
-          <div className="control">
-            <div className="control-row">
-              <label htmlFor="in-packing-void">Packing Voidage</label>
-              <span className="control-val">
-                {project.input.packing_voidage.toFixed(2)}
-              </span>
-            </div>
-            <input
-              id="in-packing-void"
-              type="range"
-              min={0.65}
-              max={0.95}
-              step={0.01}
-              value={project.input.packing_voidage}
-              onChange={(e) =>
-                patchInput({ packing_voidage: parseFloat(e.target.value) })
-              }
-            />
-          </div>
-
-          <div className="control">
-            <div className="control-row">
-              <label htmlFor="in-packing-diam">Packing Size</label>
-              <span className="control-val">
-                {mToIn(project.input.packing_diameter_m || 0.0254).toFixed(2)}&quot;
-              </span>
-            </div>
-            <input
-              id="in-packing-diam"
-              type="range"
-              min={0.5}
-              max={2.0}
-              step={0.125}
-              value={mToIn(project.input.packing_diameter_m || 0.0254)}
-              onChange={(e) =>
-                patchInput({
-                  packing_diameter_m: parseFloat(e.target.value) * 0.0254,
-                })
-              }
-            />
-          </div>
-
-          <label className="checkbox-row">
-            <input
-              id="in-snap-cots"
-              type="checkbox"
-              checked={project.snap_to_cots}
-              onChange={(e) => patch({ snap_to_cots: e.target.checked })}
-            />
-            <span>Snap Vessels to Standard COTS Pipe Sizes</span>
-          </label>
-
-          <div className="control">
-            <label htmlFor="in-venturi-atomization">Stage 2 Atomization Basis</label>
-            <select
-              id="in-venturi-atomization"
-              value={
-                project.venturi_atomization_mode ||
-                project.input.venturi_atomization_mode ||
-                ""
-              }
-              onChange={(e) => patch({ venturi_atomization_mode: e.target.value })}
-            >
-              <option value="">
-                Auto / Passive Throat Gas-Shear (Nukiyama–Tanasawa Default)
-              </option>
-              <option value="passive_throat_shear">
-                Passive Throat Gas-Shear (Nukiyama–Tanasawa @ 184°F · 15 PSI Open Ports)
-              </option>
-              <option value="twin_fluid_air">
-                Twin-Fluid Air-Atomizing (80 µm @ ALR 0.08 · 100%-Duty Air)
-              </option>
-              <option value="fine_hydraulic_fog">
-                Fine Hydraulic Fog (50 µm @ ≥80 PSI · High Plugging Risk)
-              </option>
-            </select>
-          </div>
-
-          <div className="control">
-            <label htmlFor="in-absorber-htu">Stage 3 Absorber HTU Basis</label>
-            <select
-              id="in-absorber-htu"
-              value={
-                project.absorber_htu_basis ||
-                project.input.absorber_htu_basis ||
-                "onda_central"
-              }
-              onChange={(e) => patch({ absorber_htu_basis: e.target.value })}
-            >
-              <option value="onda_central">
-                Onda (1968) Central HTU @ Hot Sump (iPP 30.5 mN/m)
-              </option>
-              <option value="onda_plus30">
-                Onda (1968) +30% Conservative Maldistribution Bound
-              </option>
-              <option value="billet_schultes_1999">
-                Billet &amp; Schultes (1999) Size-Specific PP Pall / Raschig
-              </option>
-              <option value="empirical_cornell">
-                Cornell, Knapp &amp; Fair (1960) / Bolles &amp; Fair (1982) Gas-Film HTU
-              </option>
-            </select>
-          </div>
-
-          <div className="control">
-            <label htmlFor="in-flooding-corr">Stage 3 Flooding Correlation</label>
-            <select
-              id="in-flooding-corr"
-              value={
-                (project.flooding_correlation ||
-                  project.input.flooding_correlation ||
-                  "leva_1992") === "turton_leva"
-                  ? "leva_1992"
-                  : project.flooding_correlation ||
-                    project.input.flooding_correlation ||
-                    "leva_1992"
-              }
-              onChange={(e) => patch({ flooding_correlation: e.target.value })}
-            >
-              <option value="leva_1992">Leva (1992) / Seider Eq. 19.15–19.18 Cubic Fit</option>
-              <option value="epa_eq_1_19">U.S. EPA Cost Manual Eq. 1.19</option>
-            </select>
-          </div>
-
-          <label className="checkbox-row">
-            <input
-              id="in-credit-prescrub"
-              type="checkbox"
-              checked={
-                !!(
-                  project.credit_upstream_hcl_prescrub ||
-                  project.input.credit_upstream_hcl_prescrub
-                )
-              }
-              onChange={(e) =>
-                patch({ credit_upstream_hcl_prescrub: e.target.checked })
-              }
-            />
-            <span>Credit Stage 1/2 Upstream HCl Pre-Scrubbing</span>
-          </label>
-        </div>
+          );
+        })()}
       </details>
     </aside>
   );

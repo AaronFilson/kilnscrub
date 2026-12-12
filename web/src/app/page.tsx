@@ -247,6 +247,11 @@ export default function KilnScrubDashboard() {
         include_silencer: false,
         include_plume_diluter: false,
         available_voltage: 0,
+        input: {
+          ...project.input,
+          ambient_pressure_pa: 101325,
+          ambient_temp_k: 293.15,
+        },
       })
     );
     showToast("Applied Off-Grid Local Ceramic Mode (0 W · Nairobi)");
@@ -270,6 +275,11 @@ export default function KilnScrubDashboard() {
         include_silencer: false,
         include_plume_diluter: false,
         available_voltage: 0,
+        input: {
+          ...project.input,
+          ambient_pressure_pa: 101325,
+          ambient_temp_k: 293.15,
+        },
       })
     );
     showToast("Applied Off-Grid 60 psig Certified Steam-Jet Mode (0 W)");

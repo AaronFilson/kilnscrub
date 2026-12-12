@@ -477,5 +477,104 @@ describe("Live kilnscrub Binary E2E Decision-Tree Walkthrough", () => {
     const evLagos = await evalOK(lagos, "Global Hub: Lagos PKS+Kanwa after Highland");
     assert.equal(evLagos.project.ambient_winter_f, 78);
     assert.equal(evLagos.urban.plume.visible_plume_risk, "low");
+
+    // 5. UI adjustment transitions under new strict models:
+    //    - Salt rate + packet interval -> firing duration clamp -> vapor mode toggle -> CAD export & Global Hubs
+    //    - 8" modular Uniseal bundle option
+    //    - Dry-fan eductor + Cornell, Knapp & Fair (1960) HTU basis
+    //    - Regional altitude switch after 93.8 kPa Bourry / Fast-Fire preset
+    let saltAdj = reconcileProject({
+      ...refProject,
+      input: {
+        ...refProject.input,
+        salt_rate_lbs_per_hr: 4.0,
+        salt_charge_interval_min: 15,
+        salt_charge_mass_lbs: 1.0,
+      },
+    });
+    await evalOK(saltAdj, "Salt rate 4.0 + 15-min interval");
+
+    let saltShortFire = reconcileProject({
+      ...saltAdj,
+      salting_hours: 6.0,
+      firing_duration_hours: 3.0,
+    });
+    const evShortFire = await evalOK(saltShortFire, "Salting window clamped to 3 hr firing");
+    assert.equal(evShortFire.project.salting_hours, 3.0);
+
+    let cleanAfterSalt = reconcileProject({ ...saltAdj, vapor_glaze_mode: "none" });
+    await evalOK(cleanAfterSalt, "Clean mode after custom salt schedule");
+    const stlCleanRes = await fetch(`${baseURL}/api/export?format=stl`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cleanAfterSalt.input),
+    });
+    assert.equal(stlCleanRes.status, 200);
+
+    let backToSalt = reconcileProject({ ...cleanAfterSalt, vapor_glaze_mode: "salt" });
+    await evalOK(backToSalt, "Round-trip back to salt mode");
+
+    let lagosAfterSalt = reconcileProject({
+      ...saltAdj,
+      build_path: "local_ceramic_masonry",
+      zero_electricity: true,
+      available_voltage: 0,
+      vapor_glaze_mode: "salt",
+      local_region: "lagos_accra",
+      local_alkali: "trona_kanwa",
+      local_draft_mode: "steam_ejector_subsonic",
+      local_boiler_source: "dedicated_hearth",
+      local_pump_mode: "manual_treadle",
+      local_afterburner: true,
+      ambient_winter_f: 78,
+      input: {
+        ...saltAdj.input,
+        fuel_type: "biomass_ag_salt",
+        salt_rate_lbs_per_hr: 1.5,
+        ambient_pressure_pa: 101325,
+        ambient_temp_k: 293.15,
+      },
+    });
+    await evalOK(lagosAfterSalt, "Lagos Global Hub after custom salt rate + packet interval");
+
+    const pipe8Proj = reconcileProject({
+      ...refProject,
+      packed_bed_layout: "parallel_manifold",
+      parallel_pipe_size_in: 8,
+      packing_media_option: "diy_ceramic_rings",
+    });
+    const evPipe8 = await evalOK(pipe8Proj, "8-inch modular Uniseal bundle");
+    assert.equal(evPipe8.architecture_options.parallel_bed.pipe_nominal_in, 8);
+
+    const edOnda = await evalOK(
+      reconcileProject({
+        ...refProject,
+        stage_alignment: "eductor_dry_fan",
+        absorber_htu_basis: "onda_central",
+      }),
+      "Eductor + Onda central"
+    );
+    const edCornell = await evalOK(
+      reconcileProject({
+        ...refProject,
+        stage_alignment: "eductor_dry_fan",
+        absorber_htu_basis: "empirical_cornell",
+      }),
+      "Eductor + Cornell 1960"
+    );
+    assert.notEqual(edCornell.design.packed_bed.htu_m, edOnda.design.packed_bed.htu_m);
+
+    const bourry = presets.find((p) => p.id === "bourry_wood_20").project;
+    const cuscoFromBourry = reconcileProject({
+      ...bourry,
+      local_region: "cusco_andes",
+      input: {
+        ...bourry.input,
+        ambient_pressure_pa: 101325,
+        ambient_temp_k: 293.15,
+      },
+    });
+    const evCuscoFromBourry = await evalOK(cuscoFromBourry, "Cusco 3,400m after Bourry 93.8 kPa preset");
+    assert.ok(Math.abs(evCuscoFromBourry.frugal.ambient_pressure_kpa - 66.8) < 1.0);
   });
 });

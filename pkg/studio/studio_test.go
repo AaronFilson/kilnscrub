@@ -4796,3 +4796,36 @@ func TestEductorStage2AerosolAndJetlagPAEPlume(t *testing.T) {
 		t.Errorf("calm-wind JETLAG-PAE = (x=%.3f m, z=%.2f m), want x=0 and z >= 15.0 m", xCalm, zCalm)
 	}
 }
+
+func TestEductorHonorsAllAbsorberHTUBases(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+	baseProj := DefaultProject()
+	baseProj.StageAlignment = StageAlignmentEductorDryFan
+
+	htuByBasis := make(map[string]float64)
+	for _, basis := range []string{
+		model.AbsorberHTUOndaCentral,
+		model.AbsorberHTUOndaPlus30,
+		model.AbsorberHTUBilletSchultes,
+		model.AbsorberHTUEmpiricalCornell,
+	} {
+		p := baseProj
+		p.AbsorberHTUBasis = basis
+		ev, err := eval.Evaluate(p)
+		if err != nil {
+			t.Fatalf("eductor evaluate (%s): %v", basis, err)
+		}
+		if ev.Design.PackedBed.HTUBasis != basis {
+			t.Errorf("HTUBasis = %q, want %q", ev.Design.PackedBed.HTUBasis, basis)
+		}
+		htu := float64(ev.Design.PackedBed.HTU)
+		if !(htu > 0.05 && htu < 5.0) {
+			t.Errorf("eductor HTU (%s) = %.4f m out of physical bounds", basis, htu)
+		}
+		htuByBasis[basis] = htu
+	}
+	if math.Abs(htuByBasis[model.AbsorberHTUEmpiricalCornell]-htuByBasis[model.AbsorberHTUOndaCentral]) < 1e-4 {
+		t.Errorf("expected eductor Cornell HTU (%.4f m) to differ from Onda central HTU (%.4f m)",
+			htuByBasis[model.AbsorberHTUEmpiricalCornell], htuByBasis[model.AbsorberHTUOndaCentral])
+	}
+}
