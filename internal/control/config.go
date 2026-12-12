@@ -107,6 +107,9 @@ func (s SimHALConfig) Validate() error {
 	if !isFinite(s.MaxWaterFlowGPM) || s.MaxWaterFlowGPM <= 0 {
 		return fmt.Errorf("max_water_flow_gpm must be finite and > 0, got %v", s.MaxWaterFlowGPM)
 	}
+	if !isFinite(s.PrimaryUnvalvedFlowGPM) || s.PrimaryUnvalvedFlowGPM < 0 || s.PrimaryUnvalvedFlowGPM > s.MaxWaterFlowGPM {
+		return fmt.Errorf("primary_unvalved_flow_gpm must be finite and in [0, max_water_flow_gpm], got %v", s.PrimaryUnvalvedFlowGPM)
+	}
 	if !isFinite(s.NominalWaterFlowGPM) || s.NominalWaterFlowGPM <= 0 || s.NominalWaterFlowGPM > s.MaxWaterFlowGPM {
 		return fmt.Errorf("nominal_water_flow_gpm must be finite and in (0, max_water_flow_gpm], got %v", s.NominalWaterFlowGPM)
 	}
@@ -130,6 +133,11 @@ func (s SimHALConfig) Validate() error {
 	}
 	if s.AutoStepInterval < 0 {
 		return fmt.Errorf("auto_step_interval_ns must be >= 0, got %v", s.AutoStepInterval)
+	}
+	if s.KilnInput != nil {
+		if err := s.KilnInput.Validate(); err != nil {
+			return fmt.Errorf("kiln_input: %w", err)
+		}
 	}
 	return nil
 }

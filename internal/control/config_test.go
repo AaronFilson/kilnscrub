@@ -31,11 +31,14 @@ func TestLoadExampleDaemonConfig(t *testing.T) {
 	if cfg.Modbus.Registers.OutputScale != 10000 {
 		t.Fatalf("example modbus output_scale = %d, want 10000", cfg.Modbus.Registers.OutputScale)
 	}
-	if math.Abs(cfg.Control.QuenchSetpoint.Fahrenheit()-188.0) > 1e-4 {
-		t.Fatalf("example control quench_setpoint = %.2f F, want 188.0 F", cfg.Control.QuenchSetpoint.Fahrenheit())
+	wantSetpointF := cfg.Control.DesignAdiabaticSatTempK.Fahrenheit() + 4.0
+	if math.Abs(cfg.Control.QuenchSetpoint.Fahrenheit()-wantSetpointF) > 0.05 {
+		t.Fatalf("example control quench_setpoint = %.2f F, want T_sat+4 = %.2f F",
+			cfg.Control.QuenchSetpoint.Fahrenheit(), wantSetpointF)
 	}
-	if math.Abs(cfg.Sim.BaselineQuenchTemp.Fahrenheit()-188.0) > 1e-4 {
-		t.Fatalf("example sim baseline_quench_temp = %.2f F, want 188.0 F", cfg.Sim.BaselineQuenchTemp.Fahrenheit())
+	if math.Abs(cfg.Sim.BaselineQuenchTemp.Fahrenheit()-wantSetpointF) > 0.05 {
+		t.Fatalf("example sim baseline_quench_temp = %.2f F, want %.2f F",
+			cfg.Sim.BaselineQuenchTemp.Fahrenheit(), wantSetpointF)
 	}
 }
 

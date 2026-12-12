@@ -24,7 +24,7 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
 
     // Switch Guided Setup <-> All Controls mode.
     cy.contains("button", "All Controls").click();
-    cy.get("#in-studio-name").should("be.visible");
+    cy.get("#in-studio-name").scrollIntoView().should("be.visible");
     cy.get("#in-blower-drive").scrollIntoView().should("be.visible");
     cy.contains("button", "Guided Setup").scrollIntoView().click();
   });
@@ -33,7 +33,7 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
     // 1. Pro Deluxe unlocks eco upgrades & disables parallel_manifold.
     cy.get('[data-build-path="custom_fab_deluxe"]').click();
     cy.waitForEvalOK();
-    cy.get("#panel-deluxe-eco-settings").should("be.visible");
+    cy.get("#panel-deluxe-eco-settings").scrollIntoView().should("be.visible");
     cy.get("#in-deluxe-condensing").check();
     cy.waitForEvalOK();
     cy.get("#in-deluxe-var-throat").check();
@@ -51,11 +51,13 @@ describe("kilnscrub End-to-End Decision Trees & UX Suite", () => {
     cy.get('[data-venturi-layout="parallel_mini_venturis"]').should("be.disabled");
     cy.get("#in-deluxe-var-throat").should("be.disabled").and("not.be.checked");
 
-    // 2. Budget DIY Quick Profile enables No-Weld + 4" Uniseal + Air-Atomize + DIY Rings.
+    // 2. Budget DIY Quick Profile enables No-Weld + 4" Uniseal + Radial VFD + DIY Rings (excludes compressor_air_atomize).
     cy.get("#btn-apply-budget-combo").click();
     cy.waitForEvalOK();
     cy.get('[data-build-path="cots_no_weld"]').should("have.class", "active");
-    cy.get("#in-blower-drive").should("have.value", "compressor_air_atomize");
+    cy.get("#in-blower-drive")
+      .should("not.have.value", "compressor_air_atomize")
+      .and("have.value", "industrial_radial_vfd");
   });
 
   it("Tree B: Fuel Stoichiometry x Vapor Glaze modes (Coal, Peat, PKS, Wood, Gas)", () => {

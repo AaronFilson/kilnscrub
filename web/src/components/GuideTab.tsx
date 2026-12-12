@@ -422,9 +422,13 @@ export function GuideTab({
                 </div>
                 <div style={{ fontWeight: 700, fontSize: 13 }}>
                   ~{fmt(urban.plume.bare_plume_length_ft, 0)} ft bare
-                  {!project.zero_electricity
-                    ? ` → ~${fmt(urban.plume.diluted_plume_length_ft, 0)} ft diluted`
-                    : " (passive chimney)"}
+                  {project.zero_electricity
+                    ? " (passive chimney)"
+                    : project.include_plume_diluter
+                      ? (urban.plume.diluted_plume_height_ft ?? 0) > 0
+                        ? ` → ~${fmt(urban.plume.diluted_plume_length_ft, 0)} ft × ${fmt(urban.plume.diluted_plume_height_ft, 0)} ft H diluted`
+                        : ` → ~${fmt(urban.plume.diluted_plume_length_ft, 0)} ft diluted`
+                      : ""}
                 </div>
                 <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{urban.plume.summary}</div>
               </div>

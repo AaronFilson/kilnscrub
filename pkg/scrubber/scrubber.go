@@ -21,11 +21,17 @@ func NewDesigner() *Designer {
 
 // Combustion & kiln firing stoichiometry constants.
 const (
-	// Reference studio ceramic kiln peak firing heat load (~18,400 BTU/hr per cu.ft. at 2400 F).
-	refHeatLoadWattsPerCuFt = 5400.0
+	// Reference studio hard-brick ceramic kiln peak firing heat load (~18,425 BTU/hr per cu.ft. at 2400 F;
+	// Ward Burner Systems Cone 10 kiln sizing tables; soft brick = 4100 W/ft^3, ceramic fiber = 2930 W/ft^3
+	// via DesignInput.EffectiveHeatLoadWattsPerCuFt).
+	refHeatLoadWattsPerCuFt = model.RefHardBrickWattsPerCuFt
 
 	// Wood combustion (seasoned hardwood, ~15% moisture as-fired, dry formula C1 H1.44 O0.66):
-	// Dry unit MW = 24.022 g/mol C; as-fired (15% H2O) = 28.261 g/mol C; LHV_as_fired = 16.0 MJ/kg.
+	// Dry unit MW = 24.022 g/mol C; as-fired (15% H2O) = 28.261 g/mol C; LHV_as_fired ~ 15.6-16.0 MJ/kg
+	// (Krajnc 2015, FAO Wood Fuels Handbook, §4 text: 18.73 MJ/kg average net calorific value of billets
+	// and chopped/split logs on a dry basis -> ~15.6 MJ/kg at 15% moisture, and Table 4.3 for dry elemental
+	// composition; USDA Forest Products Laboratory Wood Handbook FPL-GTR-282 Ch. 19; Ragland et al. 1991,
+	// Bioresour. Technol. 37:161-168).
 	woodEnergyJPerMolC  = 16.0e6 * 0.028261 // ~452,176 J per mol carbon burned
 	woodStoichO2PerMolC = 1.03              // 1 + 1.44/4 - 0.66/2
 	woodCombH2OPerMolC  = 0.72              // 1.44 / 2
@@ -67,7 +73,13 @@ const (
 
 	// Salt volatilization stoichiometry: 2 NaCl + H2O + SiO2 -> Na2SiO3 + 2 HCl (1 mol HCl per mol NaCl).
 	naclMWKgPerMol = 0.0584428
+	hclMWKgPerMol  = 0.0364609
 )
+
+// StudioSaltKilnResearchNote summarizes the physical basis and uncertainty bounds of the studio
+// salt-kiln chlorine partition (NIST-JANAF equilibria, Wang & Glarborg 2018 residence-time kinetics,
+// and Dungworth & Cromwell 2006 SEM-EDS glaze mass balance; regulatory exemptions 40 CFR 63.11444 / UK PG 3/02).
+const StudioSaltKilnResearchNote = "Seasoned studio salt-kiln chlorine split (~3-13% HCl / 87-97% submicron NaCl fume; ~15-25%+ HCl on unseasoned new firebrick) is bounded by NIST-JANAF Na2Si2O5(l) equilibria, ~1.5 s residence-time product-layer diffusion kinetics (Wang, Glarborg et al. 2018, Energy & Fuels 32:3566), and SEM-EDS glaze mass balance (Dungworth & Cromwell 2006); audited EPA Method 26A studio tests are absent (40 CFR 63.11444 exemption), so field verification of sump pH reserve and Stage 2 throat dP is recommended."
 
 // Exact reference firing temperature rise from 20 C (68 F / 293.15 K) to 2400 F (1588.7056 K).
 var refPeakDeltaTK = float64(model.FahrenheitToKelvin(2400.0)) - 293.15
@@ -108,6 +120,13 @@ func FastFireThermalMultiplier(input model.DesignInput) float64 {
 	return mult
 }
 
+// ComputeInletFlueGas derives the kiln exit gas composition, molar flow, and thermophysical
+// state from firing volume, temperature, fuel type, excess air, firing speed, and salt rate.
+func ComputeInletFlueGas(input model.DesignInput) (model.GasComposition, error) {
+	gas, _, err := computeInletFlueGas(input)
+	return gas, err
+}
+
 // computeInletFlueGas derives kiln exit gas composition, molar flow, and thermophysical state
 // from firing volume, temperature, fuel type, excess air, firing speed, and salt introduction rate.
 func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []string, error) {
@@ -128,7 +147,8 @@ func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []strin
 		tempScale = 1.80
 	}
 	fastFireMult := FastFireThermalMultiplier(input)
-	thermalWatts := input.KilnVolumeCuFt * refHeatLoadWattsPerCuFt * tempScale * fastFireMult
+	heatLoadWCuFt := input.EffectiveHeatLoadWattsPerCuFt()
+	thermalWatts := input.KilnVolumeCuFt * heatLoadWCuFt * tempScale * fastFireMult
 	if fastFireMult > 1.05 {
 		warnings = append(warnings, fmt.Sprintf("FAST-FIRE THERMAL LOAD SCALING (%.1f-hr firing to %.0f F -> %.2fx burn rate = %.1f kW): Shortening firing duration requires %.2fx higher hourly fuel & combustion-gas throughput, increasing evaporative quench water demand and blower capacity proportionally.",
 			input.FiringDurationHours, input.PeakExitTempF, fastFireMult, thermalWatts/1000.0, fastFireMult))
@@ -186,11 +206,37 @@ func computeInletFlueGas(input model.DesignInput) (model.GasComposition, []strin
 		return model.GasComposition{}, nil, fmt.Errorf("unsupported fuel type %q", fuel)
 	}
 
+	saltRate := input.EffectiveSaltRateLbsPerHr()
+	fHCl, fFume, fRetained := input.EffectiveChlorineSplit()
 	var nHCl float64
-	if input.SaltRateLbsPerHr > 0 {
-		nHCl = float64(model.LbsPerHrToKgPerSec(input.SaltRateLbsPerHr)) / naclMWKgPerMol
+	if saltRate > 0 {
+		totalSaltMolS := float64(model.LbsPerHrToKgPerSec(saltRate)) / naclMWKgPerMol
+		nHCl = totalSaltMolS * fHCl
+		if fHCl < 0.999 {
+			schedNote := ""
+			if input.TotalSaltLbs > 0 || input.SaltingWindowHours > 0 || input.SaltingStartCone != "" {
+				conePart := ""
+				if input.SaltingStartCone != "" {
+					conePart = " starting at " + input.SaltingStartCone
+				}
+				schedNote = fmt.Sprintf(" [%.1f lbs total over %.1f hr salting window%s]",
+					input.EffectiveTotalSaltLbs(model.DefaultSaltingWindowHours),
+					input.EffectiveSaltingWindowHours(model.DefaultSaltingWindowHours),
+					conePart)
+			}
+			warnings = append(warnings, fmt.Sprintf("CHLORINE PARTITIONING ACTIVE (%.2f lbs/hr NaCl salting-window time-avg%s -> %.0f%% HCl gas / %.0f%% NaCl fume / %.0f%% kiln-retained): %.0f%% of introduced salt enters Stage 2 as condensable submicron NaCl aerosol while %.0f%% enters Stage 3 as HCl gas.",
+				saltRate, schedNote, fHCl*100.0, fFume*100.0, fRetained*100.0, fFume*100.0, fHCl*100.0))
+		}
+		if fHCl < 0.50 {
+			warnings = append(warnings, fmt.Sprintf("ALKALI UNDER-STOCKING CAUTION (SaltToHClFraction=%.2f < 0.50): Fresh unseasoned firebrick or wet steam firings can convert 15-25%%+ of NaCl into HCl (vs 4-10%% in seasoned kilns) — stage >=75%%-100%% stoichiometric NaHCO3 reserve on site so sump pH never drops below 7.5!",
+				fHCl))
+		}
+		if input.SaltChargeMassLbs > 0 && input.SaltChargeIntervalMin > 0 {
+			warnings = append(warnings, fmt.Sprintf("BATCH SALT CHARGING SCHEDULE (%.2f lbs NaCl every %.0f min = %.2f lbs/hr time-avg): Transient HCl concentration spikes 2-3x during the first 2-4 min after each salt packet — divide charges into smaller, more frequent scoops to limit peak stack HCl.",
+				input.SaltChargeMassLbs, input.SaltChargeIntervalMin, saltRate))
+		}
 		if fuel == model.FuelWood || fuel == model.FuelGas || fuel == model.FuelCoal || fuel == model.FuelPeat || fuel == model.FuelBiomassAg {
-			warnings = append(warnings, fmt.Sprintf("Non-salt fuel %q specified with salt_rate=%.2f lbs/hr; HCl loading is conservatively included in absorber sizing.", fuel, input.SaltRateLbsPerHr))
+			warnings = append(warnings, fmt.Sprintf("Non-salt fuel %q specified with salt_rate=%.2f lbs/hr; HCl loading is conservatively included in absorber sizing.", fuel, saltRate))
 		}
 	}
 
@@ -244,7 +290,7 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 	}
 
 	// Stage 1: 316L SS Adiabatic Spray Quench Tower.
-	quenchedGas, quenchRes, err := thermo.SolveAdiabaticQuench(inletGas, input.SprayWaterTempK, input.AmbientPressurePa)
+	quenchedGas, quenchRes, err := thermo.SolveAdiabaticQuenchWithMode(inletGas, input.SprayWaterTempK, input.AmbientPressurePa, input.QuenchSprayMode)
 	if err != nil {
 		return model.ScrubberDesign{}, fmt.Errorf("stage 1 quench: %w", err)
 	}
@@ -295,15 +341,31 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 	if venturiRes.ThroatVelocity < 50.0 || venturiRes.ThroatVelocity > 90.0 {
 		warnings = append(warnings, fmt.Sprintf("Venturi throat velocity (%.1f m/s) is outside the recommended studio range of 50-90 m/s.", venturiRes.ThroatVelocity))
 	}
+	if venturiRes.AtomizationMode == model.VenturiAtomizationFineHydraulicFog {
+		warnings = append(warnings, "FINE HYDRAULIC FOG PLUGGING CAUTION (fine_hydraulic_fog ~50 um): Achieving ~50 um droplets hydraulically requires >=150-500 PSI clean-water feed through <0.5 mm pin-orifices (Lefebvre 1989; Jasuja 1979), which plug rapidly on recirculated wood-ash/salt brine — prefer passive_throat_shear (15 PSI open radial-jet throat nozzles sheared by throat gas) for recirculating sumps.")
+	}
 	if packedRes.PercentOfFlood > 70.0 {
 		warnings = append(warnings, fmt.Sprintf("Packed-bed superficial velocity is %.1f%% of flooding (approaching 75%% upper design limit).", packedRes.PercentOfFlood))
 	}
-	if quenchRes.TotalSprayWaterGPM < 0.50 {
-		warnings = append(warnings, fmt.Sprintf("Total quench spray water (%.2f GPM) is near the 0.25 GPM minimum-flow interlock threshold.", quenchRes.TotalSprayWaterGPM))
+	if packedRes.FloodingValidityWarning != "" {
+		warnings = append(warnings, packedRes.FloodingValidityWarning)
+	}
+	if packedRes.ColumnToPackingRatio > 0 && packedRes.ColumnToPackingRatio < 15.0 {
+		warnings = append(warnings, fmt.Sprintf("COLUMN-TO-PACKING MALDISTRIBUTION WARNING (D/d_p = %.1f < 15, Perry's Sec. 14 / Strigle): %.1f\" column ID over %.2f\" packing risks wall-channeling liquid maldistribution (Onda +30%% maldistribution band raises salting-window HCl outlet from %.1f to %.1f ppm) — install a multi-point calibrated orifice spray distributor + wall wiper ring or step down to 5/8\" (16 mm) Pall rings.",
+			packedRes.ColumnToPackingRatio, packedRes.ColumnDiameter.Inches(), packedRes.PackingDiameter.Inches(),
+			packedRes.HClOutletCentralPPM, packedRes.HClOutletPlus30PPM))
+	}
+	if quenchRes.TotalSprayWaterGPM < quenchRes.SprayHardware.SoftwareTripGPM*1.25 {
+		warnings = append(warnings, fmt.Sprintf("Nominal quench spray water (%.2f GPM) has thin margin above the %.2f GPM software low-flow interlock (header max %.2f GPM, mode=%s).",
+			quenchRes.TotalSprayWaterGPM, quenchRes.SprayHardware.SoftwareTripGPM, quenchRes.SprayHardware.HeaderCapacityGPM, quenchRes.SprayHardware.SprayMode))
 	}
 	if packedRes.SO2InletPPM > 10.0 {
 		warnings = append(warnings, fmt.Sprintf("SULFUR / H2SO4 DEW POINT (%.0f ppm SO2 in -> %.0f ppm out, %.1f%% capture): ~1.5%% SO2->SO3 oxidation raises the sulfuric-acid dew point to ~%.0f F (vs 184 F water/HCl) — protect pre-quench flues with refractory masonry or ceramic coating and neutralize sulfite/bisulfite in an alkaline pH 7.5-8.5 sump.",
 			packedRes.SO2InletPPM, packedRes.SO2OutletPPM, packedRes.SO2RemovalEfficiency*100.0, packedRes.SulfurAcidDewPointF))
+		if input.SumpPHTarget < 7.5 {
+			warnings = append(warnings, fmt.Sprintf("SO2 LOW-PH EQUILIBRIUM PINCH WARNING (SumpPHTarget=%.1f < 7.5, Goldberg & Parker 1985): At ~184 F hot-sump conditions (H_SO2=0.213 M/atm, pKa2=7.54), bisulfite HSO3- exerts high equilibrium SO2 back-pressure below pH 7.2 (210+ ppmv at pH 6.0) — maintain sump pH >= 7.8-8.2 for effective SO2 scrubbing!",
+				input.SumpPHTarget))
+		}
 	}
 	if model.IsSolidDirtyFuel(input.FuelType) {
 		warnings = append(warnings, fmt.Sprintf("TAR & HEAVY FLY-ASH FOULING GUARD (%s): Coal, peat/turf, and ag-biomass emit sticky phenolic/coal tars and 8-20%% fly ash that plug fine packing — install a hot (>750 C) secondary-air masonry smoke-burner/afterburner throat ahead of Stage 1 and skim tar/ash from Sump Pool #1.", input.FuelType))
@@ -319,16 +381,50 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 			blowerRes.ColdStartupShaftPowerHP, blowerRes.ShaftPowerHP, blowerRes.RecommendedMotorHP))
 	}
 
+	emissions := ComputeStackEmissionsSummary(input, quenchedGas, outletGas, venturiRes, packedRes)
+
 	notes := []string{
 		fmt.Sprintf("Material boundary: Stage 1 Quench & Stage 2 Venturi fabricated in %s; Stage 3 Absorber in %s (protected by 200 F bypass interlock).", quenchRes.Material, packedRes.Material),
-		fmt.Sprintf("Quench cools %.0f F flue gas to %.1f F adiabatic saturation (evaporating %.2f GPM, spraying %.2f GPM at %.1fx overspray).",
-			input.PeakExitTempF, quenchRes.OutletTemp.Fahrenheit(), quenchRes.EvaporatedWaterGPM, quenchRes.TotalSprayWaterGPM, quenchRes.OversprayFactor),
-		fmt.Sprintf("Venturi achieves d50 = %.2f um (NaCl fume) / %.2f um (mineral ash) / %.2f um (hydrophobic wood-smoke soot, f=0.25 -> %.1f%% smoke PM2.5 capture) at %.1f inWC pressure drop.",
-			venturiRes.CutDiameterD50Microns, venturiRes.WoodAshCutDiameterD50Microns, venturiRes.WoodSmokeCutDiameterD50Microns, venturiRes.OverallWoodSmokePM25Efficiency*100.0, venturiRes.PressureDropInWC),
-		fmt.Sprintf("Packed bed operates at %.1f%% of Eckert flooding with %.2f%% HCl removal (%.2f kg/hr NaHCO3 at pH %.1f).",
-			packedRes.PercentOfFlood, packedRes.HClRemovalEfficiency*100.0, packedRes.NaHCO3ConsumptionKgPerHr, packedRes.SumpPH),
-		fmt.Sprintf("ID Blower delivers %.0f ACFM at %.2f inWC total static pressure (%.2f shaft HP -> %.2f HP NEMA motor).",
-			blowerRes.FlowACFM, blowerRes.TotalStaticPressureInWC, blowerRes.ShaftPowerHP, blowerRes.RecommendedMotorHP),
+		fmt.Sprintf("Quench cools %.0f F flue gas to %.1f F adiabatic saturation (evaporating %.2f GPM; mode=%s header %.2f GPM max, %.2f GPM floor, %.2f GPM software trip / %s).",
+			input.PeakExitTempF, quenchRes.OutletTemp.Fahrenheit(), quenchRes.EvaporatedWaterGPM,
+			quenchRes.SprayHardware.SprayMode, quenchRes.SprayHardware.HeaderCapacityGPM,
+			quenchRes.SprayHardware.FloorSprayGPM, quenchRes.SprayHardware.SoftwareTripGPM, quenchRes.SprayHardware.FormatSwitchShort()),
+		fmt.Sprintf("Venturi (%s, d_32=%.1f um, l_t=%.2f, u_d*=%.2f, f_film=%.0f%% -> (L/G)_core=%.5f) achieves EPA-600/2-77-172 Eq. 5-45 finite-throat d50 = %.2f um (NaCl fume: %.1f%% realistic [%.1f-%.1f%% PSD; %.1f%% zero-film Eq. 5-45 ceiling at d50=%.2f um]) / %.2f um (mineral ash: %.1f%% [%.1f%% zero-film]) / %.2f um (wood-smoke soot, Eq. 5-45 no f: %.1f%% [%.1f%% MOUDI low; %.1f%% zero-film]) at %.2f inWC pressure drop (Note: zero-film Eq. 5-45 predicts cut diameters ~20%% smaller than measured in Parker, Le & Calvert 1982 & Rudnick et al. 1986 pilot tests).",
+			venturiRes.AtomizationMode, venturiRes.DropletDiameter.Microns(), venturiRes.DimensionlessThroatLength, venturiRes.DropletAccelBeta,
+			venturiRes.WallFilmFraction*100.0, venturiRes.CoreLGRatio,
+			venturiRes.CutDiameterD50Microns, venturiRes.OverallNaClFumeEfficiency*100.0, venturiRes.NaClCaptureLowEfficiency*100.0, venturiRes.NaClCaptureHighEfficiency*100.0,
+			venturiRes.ZeroFilmNaClEfficiency*100.0, venturiRes.ZeroFilmCutDiameterD50Microns,
+			venturiRes.WoodAshCutDiameterD50Microns, venturiRes.OverallWoodAshEfficiency*100.0, venturiRes.ZeroFilmWoodAshEfficiency*100.0,
+			venturiRes.WoodSmokeCutDiameterD50Microns, venturiRes.OverallWoodSmokePM25Efficiency*100.0, venturiRes.WoodSmokeCaptureKleemanLowEfficiency*100.0, venturiRes.ZeroFilmWoodSmokeEfficiency*100.0, venturiRes.PressureDropInWC),
+		func() string {
+			preNote := ""
+			if input.CreditUpstreamHClPreScrub {
+				preNote = fmt.Sprintf("; Stage 2 unvalidated throat pre-scrub estimate ~%.0f%% credited", packedRes.UpstreamHClPreScrubEfficiency*100.0)
+			}
+			return fmt.Sprintf("Packed bed operates at %.1f%% of %s flooding (D/d_p=%.1f, liquid flux %.1f vs %.1f m^3/(m^2*h) Perry's Table 14-16 MWR, Onda a_w/a_t=%.0f%%, basis=%s, HTU=%.2f m [Billet-Schultes 1999 25mm PP Pall HTU=%.2f m]) with %.2f%% HCl removal (salting-window time-avg %.1f ppm out / %.2f g/hr; Onda central/+30%% maldistribution band %.1f-%.1f ppm%s; %.2f kg/hr NaHCO3 at pH %.1f).",
+				packedRes.PercentOfFlood, packedRes.FloodingBasis, packedRes.ColumnToPackingRatio,
+				packedRes.LiquidFluxM3M2Hr, packedRes.PerrysMWRM3M2Hr,
+				packedRes.WettedAreaFraction*100.0, packedRes.HTUBasis, float64(packedRes.HTU), float64(packedRes.HTUBilletSchultes),
+				packedRes.HClRemovalEfficiency*100.0, packedRes.HClOutletPPM, emissions.Active.HClStackGramsPerHr,
+				packedRes.HClOutletCentralPPM, packedRes.HClOutletPlus30PPM, preNote,
+				packedRes.NaHCO3ConsumptionKgPerHr, packedRes.SumpPH)
+		}(),
+		fmt.Sprintf("ID Blower delivers %.0f ACFM at %.2f inWC hot-gas static pressure (%.1f inWC standard air @ 0.075 lb/ft^3 per AMCA 210 / FE-1600; %.2f shaft HP -> %.2f HP NEMA motor).",
+			blowerRes.FlowACFM, blowerRes.TotalStaticPressureInWC, blowerRes.StandardAirStaticPressureInWC, blowerRes.ShaftPowerHP, blowerRes.RecommendedMotorHP),
+	}
+	if emissions.SaltFeedLbsPerHr > 0 {
+		notes = append(notes,
+			fmt.Sprintf("Stack mass emissions (salting-window time average, %.1f dscm/hr dry @ 20 C, 101.325 kPa): active %.0f/%.0f split -> HCl %.2f g/hr (%.1f mg/dscm, %.2f ppm wet), NaCl fume %.1f g/hr (%.0f mg/dscm [%.1f g/hr zero-film]); 90/10 bound -> HCl %.2f g/hr (%.1f mg/dscm), NaCl fume %.1f g/hr (%.0f mg/dscm); 96/4 bound -> HCl %.2f g/hr (%.1f mg/dscm), NaCl fume %.1f g/hr (%.0f mg/dscm).",
+				emissions.DryStandardFlowDSCMPerHr,
+				emissions.Active.NaClFumeFraction*100.0, emissions.Active.HClFraction*100.0,
+				emissions.Active.HClStackGramsPerHr, emissions.Active.HClStackMgPerDSCM, emissions.Active.HClStackPPM,
+				emissions.Active.NaClFumeStackGramsPerHr, emissions.Active.NaClFumeStackMgPerDSCM, emissions.Active.ZeroFilmNaClStackGramsPerHr,
+				emissions.Bound90_10.HClStackGramsPerHr, emissions.Bound90_10.HClStackMgPerDSCM,
+				emissions.Bound90_10.NaClFumeStackGramsPerHr, emissions.Bound90_10.NaClFumeStackMgPerDSCM,
+				emissions.Bound96_4.HClStackGramsPerHr, emissions.Bound96_4.HClStackMgPerDSCM,
+				emissions.Bound96_4.NaClFumeStackGramsPerHr, emissions.Bound96_4.NaClFumeStackMgPerDSCM),
+			emissions.ResearchNote,
+		)
 	}
 
 	return model.ScrubberDesign{
@@ -340,8 +436,128 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 		Venturi:     venturiRes,
 		PackedBed:   packedRes,
 		Blower:      blowerRes,
+		Emissions:   emissions,
 		Envelope:    envelope,
 		Warnings:    warnings,
 		Notes:       notes,
 	}, nil
+}
+
+// ComputeStackEmissionsSummary calculates salting-window time-average and batch-packet transient
+// stack mass emissions [g/hr and mg/dscm at 20 C, 101.325 kPa dry] for the active partition as well
+// as the 90/10 and 96/4 empirical studio salt-kiln bounds (D13). Opacity is intentionally omitted.
+func ComputeStackEmissionsSummary(
+	input model.DesignInput,
+	quenchedGas model.GasComposition,
+	outletGas model.GasComposition,
+	venturi model.VenturiResult,
+	packed model.PackedBedResult,
+) model.StackEmissionsSummary {
+	const (
+		rGasJPerMolK = 8.314462618
+		tStdK        = 293.15 // 20 C EPA Method 5 / Method 26 dry standard reference temperature
+		pStdPa       = 101325.0
+	)
+	nOutMolS := outletGas.MolarFlowMolPerSec
+	yH2O := math.Min(0.999, math.Max(0, outletGas.H2O))
+	nDryMolS := nOutMolS * (1.0 - yH2O)
+	dscmPerHr := (nDryMolS * rGasJPerMolK * tStdK / pStdPa) * 3600.0
+	var dryO2Pct float64
+	if 1.0-yH2O > 1e-6 {
+		dryO2Pct = (outletGas.O2 / (1.0 - yH2O)) * 100.0
+	}
+
+	saltRateLbsHr := input.EffectiveSaltRateLbsPerHr()
+	if saltRateLbsHr <= 0 {
+		return model.StackEmissionsSummary{
+			AveragingBasis:           "salting-window time average",
+			DryStandardFlowDSCMPerHr: dscmPerHr,
+			DryOxygenPct:             dryO2Pct,
+		}
+	}
+
+	combinedNaClEff, stage3PolishEff := ComputeCombinedNaClFumeCapture(input, quenchedGas, outletGas, venturi, packed, false)
+	zeroFilmNaClEff, _ := ComputeCombinedNaClFumeCapture(input, quenchedGas, outletGas, venturi, packed, true)
+	hclRemovalEff := math.Min(0.999999, math.Max(0, packed.HClRemovalEfficiency))
+
+	saltGramsPerHr := float64(model.LbsPerHrToKgPerSec(saltRateLbsHr)) * 3600.0 * 1000.0
+	saltMolsPerHr := saltGramsPerHr / (naclMWKgPerMol * 1000.0)
+	nGasInForPPM := outletGas.MolarFlowMolPerSec
+	if nGasInForPPM <= 0 {
+		nGasInForPPM = quenchedGas.MolarFlowMolPerSec
+	}
+
+	evalBound := func(label string, fHCl, fFume, fRet float64) model.SaltPartitionEmissionBound {
+		hclInGHr := saltMolsPerHr * fHCl * (hclMWKgPerMol * 1000.0)
+		hclStackGHr := hclInGHr * (1.0 - hclRemovalEff)
+		var hclInPPM, hclOutPPM, hclMgDSCM float64
+		if nGasInForPPM > 0 {
+			nHClMolS := (saltMolsPerHr * fHCl) / 3600.0
+			hclInPPM = (nHClMolS / nGasInForPPM) * 1e6
+			hclOutPPM = hclInPPM * (1.0 - hclRemovalEff)
+		}
+		if dscmPerHr > 0 {
+			hclMgDSCM = (hclStackGHr * 1000.0) / dscmPerHr
+		}
+		fumeInGHr := saltGramsPerHr * fFume
+		fumeStackGHr := fumeInGHr * (1.0 - combinedNaClEff)
+		zeroFilmStackGHr := fumeInGHr * (1.0 - zeroFilmNaClEff)
+		var fumeMgDSCM, zeroFilmMgDSCM float64
+		if dscmPerHr > 0 {
+			fumeMgDSCM = (fumeStackGHr * 1000.0) / dscmPerHr
+			zeroFilmMgDSCM = (zeroFilmStackGHr * 1000.0) / dscmPerHr
+		}
+		return model.SaltPartitionEmissionBound{
+			Label:                        label,
+			HClFraction:                  fHCl,
+			NaClFumeFraction:             fFume,
+			RetainedFraction:             fRet,
+			HClInletGramsPerHr:           hclInGHr,
+			HClInletPPM:                  hclInPPM,
+			HClStackGramsPerHr:           hclStackGHr,
+			HClStackMgPerDSCM:            hclMgDSCM,
+			HClStackPPM:                  hclOutPPM,
+			NaClFumeInletGramsPerHr:      fumeInGHr,
+			NaClFumeTotalCaptureFraction: combinedNaClEff,
+			NaClFumeStackGramsPerHr:      fumeStackGHr,
+			NaClFumeStackMgPerDSCM:       fumeMgDSCM,
+			ZeroFilmNaClStackGramsPerHr:  zeroFilmStackGHr,
+			ZeroFilmNaClStackMgPerDSCM:   zeroFilmMgDSCM,
+		}
+	}
+
+	fHClAct, fFumeAct, fRetAct := input.EffectiveChlorineSplit()
+	rem := math.Max(0, 1.0-fRetAct)
+	activeBound := evalBound(fmt.Sprintf("%.0f/%.0f active split", fFumeAct*100.0, fHClAct*100.0), fHClAct, fFumeAct, fRetAct)
+	bound90 := evalBound("90% NaCl fume / 10% HCl seasoned default", model.DefaultSaltToHClFraction*rem, model.DefaultSaltToFumeFraction*rem, fRetAct)
+	bound96 := evalBound("96% NaCl fume / 4% HCl high-fume bound", model.HighFumeSaltToHClFraction*rem, model.HighFumeSaltToFumeFraction*rem, fRetAct)
+	bound75 := evalBound("75% NaCl fume / 25% HCl unseasoned new-firebrick bound", model.UnseasonedBrickSaltToHClFraction*rem, model.UnseasonedBrickSaltToFumeFraction*rem, fRetAct)
+
+	peakMult := 1.0
+	if input.SaltChargeMassLbs > 0 && input.SaltChargeIntervalMin > 0 {
+		// Radiative + convective vaporization of a ~0.5 lb (227 g) NaCl packet at 2400 F (1589 K):
+		// NIST-JANAF enthalpy demand ~1,054 kJ divided by blackbody firebox radiant flux (79-147 kW/m^2
+		// onto a 1350-1475 K molten salt pool across 0.04-0.06 m^2) yields a 2.0-5.6 min (~5.0 min upper)
+		// volatilization window.
+		peakMult = math.Min(4.0, math.Max(1.25, input.SaltChargeIntervalMin/5.0))
+	}
+
+	return model.StackEmissionsSummary{
+		AveragingBasis:                "salting-window time average",
+		SaltFeedLbsPerHr:              saltRateLbsHr,
+		TotalSaltLbs:                  input.EffectiveTotalSaltLbs(model.DefaultSaltingWindowHours),
+		SaltingWindowHours:            input.EffectiveSaltingWindowHours(model.DefaultSaltingWindowHours),
+		SaltingStartCone:              input.SaltingStartCone,
+		DryStandardFlowDSCMPerHr:      dscmPerHr,
+		DryOxygenPct:                  dryO2Pct,
+		Stage3NaClPolishingEfficiency: stage3PolishEff,
+		Active:                        activeBound,
+		Bound90_10:                    bound90,
+		Bound96_4:                     bound96,
+		Bound75_25:                    bound75,
+		BatchChargePeakMultiplier:     peakMult,
+		PeakHClStackGramsPerHr:        activeBound.HClStackGramsPerHr * peakMult,
+		PeakNaClFumeStackGramsPerHr:   activeBound.NaClFumeStackGramsPerHr * peakMult,
+		ResearchNote:                  StudioSaltKilnResearchNote,
+	}
 }

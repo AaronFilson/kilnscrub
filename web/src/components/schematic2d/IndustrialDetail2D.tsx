@@ -962,7 +962,15 @@ export function IndustrialDetail2D({
           {/* ISA-5.1 Instrument Bubbles */}
           <InstBubble x={76} y={132} tag="TI-101" sub="Type-K" color="#fb923c" tx={76} ty={168} />
           <InstBubble x={324} y={266} tag="TSH" sub="200°F" color="#f87171" tx={300} ty={296} />
-          <InstBubble x={144} y={356} tag="FS-103" sub="0.25GPM" color="#f87171" tx={174} ty={356} />
+          <InstBubble
+            x={144}
+            y={356}
+            tag="FS-103"
+            sub={`${(design.quench.spray_hardware?.hardware_switch_gpm ?? Math.max(0.5, design.quench.evaporated_water_gpm * 1.15)).toFixed(2)}GPM`}
+            color="#f87171"
+            tx={174}
+            ty={356}
+          />
           <InstBubble x={516} y={502} tag="pH" sub="7.5-8.5" color="#34d399" tx={474} ty={514} />
 
           {/* Dashed Red Hardwired Safety Signal Bus (TSH 200°F + FS-103 -> E3 Panel -> Belimo Bypass) */}
@@ -975,7 +983,8 @@ export function IndustrialDetail2D({
             markerStart="url(#arrSafe)"
           />
           <text x="530" y="45" textAnchor="middle" fill="#fca5a5" fontSize="7.5" fontWeight="700" fontFamily="monospace">
-            E3 HARDWIRED 24VDC NFPA 86 SAFETY LOOP (≥200°F OR &lt;0.25 GPM OR POWER LOSS → SPRING BYPASS OPEN + VFD STO)
+            E3 HARDWIRED 24VDC NFPA 86 SAFETY LOOP (≥200°F OR &lt;
+            {(design.quench.spray_hardware?.hardware_switch_gpm ?? Math.max(0.5, design.quench.evaporated_water_gpm * 1.15)).toFixed(2)} GPM OR POWER LOSS → SPRING BYPASS OPEN + VFD STO)
           </text>
         </g>
       )}

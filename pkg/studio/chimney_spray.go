@@ -464,6 +464,10 @@ func integrateLogNormalCapture(dgM, sigmaG float64, effFn func(dpM float64) floa
 // chimney-top two-tiered open water-spray prototype for the active kiln project and compares
 // it directly against the engineered kilnscrub solution.
 func EvaluateChimneyTopSpray(project StudioProject, design model.ScrubberDesign, frugal *FrugalAssessment) *ChimneySprayCaseStudy {
+	return evaluateChimneyTopSprayWithFlow(project, design, frugal, 1.45)
+}
+
+func evaluateChimneyTopSprayWithFlow(project StudioProject, design model.ScrubberDesign, frugal *FrugalAssessment, sprayFlowGPM float64) *ChimneySprayCaseStudy {
 	p := project.Normalize()
 	enabled := p.InformativeCase == InformativeCaseChimneyTopSpray
 
@@ -517,38 +521,78 @@ func EvaluateChimneyTopSpray(project StudioProject, design model.ScrubberDesign,
 	}
 
 	// Self-consistent partially quenched bulk gas state inside the open 0.50 x 0.50 m chimney-top box:
-	// Because coarse 600 um low-pressure drops fall through 0.65 m in ~0.23 s vs ~0.85 s d^2-law lifetime,
-	// only ~29% of sensible flue heat is quenched and bulk box gas stays near ~1100 F (~865 K), NOT 172 F!
-	const approxThermalContact = 0.29
-	tBoxBulkK := tSatK + (1.0-approxThermalContact)*math.Max(0.0, chimneyInletK-tSatK)
-	boxBulkGas := topInletGas
-	boxBulkGas.Temperature = model.Kelvin(tBoxBulkK)
-	// Interpolate moisture mole fraction for 29% partial evaporation:
-	boxBulkGas.H2O = topInletGas.H2O + approxThermalContact*math.Max(0.0, quenchedGas.H2O-topInletGas.H2O)
-	remFrac := (1.0 - boxBulkGas.H2O) / math.Max(1e-6, 1.0-topInletGas.H2O)
-	boxBulkGas.N2 *= remFrac
-	boxBulkGas.CO2 *= remFrac
-	boxBulkGas.O2 *= remFrac
-	boxBulkGas.HCl *= remFrac
-	boxBulkGas.SO2 *= remFrac
-	boxBulkGas.MolarFlowMolPerSec = topInletGas.MolarFlowMolPerSec + approxThermalContact*math.Max(0.0, quenchedGas.MolarFlowMolPerSec-topInletGas.MolarFlowMolPerSec)
-	_ = thermo.PopulateGasProperties(&boxBulkGas)
-
-	qGasM3S := float64(boxBulkGas.VolumetricFlow)
-	if qGasM3S <= 0 {
-		qGasM3S = 0.085
-	}
-	rhoG := float64(boxBulkGas.Density)
-	if rhoG <= 0 {
-		rhoG = 0.41
-	}
-	muG := float64(boxBulkGas.Viscosity)
-	if muG <= 0 {
-		muG = 3.65e-5
-	}
-	// Open 0.50 x 0.50 m chimney-top box superficial upward gas velocity.
+	// Solve a 5-step fixed-point iteration so the exact same thermal-contact fraction governs BOTH
+	// boxBulkGas thermophysical properties (temperature, density, viscosity, velocity, trajectory)
+	// AND the reported EffectiveThermalContactPct / ReAerosolizationNote (eliminating the prior
+	// 0.29 vs 19% discrepancy).
 	boxAreaM2 := boxWidthM * boxWidthM
-	uGasBoxMS := qGasM3S / boxAreaM2
+	if sprayFlowGPM < 0 {
+		sprayFlowGPM = 0
+	}
+	sprayFlowLPM := round2(sprayFlowGPM * litersPerGal)
+	qLiqM3S := float64(model.GPMToCubicMetersPerSec(sprayFlowGPM))
+	dDropM := asBuiltDropUm * 1e-6
+	const vNozVert600 = 2.80
+
+	thermalContactFrac := 0.22
+	var (
+		tBoxBulkK            float64
+		boxBulkGas           model.GasComposition
+		qGasM3S              float64
+		rhoG                 float64
+		muG                  float64
+		uGasBoxMS            float64
+		lgRatio              float64
+		vt600                float64
+		traj600              []dropletTrajectoryStep
+		fallTime600Sec       float64
+		uRelMS               float64
+		t600Sec              float64
+		effThermalContactPct float64
+	)
+	for iter := 0; iter < 5; iter++ {
+		tBoxBulkK = tSatK + (1.0-thermalContactFrac)*math.Max(0.0, chimneyInletK-tSatK)
+		boxBulkGas = topInletGas
+		boxBulkGas.Temperature = model.Kelvin(tBoxBulkK)
+		boxBulkGas.H2O = topInletGas.H2O + thermalContactFrac*math.Max(0.0, quenchedGas.H2O-topInletGas.H2O)
+		remFrac := (1.0 - boxBulkGas.H2O) / math.Max(1e-6, 1.0-topInletGas.H2O)
+		boxBulkGas.N2 *= remFrac
+		boxBulkGas.CO2 *= remFrac
+		boxBulkGas.O2 *= remFrac
+		boxBulkGas.HCl *= remFrac
+		boxBulkGas.SO2 *= remFrac
+		boxBulkGas.MolarFlowMolPerSec = topInletGas.MolarFlowMolPerSec + thermalContactFrac*math.Max(0.0, quenchedGas.MolarFlowMolPerSec-topInletGas.MolarFlowMolPerSec)
+		_ = thermo.PopulateGasProperties(&boxBulkGas)
+
+		qGasM3S = float64(boxBulkGas.VolumetricFlow)
+		if qGasM3S <= 0 {
+			qGasM3S = 0.085
+		}
+		rhoG = float64(boxBulkGas.Density)
+		if rhoG <= 0 {
+			rhoG = 0.41
+		}
+		muG = float64(boxBulkGas.Viscosity)
+		if muG <= 0 {
+			muG = 3.65e-5
+		}
+		uGasBoxMS = qGasM3S / boxAreaM2
+		lgRatio = qLiqM3S / qGasM3S
+		vt600 = dropletTerminalVelocityMS(dDropM, rhoG, muG)
+		traj600, fallTime600Sec, uRelMS, _ = integrateDropletTrajectory(dDropM, vNozVert600, uGasBoxMS, boxHeightM, rhoG, muG)
+		if fallTime600Sec <= 0 {
+			fallTime600Sec = 0.25
+			uRelMS = vt600
+		}
+		t600Sec = round2(dropletD2EvapLifetimeSec(600e-6, chimneyInletK, tSatK, uRelMS, rhoG, muG))
+		evapFracPass := 1.0 - math.Pow(math.Max(0.0, 1.0-math.Min(0.95, fallTime600Sec/math.Max(t600Sec, 0.1))), 1.5)
+		waterSupplyRatio := sprayFlowGPM / math.Max(evapGPMTop, 0.05)
+		ntuThermal := 0.28 * waterSupplyRatio * evapFracPass
+		rawFrac := math.Min(1.0-math.Exp(-ntuThermal), waterSupplyRatio*evapFracPass)
+		effThermalContactPct = round1(math.Min(88.0, math.Max(0.0, rawFrac*100.0)))
+		thermalContactFrac = effThermalContactPct / 100.0
+	}
+
 	qQuenchedM3S := float64(quenchedGas.VolumetricFlow)
 	if qQuenchedM3S <= 0 {
 		qQuenchedM3S = 0.048
@@ -561,24 +605,6 @@ func EvaluateChimneyTopSpray(project StudioProject, design model.ScrubberDesign,
 	rhoGQuenched := float64(quenchedGas.Density)
 	if rhoGQuenched <= 0 {
 		rhoGQuenched = 0.81
-	}
-
-	// Submersible pond pump flow across two flat brass garden sprinklers at 4.8 m roof head (~1.45 GPM).
-	sprayFlowGPM := 1.45
-	sprayFlowLPM := round2(sprayFlowGPM * litersPerGal)
-	qLiqM3S := float64(model.GPMToCubicMetersPerSec(sprayFlowGPM))
-	lgRatio := qLiqM3S / qGasM3S
-
-	// Droplet kinematics for 600 um low-pressure brass hollow-cone sprinkler:
-	// Nozzle sheet exit speed v_noz = C_v * sqrt(2 * dP / rho_L) @ 3.2 PSI (~22 kPa) -> ~5.3 m/s,
-	// vertical component for wide flat hollow-cone (~58 deg half-angle) -> ~2.80 m/s downward.
-	dDropM := asBuiltDropUm * 1e-6
-	vt600 := dropletTerminalVelocityMS(dDropM, rhoG, muG)
-	const vNozVert600 = 2.80
-	traj600, fallTime600Sec, uRelMS, _ := integrateDropletTrajectory(dDropM, vNozVert600, uGasBoxMS, boxHeightM, rhoG, muG)
-	if fallTime600Sec <= 0 {
-		fallTime600Sec = 0.25
-		uRelMS = vt600
 	}
 
 	// As-built fractional capture across particle modes (1D Lagrangian trajectory over Z = 0.65 m at actual partially quenched tBoxBulkK).
@@ -598,15 +624,12 @@ func EvaluateChimneyTopSpray(project StudioProject, design model.ScrubberDesign,
 		return openSprayTrajectoryEfficiency(dp, dDropM, lgRatio, rhoFlyAsh, muG, tBoxBulkK, traj600)
 	}) * 100.0)
 
-	// Beer-Lambert optical blackening calculation over the firing duration.
-	// Includes fast-fire thermal multiplier (e.g. 3-hr portable_wood_6 burns ~3.31x faster hourly!).
+	// Beer-Lambert optical blackening calculation over the firing duration using shared EffectiveFiringLoadFactor
+	// and EffectiveHeatLoadWattsPerCuFt (D7 / WP6).
 	firingHrs := math.Max(1.0, p.FiringDurationHours)
 	fastMult := scrubber.FastFireThermalMultiplier(design.Input)
-	peakThermalW := design.Input.KilnVolumeCuFt * 5400.0 * ((float64(model.FahrenheitToKelvin(design.Input.PeakExitTempF)) - 293.15) / (1588.7056 - 293.15)) * fastMult
-	avgLoadFrac := 0.55
-	if fastMult > 1.5 {
-		avgLoadFrac = 0.72 // fast-fire portable wood kilns stoke hard from minute 15
-	}
+	peakThermalW := design.Input.KilnVolumeCuFt * design.Input.EffectiveHeatLoadWattsPerCuFt() * ((float64(model.FahrenheitToKelvin(design.Input.PeakExitTempF)) - 293.15) / (1588.7056 - 293.15)) * fastMult
+	avgLoadFrac := EffectiveFiringLoadFactor(design.Input)
 	avgThermalW := math.Max(5000.0, peakThermalW*avgLoadFrac)
 	woodBurnedKg := round1((avgThermalW * firingHrs * 3600.0) / 16.0e6)
 	totalRawPMG := round1(woodBurnedKg * 2.2)
@@ -627,18 +650,13 @@ func EvaluateChimneyTopSpray(project StudioProject, design model.ScrubberDesign,
 
 	// Adiabatic evaporation vs. 200 L reservoir & Ranz-Marshall d^2-law droplet lifetimes.
 	fullEvapLHr := round1(evapGPMTop * litersPerGal * 60.0)
-	// Firing-integrated evaporative demand (~62% average load factor over full ramp + high-fire cycle).
-	fullFiringLiters := round0(fullEvapLHr * firingHrs * 0.62)
+	fullFiringLiters := round0(fullEvapLHr * firingHrs * avgLoadFrac)
 	reservoirMultiple := round1(fullFiringLiters / reservoirLiters)
-	t600Sec := round2(dropletD2EvapLifetimeSec(600e-6, chimneyInletK, tSatK, uRelMS, rhoG, muG))
 	vt50 := dropletTerminalVelocityMS(50e-6, rhoG, muG)
 	t50Ms := round1(dropletD2EvapLifetimeSec(50e-6, chimneyInletK, tSatK, vt50, rhoG, muG) * 1000.0)
-	// Fractional droplet mass evaporated per pass: 1 - (1 - t_fall / t_evap)^(3/2), scaled by hollow-cone coverage (~70%).
-	evapFracPass := 1.0 - math.Pow(math.Max(0.0, 1.0-math.Min(0.95, fallTime600Sec/math.Max(t600Sec, 0.1))), 1.5)
-	effThermalContactPct := round1(math.Min(85.0, math.Max(12.0, evapFracPass*75.0)))
 
 	reAeroNote := fmt.Sprintf(
-		"SECONDARY RE-AEROSOLIZATION & INCOMPLETE QUENCH: Full adiabatic saturation requires %.1f L/hr (~%.0f L over %.0f hrs = %.1fx the 200 L tub!). The 200 L tub avoids running dry only because 600 µm sprinkler drops fall through the 0.65 m box in %.2f s vs. their %.2f s d²-law evaporation lifetime (~%.0f%% thermal contact, hot core gas bypasses unquenched). Conversely, 50 µm fine mist flashes to steam in %.1f ms — and because recycled tub water contains %.2f g/L suspended submicron carbon with NO chevron demister, every evaporated or entrained recycled droplet re-releases dry submicron soot back into the plume!",
+		"SECONDARY RE-AEROSOLIZATION & INCOMPLETE QUENCH: Full adiabatic saturation requires %.1f L/hr (~%.0f L over %.0f hrs = %.1fx the 200 L tub!). The 200 L tub avoids running dry only because 600 µm sprinkler drops fall through the 0.65 m box in %.2f s vs. their %.2f s d²-law evaporation lifetime (~%.1f%% thermal contact, hot core gas bypasses unquenched). Conversely, 50 µm fine mist flashes to steam in %.1f ms — and because recycled tub water contains %.2f g/L suspended submicron carbon with NO chevron demister, every evaporated or entrained recycled droplet re-releases dry submicron soot back into the plume!",
 		fullEvapLHr, fullFiringLiters, firingHrs, reservoirMultiple, fallTime600Sec, t600Sec, effThermalContactPct, t50Ms, tubConcGL,
 	)
 
@@ -793,7 +811,7 @@ func EvaluateChimneyTopSpray(project StudioProject, design model.ScrubberDesign,
 		engPM = frugal.WoodSmokePM25CapturePct
 		abPrefix := ""
 		if frugal.AfterburnerEnabled {
-			abPrefix = "Kusakabe >750 C Gated Secondary-Air Oxidation (60% PM2.5 + 75% CO burned) + "
+			abPrefix = "Kusakabe >750 C Gated Secondary-Air Oxidation (60% assumed PM2.5 + 75% CO burned) + "
 		}
 		if frugal.SteamEnabled {
 			engModeLabel = fmt.Sprintf("%s%.0f psig Steam-Jet (%s) + %.0f\" Stoneware Bed + Terracotta Demister",

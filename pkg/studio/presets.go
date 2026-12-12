@@ -153,6 +153,11 @@ type StudioProject struct {
 	DeluxeCondensingReclaimer bool              `json:"deluxe_condensing_reclaimer,omitempty"`
 	DeluxeVariableThroatVFD   bool              `json:"deluxe_variable_throat_vfd,omitempty"`
 	DeluxeStage1HeatRecovery  bool              `json:"deluxe_stage1_heat_recovery,omitempty"`
+	QuenchSprayMode           string            `json:"quench_spray_mode,omitempty"`
+	VenturiAtomizationMode    string            `json:"venturi_atomization_mode,omitempty"`
+	AbsorberHTUBasis          string            `json:"absorber_htu_basis,omitempty"`
+	FloodingCorrelation       string            `json:"flooding_correlation,omitempty"`
+	CreditUpstreamHClPreScrub bool              `json:"credit_upstream_hcl_prescrub,omitempty"`
 	InformativeCase           string            `json:"informative_case,omitempty"`
 	PropertyLineFt            float64           `json:"property_line_ft"`
 	AmbientWinterF            float64           `json:"ambient_winter_f"`
@@ -178,6 +183,7 @@ func Presets() []StudioPreset {
 	rakuIn.PeakExitTempF = 1830.0
 	rakuIn.SaltRateLbsPerHr = 0.0
 	rakuIn.FuelType = model.FuelGas
+	rakuIn.KilnConstruction = model.KilnConstructionCeramicFiber
 	rakuIn.VenturiThroatVelocity = 60.0
 
 	sodaIn := model.DefaultSaltKilnInput()
@@ -185,25 +191,32 @@ func Presets() []StudioPreset {
 	sodaIn.PeakExitTempF = 2350.0
 	sodaIn.SaltRateLbsPerHr = 0.0
 	sodaIn.FuelType = model.FuelGas
-	sodaIn.VenturiThroatVelocity = 65.0
+	sodaIn.KilnConstruction = model.KilnConstructionSoftBrick
+	// 74 m/s passive Nukiyama-Tanasawa (1939) aerodynamic shear achieves submicron Na2CO3/NaOH soda-glaze
+	// fume impaction cut diameter d50 < 0.25 um (Yung, Calvert & Barbarika 1977, EPA-600/2-77-172 Eq. 5-45)
+	// within a 1.0 HP single-phase VFD radial blower budget (~16 inWC Venturi dP; EPA/452/B-02-001 Sec. 6 Ch. 2).
+	sodaIn.VenturiThroatVelocity = 74.0
 
 	woodSaltIn := model.DefaultSaltKilnInput()
 	woodSaltIn.KilnVolumeCuFt = 24.0
 	woodSaltIn.PeakExitTempF = 2400.0
 	woodSaltIn.SaltRateLbsPerHr = 2.0
 	woodSaltIn.FuelType = model.FuelWoodSalt
+	woodSaltIn.KilnConstruction = model.KilnConstructionHardBrick
 
 	coopIn := model.DefaultSaltKilnInput()
 	coopIn.KilnVolumeCuFt = 48.0
 	coopIn.PeakExitTempF = 2400.0
 	coopIn.SaltRateLbsPerHr = 3.5
 	coopIn.FuelType = model.FuelWoodSalt
+	coopIn.KilnConstruction = model.KilnConstructionHardBrick
 
 	foundryIn := model.DefaultSaltKilnInput()
 	foundryIn.KilnVolumeCuFt = 16.0
 	foundryIn.PeakExitTempF = 2200.0
 	foundryIn.SaltRateLbsPerHr = 0.0
 	foundryIn.FuelType = model.FuelGas
+	foundryIn.KilnConstruction = model.KilnConstructionHardBrick
 	foundryIn.VenturiThroatVelocity = 75.0
 
 	bourryWoodIn := model.DefaultSaltKilnInput()
@@ -212,6 +225,7 @@ func Presets() []StudioPreset {
 	bourryWoodIn.SaltRateLbsPerHr = 0.0
 	bourryWoodIn.ExcessAirFraction = 0.10
 	bourryWoodIn.FuelType = model.FuelWood
+	bourryWoodIn.KilnConstruction = model.KilnConstructionHardBrick
 	bourryWoodIn.AmbientTempK = model.CelsiusToKelvin(10.0)
 	bourryWoodIn.AmbientPressurePa = 93800.0
 	bourryWoodIn.SprayWaterTempK = model.CelsiusToKelvin(12.0)
@@ -222,6 +236,7 @@ func Presets() []StudioPreset {
 	portableWoodIn.SaltRateLbsPerHr = 0.0
 	portableWoodIn.ExcessAirFraction = 0.10
 	portableWoodIn.FuelType = model.FuelWood
+	portableWoodIn.KilnConstruction = model.KilnConstructionHardBrick
 	portableWoodIn.VenturiThroatVelocity = 65.0
 	portableWoodIn.AmbientTempK = model.CelsiusToKelvin(10.0)
 	portableWoodIn.AmbientPressurePa = 93800.0
@@ -442,7 +457,7 @@ func Presets() []StudioPreset {
 		{
 			ID:       "portable_wood_6",
 			Name:     "Fast-Fire Portable Wood Kiln (3-Hr Stoneware)",
-			Tagline:  "6 cu.ft. Cone 10 fast-fire portable wood kiln (3-hr climb on two wheelbarrows of wood -> 3.3x hourly burn rate, ~106 kW): realistic blower/water sizing showing why a 200 L drum (~150 L safe drawdown) requires a mid-firing refill at ~1.5 hrs (~297 L total budget).",
+			Tagline:  "6 cu.ft. Cone 10 fast-fire portable wood kiln (3-hr climb on two wheelbarrows of wood -> 3.3x hourly burn rate, ~106 kW): realistic blower/water sizing showing why a 200 L drum (~150 L safe drawdown) requires a mid-firing refill at ~1.5 hrs (~218 L total budget).",
 			Audience: "Fast-fire wood potters, workshops & small off-grid/backyard kilns",
 			Badge:    "3-Hr Fast-Fire · 3.3x Burn Rate (Mid-Fire Refill)",
 			Project: StudioProject{
@@ -759,6 +774,9 @@ func (p StudioProject) EffectiveSaltingHours() float64 {
 		return 0.0
 	}
 	hrs := p.SaltingHours
+	if hrs <= 0 && p.Input.SaltingWindowHours > 0 {
+		hrs = p.Input.SaltingWindowHours
+	}
 	if hrs <= 0 {
 		hrs = 3.0
 	}
@@ -776,6 +794,10 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 	switch p.VaporGlazeMode {
 	case VaporGlazeNone, VaporGlazeSoda:
 		in.SaltRateLbsPerHr = 0.0
+		in.TotalSaltLbs = 0.0
+		in.SaltingWindowHours = 0.0
+		in.SaltChargeMassLbs = 0.0
+		in.SaltChargeIntervalMin = 0.0
 		switch in.FuelType {
 		case "", model.FuelGasSalt:
 			in.FuelType = model.FuelGas
@@ -789,6 +811,9 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 			in.FuelType = model.FuelBiomassAg
 		}
 	case VaporGlazeSalt:
+		if in.SaltingWindowHours <= 0 && p.SaltingHours > 0 {
+			in.SaltingWindowHours = p.EffectiveSaltingHours()
+		}
 		switch in.FuelType {
 		case "":
 			in.FuelType = model.FuelWoodSalt
@@ -804,10 +829,14 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 			in.FuelType = model.FuelBiomassAgSalt
 		}
 	}
-	// Phase 8: Twin-fluid air-atomizing venturi nozzle produces 25 um SMD droplets,
-	// unlocking reduced 48 m/s throat velocity with d_50 <= 0.22 um parity and ~45% lower dP.
+	// Phase 8 trade-study option: co-current twin-fluid air-atomizing venturi nozzle at Spraying
+	// Systems Catalog 76B 1/2J air-to-liquid ratio (~8.9 SCFM/GPM, ALR ~ 0.080) produces ~80 um
+	// SMD droplets (Lorenzetto & Lefebvre 1977, AIAA J. 15(7):1006-1010; 25 um requires ALR >= 0.50).
 	if !p.IsLocalCeramic() && p.StageAlignment != StageAlignmentEductorDryFan && p.BlowerDriveOption == BlowerDriveCompressorAirAtomize {
-		in.VenturiDropletDiameter = model.MicronsToMeters(25.0)
+		if p.VenturiAtomizationMode == "" {
+			in.VenturiAtomizationMode = model.VenturiAtomizationTwinFluidAir
+		}
+		in.VenturiDropletDiameter = model.MicronsToMeters(CatalogTwinFluidDropletMicrons)
 		if in.VenturiThroatVelocity > 48.0 {
 			in.VenturiThroatVelocity = 48.0
 		}
@@ -817,10 +846,13 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 	if !p.IsLocalCeramic() {
 		switch p.PackingMediaOption {
 		case PackingMediaDIYCeramicRings:
-			in.PackingName = `3/4" Potter-Extruded Thin-Wall Stoneware Raschig Rings`
-			in.PackingDiameter = model.InchesToMeters(0.75)
-			in.PackingVoidage = 0.70
-			in.PackingFactor = 620.0
+			// Unmeasured potter-extruded stoneware rings modeled conservatively with Perry's 8th Ed.
+			// Table 14-13 textbook 1" (25 mm) ceramic Raschig ring constants (F_p = 587 m^-1, eps = 0.74, a_p = 190 m^-1; D11).
+			in.PackingName = `1" Potter-Extruded Stoneware Ceramic Raschig Rings (Perry's Table 14-13 surrogate)`
+			in.PackingDiameter = model.InchesToMeters(1.0)
+			in.PackingVoidage = 0.74
+			in.PackingFactor = 587.0
+			in.PackingSpecificArea = 190.0
 		case PackingMediaAquacultureBioballs:
 			in.PackingName = `1.125" High-Surface Aquaculture PP Bio-Balls`
 			in.PackingDiameter = model.InchesToMeters(1.125)
@@ -841,6 +873,25 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 	}
 	if p.FiringDurationHours > 0 {
 		in.FiringDurationHours = p.FiringDurationHours
+	}
+	if p.QuenchSprayMode != "" {
+		in.QuenchSprayMode = p.QuenchSprayMode
+	} else if p.IsLocalCeramic() || p.ControlTier == ControlTierElectromechanicalOnly {
+		in.QuenchSprayMode = model.QuenchSprayFixedOpenLoop
+	} else if in.QuenchSprayMode == "" {
+		in.QuenchSprayMode = model.QuenchSprayPrimaryPlusTrim
+	}
+	if p.VenturiAtomizationMode != "" {
+		in.VenturiAtomizationMode = p.VenturiAtomizationMode
+	}
+	if p.AbsorberHTUBasis != "" {
+		in.AbsorberHTUBasis = p.AbsorberHTUBasis
+	}
+	if p.FloodingCorrelation != "" {
+		in.FloodingCorrelation = p.FloodingCorrelation
+	}
+	if p.CreditUpstreamHClPreScrub {
+		in.CreditUpstreamHClPreScrub = true
 	}
 	return in
 }
@@ -1021,8 +1072,8 @@ func (p StudioProject) Validate() error {
 			BlowerDriveIndustrialRadialVFD, BlowerDriveRegenSideChannel, BlowerDriveDualBypassBlowers,
 			BlowerDriveCompressorAirAtomize, BlowerDriveCompressorEductor, p.BlowerDriveOption)
 	}
-	if !isFinite(p.ParallelPipeSizeIn) || (p.ParallelPipeSizeIn != 0 && p.ParallelPipeSizeIn != 2.0 && p.ParallelPipeSizeIn != 3.0 && p.ParallelPipeSizeIn != 4.0) {
-		return fmt.Errorf("parallel_pipe_size_in must be 0, 2, 3, or 4, got %v", p.ParallelPipeSizeIn)
+	if !isFinite(p.ParallelPipeSizeIn) || (p.ParallelPipeSizeIn != 0 && p.ParallelPipeSizeIn != 2.0 && p.ParallelPipeSizeIn != 3.0 && p.ParallelPipeSizeIn != 4.0 && p.ParallelPipeSizeIn != 8.0) {
+		return fmt.Errorf("parallel_pipe_size_in must be 0, 2, 3, 4, or 8, got %v", p.ParallelPipeSizeIn)
 	}
 	switch p.PackingMediaOption {
 	case "", PackingMediaPPPallRings, PackingMediaAquacultureBioballs, PackingMediaDIYCeramicRings:

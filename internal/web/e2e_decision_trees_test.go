@@ -252,9 +252,14 @@ func TestE2EDecisionTreesAndUnitConsistency(t *testing.T) {
 			p.PackedBedLayout = studio.PackedBedLayoutParallelManifold
 			p.ParallelPipeSizeIn = 4
 			p.PackingMediaOption = studio.PackingMediaDIYCeramicRings
-			p.BlowerDriveOption = studio.BlowerDriveCompressorAirAtomize
+			p.BlowerDriveOption = studio.BlowerDriveIndustrialRadialVFD
 			p.CompactFootprint = true
 			p.ControlTier = studio.ControlTierElectromechanicalOnly
+		}},
+		{"cots_air_atomize_30scfm", func(p *studio.StudioProject) {
+			p.BuildPath = studio.BuildPathCOTSNoWeld
+			p.BlowerDriveOption = studio.BlowerDriveCompressorAirAtomize
+			p.ShopCompressorSCFM = 30.0
 		}},
 		{"welded_eductor_dry_fan", func(p *studio.StudioProject) {
 			p.BuildPath = studio.BuildPathWeldedDXF

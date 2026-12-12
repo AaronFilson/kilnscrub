@@ -28,6 +28,24 @@ export interface DesignInput {
   target_kiln_draft_in_wc: number;
   duct_length_m?: number;
   firing_duration_hours?: number;
+  kiln_construction?: "hard_brick" | "soft_brick" | "ceramic_fiber" | string;
+  custom_heat_load_w_cu_ft?: number;
+  quench_spray_mode?: "primary_plus_trim" | "fully_modulated" | "fixed_open_loop" | string;
+  venturi_atomization_mode?: "fine_hydraulic_fog" | "passive_throat_shear" | "twin_fluid_air" | string;
+  venturi_wall_film_fraction?: number;
+  venturi_zero_wall_film?: boolean;
+  absorber_htu_basis?: "onda_central" | "onda_plus30" | "billet_schultes_1999" | "empirical_cornell" | string;
+  flooding_correlation?: "leva_1992" | "turton_leva" | "epa_eq_1_19" | string;
+  credit_upstream_hcl_prescrub?: boolean;
+  packing_critical_surface_tension_n_m?: number;
+  salt_to_hcl_fraction?: number;
+  salt_to_fume_fraction?: number;
+  salt_retained_fraction?: number;
+  total_salt_lbs?: number;
+  salting_window_hours?: number;
+  salting_start_cone?: string;
+  salt_charge_mass_lbs?: number;
+  salt_charge_interval_min?: number;
 }
 
 export interface StudioProject {
@@ -85,6 +103,11 @@ export interface StudioProject {
   deluxe_condensing_reclaimer?: boolean;
   deluxe_variable_throat_vfd?: boolean;
   deluxe_stage1_heat_recovery?: boolean;
+  quench_spray_mode?: "primary_plus_trim" | "fully_modulated" | "fixed_open_loop" | string;
+  venturi_atomization_mode?: "fine_hydraulic_fog" | "passive_throat_shear" | "twin_fluid_air" | string;
+  absorber_htu_basis?: "onda_central" | "onda_plus30" | "billet_schultes_1999" | "empirical_cornell" | string;
+  flooding_correlation?: "leva_1992" | "turton_leva" | "epa_eq_1_19" | string;
+  credit_upstream_hcl_prescrub?: boolean;
   informative_case?: "chimney_top_spray" | "" | string;
   corrosion_tier: "standard_316l" | "heavy_c276_frp" | string;
   stage_alignment: "inline_id_blower" | "eductor_dry_fan" | string;
@@ -144,6 +167,43 @@ export interface EfficiencyPoint {
   wood_smoke_efficiency?: number;
 }
 
+export interface SaltPartitionEmissionBound {
+  label: string;
+  hcl_fraction: number;
+  nacl_fume_fraction: number;
+  retained_fraction: number;
+  hcl_inlet_g_hr: number;
+  hcl_inlet_ppm: number;
+  hcl_stack_g_hr: number;
+  hcl_stack_mg_dscm: number;
+  hcl_stack_ppm: number;
+  nacl_fume_inlet_g_hr: number;
+  nacl_fume_total_capture_fraction: number;
+  nacl_fume_stack_g_hr: number;
+  nacl_fume_stack_mg_dscm: number;
+  zero_film_nacl_stack_g_hr?: number;
+  zero_film_nacl_stack_mg_dscm?: number;
+}
+
+export interface StackEmissionsSummary {
+  averaging_basis: string;
+  salt_feed_lbs_per_hr: number;
+  total_salt_lbs?: number;
+  salting_window_hours?: number;
+  salting_start_cone?: string;
+  dry_standard_flow_dscm_hr: number;
+  dry_oxygen_pct?: number;
+  stage3_nacl_polishing_efficiency?: number;
+  active: SaltPartitionEmissionBound;
+  bound_90_10: SaltPartitionEmissionBound;
+  bound_96_4: SaltPartitionEmissionBound;
+  bound_75_25?: SaltPartitionEmissionBound;
+  batch_charge_peak_multiplier?: number;
+  peak_hcl_stack_g_hr?: number;
+  peak_nacl_fume_stack_g_hr?: number;
+  research_note?: string;
+}
+
 export interface CurvePoint {
   flow_m3_s: number;
   flow_acfm: number;
@@ -177,6 +237,31 @@ export interface ScrubberDesign {
     evaporated_water_gpm: number;
     total_spray_water_gpm: number;
     overspray_factor: number;
+    spray_hardware?: {
+      spray_mode: string;
+      header_capacity_gpm: number;
+      primary_unvalved_gpm: number;
+      trim_max_gpm: number;
+      primary_nozzle_count: number;
+      trim_nozzle_count: number;
+      recommended_min_output: number;
+      floor_spray_gpm: number;
+      steady_spray_gpm: number;
+      software_trip_gpm: number;
+      catalog_switch_fits?: boolean;
+      hardware_switch_model?: string;
+      hardware_switch_setting_gpm?: number;
+      hardware_switch_gpm: number;
+      hardware_switch_reset_gpm: number;
+      hardware_switch_min_release_gpm?: number;
+      hardware_switch_max_actuate_gpm?: number;
+      hardware_switch_summary?: string;
+      valve_characteristic: string;
+      primary_min_pressure_psi: number;
+      floor_multiple_of_evap: number;
+      steady_multiple_of_evap: number;
+      max_multiple_of_evap: number;
+    };
     tower_diameter_m: number;
     tower_height_m: number;
     nozzle_count: number;
@@ -193,6 +278,8 @@ export interface ScrubberDesign {
     diverging_length_m: number;
     throat_velocity_m_s: number;
     lg_ratio: number;
+    wall_film_fraction?: number;
+    core_lg_ratio?: number;
     liquid_flow_gpm: number;
     droplet_diameter_m: number;
     nukiyama_droplet_diameter_m?: number;
@@ -204,6 +291,15 @@ export interface ScrubberDesign {
     overall_wood_ash_efficiency: number;
     overall_nacl_fume_efficiency: number;
     overall_wood_smoke_pm25_efficiency?: number;
+    zero_film_cut_diameter_d50_um?: number;
+    zero_film_nacl_efficiency?: number;
+    zero_film_wood_ash_efficiency?: number;
+    zero_film_wood_smoke_efficiency?: number;
+    atomization_mode?: string;
+    dimensionless_throat_length?: number;
+    nacl_capture_low_efficiency?: number;
+    nacl_capture_high_efficiency?: number;
+    wood_smoke_kleeman_low_efficiency?: number;
     pressure_drop_pa: number;
     pressure_drop_in_wc: number;
     material: string;
@@ -222,6 +318,19 @@ export interface ScrubberDesign {
     hcl_inlet_ppm: number;
     hcl_outlet_ppm: number;
     hcl_removal_efficiency: number;
+    htu_basis?: string;
+    flooding_basis?: string;
+    wetted_area_fraction?: number;
+    htu_central_m?: number;
+    htu_plus30_m?: number;
+    htu_billet_schultes_m?: number;
+    hcl_outlet_central_ppm?: number;
+    hcl_outlet_plus30_ppm?: number;
+    upstream_hcl_prescrub_efficiency?: number;
+    column_to_packing_ratio?: number;
+    hcl_gas_diffusivity_m2_s?: number;
+    liquid_flux_m3_m2_hr?: number;
+    perrys_mwr_m3_m2_hr?: number;
     so2_inlet_ppm?: number;
     so2_outlet_ppm?: number;
     so2_removal_efficiency?: number;
@@ -251,6 +360,10 @@ export interface ScrubberDesign {
     target_kiln_draft_in_wc: number;
     total_static_pressure_pa: number;
     total_static_pressure_in_wc: number;
+    inlet_gas_density_kg_m3?: number;
+    inlet_density_ratio?: number;
+    standard_air_static_pressure_pa?: number;
+    standard_air_static_pressure_in_wc?: number;
     flow_acfm: number;
     efficiency: number;
     shaft_power_hp: number;
@@ -263,6 +376,7 @@ export interface ScrubberDesign {
     system_curve: CurvePoint[];
     material: string;
   };
+  emissions?: StackEmissionsSummary;
   envelope: {
     length_m: number;
     width_m: number;
@@ -354,7 +468,13 @@ export interface UrbanAssessment {
     dilution_reheat_kw: number;
     cold_dilution_works: boolean;
     bare_plume_length_ft: number;
+    bare_plume_length_m?: number;
+    bare_plume_height_m?: number;
     diluted_plume_length_ft: number;
+    diluted_plume_length_m?: number;
+    diluted_plume_height_ft?: number;
+    diluted_plume_height_m?: number;
+    diluted_plume_arc_ft?: number;
     squirrel_cage_verdict: string;
     summary: string;
   };
@@ -403,6 +523,8 @@ export interface ArchitectureOptionsResult {
     positive_pressure_inwc: number;
     dry_fan_static_inwc: number;
     dry_fan_motor_hp: number;
+    motive_nozzle_diameter_in?: number;
+    mixing_throat_diameter_in?: number;
     cyclonic_sweep_elbow_in: number;
     net_blower_delta_usd: number;
     feasible: boolean;
@@ -733,6 +855,11 @@ export interface ShopPlan {
     energy_saved_pct?: number;
     energy_saved_kwh_per_firing?: number;
     recovered_heat_kw?: number;
+    condenser_hx_area_m2?: number;
+    condenser_coolant_gpm?: number;
+    dry_cooler_airflow_cfm?: number;
+    reclaimer_parasitic_kw?: number;
+    reclaimer_amps_240v?: number;
     eco_summary?: string;
     eco_highlights?: string[];
   } | null;
@@ -831,6 +958,8 @@ export interface StudioEvaluation {
 
 export interface ControlStatus {
   state: string;
+  warning_reason?: string;
+  warning_reasons?: string[];
   filtered_draft_pa: number;
   filtered_draft_in_wc: number;
   interlock_active: boolean;

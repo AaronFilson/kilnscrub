@@ -821,3 +821,92 @@ func TestModbusMultiSlaveMixedTempUnitsParityAndTransientRetry(t *testing.T) {
 		t.Fatalf("PLC slave 1 reg 100 = %d, want 4500", bus.slaves[1].holdingRegs[100])
 	}
 }
+
+func TestModbusFrozenDeviceTrips(t *testing.T) {
+	slave := newMockModbusSlave(1)
+	negDraft := int16(-1245)
+	slave.inputRegs[0] = uint16(negDraft)
+	slave.inputRegs[1] = 22000 // 2200.0 F
+	slave.inputRegs[2] = 1840  // 184.0 F
+	slave.inputRegs[3] = 120   // 1.20 GPM
+	slave.inputRegs[4] = 800   // 8.00 pH
+	slave.inputRegs[5] = 4500  // 45.0%
+	slave.inputRegs[6] = 65534 // Free-running uint16 PLC scan counter near wraparound
+	slave.inputRegs[7] = 0     // Damper feedback: 0 = closed
+
+	// 1. Waveshare-style default (Heartbeat == nil): never trips on static registers.
+	mbNoHB := DefaultModbusConfig()
+	halNoHB, err := NewModbusHAL(mbNoHB, slave)
+	if err != nil {
+		t.Fatalf("NewModbusHAL no-HB: %v", err)
+	}
+	now := time.Date(2026, 12, 11, 16, 0, 0, 0, time.UTC)
+	halNoHB.SetClock(func() time.Time { return now })
+	ctrlNoHB, err := NewController(model.DefaultControlConfig())
+	if err != nil {
+		t.Fatalf("NewController no-HB: %v", err)
+	}
+	for sec := 0; sec < 12; sec++ {
+		now = now.Add(time.Second)
+		rd, err := halNoHB.ReadSensors(context.Background())
+		if err != nil {
+			t.Fatalf("ReadSensors no-HB: %v", err)
+		}
+		cmd := ctrlNoHB.Step(rd, nil, time.Second, now)
+		if cmd.BypassDamperOpen {
+			t.Fatalf("Waveshare config (Heartbeat == nil) must not trip when no heartbeat is configured: %+v", cmd)
+		}
+	}
+
+	// 2. Smart PLC / Opta config (Heartbeat @ reg 6, BypassDamperFeedback @ reg 7):
+	// Verify uint16 wraparound (65534 -> 65535 -> 0 -> 1) does NOT false-trip, then freeze at 1 for > 5 s -> TripSensorFault!
+	slave2 := newMockModbusSlave(1)
+	slave2.inputRegs = slave.inputRegs
+	mbHB := DefaultModbusConfig()
+	mbHB.Registers.Heartbeat = &ModbusRegisterSpec{Address: 6, Scale: 1.0}
+	mbHB.Registers.BypassDamperFeedback = &ModbusRegisterSpec{Address: 7, Scale: 1.0}
+	halHB, err := NewModbusHAL(mbHB, slave2)
+	if err != nil {
+		t.Fatalf("NewModbusHAL w/ HB: %v", err)
+	}
+	defer halHB.Close()
+
+	now2 := time.Date(2026, 12, 11, 16, 10, 0, 0, time.UTC)
+	halHB.SetClock(func() time.Time { return now2 })
+	ctrlHB, err := NewController(model.DefaultControlConfig())
+	if err != nil {
+		t.Fatalf("NewController w/ HB: %v", err)
+	}
+
+	for _, counter := range []uint16{65534, 65535, 0, 1} {
+		now2 = now2.Add(2 * time.Second)
+		slave2.mu.Lock()
+		slave2.inputRegs[6] = counter
+		slave2.mu.Unlock()
+		rd, err := halHB.ReadSensors(context.Background())
+		if err != nil {
+			t.Fatalf("ReadSensors wrap counter=%d: %v", counter, err)
+		}
+		if rd.HeartbeatCounter == nil || *rd.HeartbeatCounter != counter {
+			t.Fatalf("HeartbeatCounter = %v, want %d", rd.HeartbeatCounter, counter)
+		}
+		if rd.BypassDamperOpen == nil || *rd.BypassDamperOpen {
+			t.Fatalf("BypassDamperOpen = %v, want false", rd.BypassDamperOpen)
+		}
+		cmd := ctrlHB.Step(rd, nil, time.Second, now2)
+		if cmd.BypassDamperOpen {
+			t.Fatalf("unexpected trip during valid uint16 wraparound at counter=%d: %+v", counter, cmd)
+		}
+	}
+
+	// Freeze counter at 1 while advancing clock past SensorFaultTimeout (5 s): slave still answers valid CRC frames!
+	now2 = now2.Add(6 * time.Second)
+	rdFrozen, err := halHB.ReadSensors(context.Background())
+	if err != nil {
+		t.Fatalf("ReadSensors frozen slave: %v", err)
+	}
+	cmdFrozen := ctrlHB.Step(rdFrozen, nil, time.Second, now2)
+	if !cmdFrozen.BypassDamperOpen || cmdFrozen.TripReason != model.TripSensorFault {
+		t.Fatalf("expected frozen PLC heartbeat (>5 s) to trip SENSOR_FAULT, got %+v", cmdFrozen)
+	}
+}

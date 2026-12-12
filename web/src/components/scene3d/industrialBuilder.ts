@@ -260,7 +260,7 @@ export function buildIndustrialAssembly(
     let sprayBedH = packH;
 
     if (isParallelBed) {
-      const pipeNomIn = [2, 3, 4].includes(Math.round(arch.parallel_bed.pipe_nominal_in || project.parallel_pipe_size_in || 4))
+      const pipeNomIn = [2, 3, 4, 8].includes(Math.round(arch.parallel_bed.pipe_nominal_in || project.parallel_pipe_size_in || 4))
         ? Math.round(arch.parallel_bed.pipe_nominal_in || project.parallel_pipe_size_in || 4)
         : 4;
       const rawCount = arch.parallel_bed.pipe_count || 7;
@@ -326,14 +326,17 @@ export function buildIndustrialAssembly(
         g.add(rod);
       }
 
+      const count8 = Math.max(2, Math.min(6, rawCount));
       const pipeR =
         pipeNomIn === 2
           ? clamp(bundleR * 0.095, 0.024, 0.036)
           : pipeNomIn === 3
             ? clamp(bundleR * 0.135, 0.035, 0.049)
-            : clamp(bundleR * 0.175, 0.046, 0.062);
+            : pipeNomIn === 8
+              ? clamp(bundleR * (count8 <= 3 ? 0.26 : count8 === 4 ? 0.23 : 0.19), 0.055, 0.102)
+              : clamp(bundleR * 0.175, 0.046, 0.062);
 
-      const positions: Array<[number, number]> = [[0, 0]];
+      const positions: Array<[number, number]> = pipeNomIn === 8 ? [] : [[0, 0]];
       if (pipeNomIn === 2) {
         const innerN = 6;
         const outerN = Math.min(12, Math.max(8, rawCount - 7));
@@ -355,6 +358,12 @@ export function buildIndustrialAssembly(
         for (let k = 0; k < outerN; k++) {
           const ang = (k / outerN) * Math.PI * 2 + 0.3;
           positions.push([Math.cos(ang) * bundleR * 0.76, Math.sin(ang) * bundleR * 0.76]);
+        }
+      } else if (pipeNomIn === 8) {
+        const ringR = bundleR * (count8 === 2 ? 0.44 : 0.55);
+        for (let k = 0; k < count8; k++) {
+          const ang = (k / count8) * Math.PI * 2;
+          positions.push([Math.cos(ang) * ringR, Math.sin(ang) * ringR]);
         }
       } else {
         const outerN = Math.max(6, Math.min(10, rawCount - 1));

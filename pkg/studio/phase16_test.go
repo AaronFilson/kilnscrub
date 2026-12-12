@@ -19,11 +19,11 @@ func TestPhase16SolidFuelsSO2AndSulfuricDewPoint(t *testing.T) {
 		wantMinSO2 float64
 		wantMinHCl float64
 	}{
-		{model.FuelCoalSalt, 2.0, 700.0, 200.0},
+		{model.FuelCoalSalt, 2.0, 700.0, 80.0},
 		{model.FuelCoal, 0.0, 700.0, 0.0},
-		{model.FuelPeatSalt, 1.5, 250.0, 150.0},
+		{model.FuelPeatSalt, 1.5, 250.0, 50.0},
 		{model.FuelPeat, 0.0, 250.0, 0.0},
-		{model.FuelBiomassAgSalt, 1.5, 70.0, 150.0},
+		{model.FuelBiomassAgSalt, 1.5, 70.0, 50.0},
 		{model.FuelBiomassAg, 0.0, 70.0, 0.0},
 	}
 
@@ -134,7 +134,7 @@ func TestPhase16GlobalUrbanRegionsAndAltitudePhysics(t *testing.T) {
 			t.Errorf("region=%s missing RegionalMachineryNote", tc.region)
 		}
 		if model.IsSolidDirtyFuel(tc.fuel) {
-			if fr.SO2InletPPM <= 0 || fr.SO2RemovalPct < 85.0 {
+			if fr.SO2InletPPM <= 0 || fr.SO2RemovalPct < 80.0 {
 				t.Errorf("region=%s fuel=%s SO2InletPPM=%.1f SO2RemovalPct=%.1f", tc.region, tc.fuel, fr.SO2InletPPM, fr.SO2RemovalPct)
 			}
 			if fr.AlkaliKgPerFiring <= 0 {

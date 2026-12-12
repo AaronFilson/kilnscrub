@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/AaronFilson/kilnscrub/pkg/model"
+	"github.com/AaronFilson/kilnscrub/pkg/scrubber"
+	"github.com/AaronFilson/kilnscrub/pkg/thermo"
 )
 
 // SimHALConfig parameterizes the simulated studio kiln + 4-stage scrubber plant dynamics.
@@ -18,8 +20,12 @@ type SimHALConfig struct {
 	NominalInletTemp model.Kelvin `json:"nominal_inlet_temp_k"`
 	// BaselineQuenchTemp is the adiabatic saturation equilibrium outlet temp at nominal load & flow.
 	BaselineQuenchTemp model.Kelvin `json:"baseline_quench_temp_k"`
-	// MaxWaterFlowGPM is the full-open (valve=1.0) quench spray water capacity in GPM.
+	// MaxWaterFlowGPM is the full-open (valve=1.0) total quench spray header capacity in GPM.
 	MaxWaterFlowGPM float64 `json:"max_water_flow_gpm"`
+	// PrimaryUnvalvedFlowGPM is the unvalved primary nozzle flow [GPM] when QuenchSprayMode is
+	// "primary_plus_trim" (0 for a single fully-valved header). Total delivered flow at valve
+	// position u in [0, 1] is PrimaryUnvalvedFlowGPM + u * (MaxWaterFlowGPM - PrimaryUnvalvedFlowGPM).
+	PrimaryUnvalvedFlowGPM float64 `json:"primary_unvalved_flow_gpm,omitempty"`
 	// NominalWaterFlowGPM is the steady-state spray flow at NominalInletTemp that maintains BaselineQuenchTemp.
 	NominalWaterFlowGPM float64 `json:"nominal_water_flow_gpm"`
 	// BlowerMaxSuctionPa is the positive suction magnitude produced at BlowerVFD = 1.0.
@@ -48,6 +54,9 @@ type SimHALConfig struct {
 	// by this fixed step (useful for real-time Daemon operation). When 0, ApplyCommands uses
 	// elapsed wall clock since the last update (clamped) unless Step(dt) is driven explicitly.
 	AutoStepInterval time.Duration `json:"auto_step_interval_ns"`
+	// KilnInput optionally overrides the reference 24 cu.ft. wood/salt stoichiometry used by the
+	// First-Law partial-evaporation quench plant (SolvePartialAdiabaticQuench).
+	KilnInput *model.DesignInput `json:"kiln_input,omitempty"`
 }
 
 // DefaultSimHALConfig returns physically calibrated dynamics matching model.DefaultControlConfig().
@@ -141,11 +150,20 @@ func NewSimHAL(cfg SimHALConfig) *SimHAL {
 	if initBlower > 1.0 {
 		initBlower = 1.0
 	}
-	initValve := cfg.NominalWaterFlowGPM / cfg.MaxWaterFlowGPM
-	if initValve > 1.0 {
+	initValve := 0.5
+	trimSpan := cfg.MaxWaterFlowGPM - cfg.PrimaryUnvalvedFlowGPM
+	if trimSpan > 1e-6 {
+		initValve = (cfg.NominalWaterFlowGPM - cfg.PrimaryUnvalvedFlowGPM) / trimSpan
+	} else if cfg.MaxWaterFlowGPM > 0 {
+		initValve = cfg.NominalWaterFlowGPM / cfg.MaxWaterFlowGPM
+	}
+	if initValve < 0 {
+		initValve = 0
+	} else if initValve > 1.0 {
 		initValve = 1.0
 	}
 	initDraft := model.Pascal(-cfg.BlowerMaxSuctionPa * initBlower)
+	initOutTemp := solveSimQuenchEquilibriumTemp(cfg, cfg.NominalInletTemp, cfg.NominalWaterFlowGPM)
 
 	return &SimHAL{
 		cfg:              cfg,
@@ -153,7 +171,7 @@ func NewSimHAL(cfg SimHALConfig) *SimHAL {
 		sprayValvePos:    initValve,
 		draftPa:          initDraft,
 		quenchInletTemp:  cfg.NominalInletTemp,
-		quenchOutletTemp: cfg.BaselineQuenchTemp,
+		quenchOutletTemp: initOutTemp,
 		waterFlowGPM:     cfg.NominalWaterFlowGPM,
 		sumpPH:           cfg.InitialSumpPH,
 		lastCmd: model.ActuatorCommands{
@@ -216,6 +234,14 @@ func (s *SimHAL) ClearHeatSpike() {
 	s.spikeRemaining = 0
 }
 
+func (s *SimHAL) flowForValvePosLocked(pos float64) float64 {
+	if s.cfg.PrimaryUnvalvedFlowGPM <= 0 {
+		return pos * s.cfg.MaxWaterFlowGPM
+	}
+	trimSpan := math.Max(0, s.cfg.MaxWaterFlowGPM-s.cfg.PrimaryUnvalvedFlowGPM)
+	return s.cfg.PrimaryUnvalvedFlowGPM + pos*trimSpan
+}
+
 // InjectWaterLoss simulates quench supply water loss (true) or restoration (false).
 func (s *SimHAL) InjectWaterLoss(active bool) {
 	s.mu.Lock()
@@ -224,7 +250,7 @@ func (s *SimHAL) InjectWaterLoss(active bool) {
 	if active {
 		s.waterFlowGPM = 0
 	} else {
-		s.waterFlowGPM = s.sprayValvePos * s.cfg.MaxWaterFlowGPM
+		s.waterFlowGPM = s.flowForValvePosLocked(s.sprayValvePos)
 	}
 }
 
@@ -280,7 +306,7 @@ func (s *SimHAL) ClearAllFaults() {
 	s.spikePermanent = false
 	s.spikeRemaining = 0
 	s.waterLossActive = false
-	restoredFlow := s.sprayValvePos * s.cfg.MaxWaterFlowGPM
+	restoredFlow := s.flowForValvePosLocked(s.sprayValvePos)
 	if restoredFlow < s.cfg.NominalWaterFlowGPM {
 		restoredFlow = s.cfg.NominalWaterFlowGPM
 	}
@@ -481,7 +507,7 @@ func (s *SimHAL) stepLocked(dt time.Duration) {
 	if s.waterLossActive {
 		s.waterFlowGPM = 0
 	} else {
-		s.waterFlowGPM = s.sprayValvePos * s.cfg.MaxWaterFlowGPM
+		s.waterFlowGPM = s.flowForValvePosLocked(s.sprayValvePos)
 	}
 
 	// 3. Kiln draft dynamics: higher blower speed produces more negative draft (suction).
@@ -494,34 +520,66 @@ func (s *SimHAL) stepLocked(dt time.Duration) {
 	alphaDraft := expAlpha(dtSec, s.cfg.DraftTimeConst.Seconds())
 	s.draftPa = model.Pascal(float64(s.draftPa) + alphaDraft*(targetDraftPa-float64(s.draftPa)))
 
-	// 4. Quench thermal dynamics.
+	// 4. First-Law partial-evaporation quench thermal dynamics (SolvePartialAdiabaticQuench):
+	// Flat at adiabatic saturation T_sat when supplied spray meets or exceeds saturation evaporation
+	// demand, and rising steeply along the NIST Shomate enthalpy balance below 100% demand.
 	s.quenchInletTemp = s.cfg.NominalInletTemp + activeHeatSpike
 	var targetOutTemp float64
-	if s.waterLossActive || s.waterFlowGPM < 0.05 {
+	if s.waterLossActive || s.waterFlowGPM <= 0.005 {
 		targetOutTemp = float64(s.cfg.DryGasOutletTemp)
 	} else {
-		denom := float64(s.cfg.NominalInletTemp) - 300.0
-		if denom <= 0 {
-			denom = 950.0
-		}
-		heatLoad := (float64(s.quenchInletTemp) - 300.0) / denom
-		targetOutTemp = float64(s.cfg.BaselineQuenchTemp) +
-			s.cfg.HeatSensitivityK*(heatLoad-1.0) -
-			s.cfg.CoolingGainKPerGPM*(s.waterFlowGPM-s.cfg.NominalWaterFlowGPM)
-		// Adiabatic saturation temperature floor rises with inlet flue gas load
-		// (~177.5 F at 1800 F nominal -> ~183.9 F at 2400 F peak), while still permitting
-		// custom lower BaselineQuenchTemp configs in unit tests.
-		tSat1800 := float64(model.FahrenheitToKelvin(177.5))
-		tSat2400 := float64(model.FahrenheitToKelvin(183.9))
-		tSatFloor := tSat1800 + clampFloat((heatLoad-1.0)/0.35, -0.5, 1.0)*(tSat2400-tSat1800)
-		minFloor := math.Min(tSatFloor, float64(s.cfg.BaselineQuenchTemp)-2.0)
-		if minFloor < 315.0 {
-			minFloor = 315.0
-		}
-		targetOutTemp = clampFloat(targetOutTemp, minFloor, float64(s.cfg.DryGasOutletTemp))
+		eqTemp := solveSimQuenchEquilibriumTemp(s.cfg, s.quenchInletTemp, s.waterFlowGPM)
+		targetOutTemp = clampFloat(float64(eqTemp), 273.25, float64(s.cfg.DryGasOutletTemp))
 	}
 	alphaQuench := expAlpha(dtSec, s.cfg.QuenchTimeConst.Seconds())
 	s.quenchOutletTemp = model.Kelvin(float64(s.quenchOutletTemp) + alphaQuench*(targetOutTemp-float64(s.quenchOutletTemp)))
+}
+
+// refFlashoverThresholdK is 2400 F (1588.71 K); severe runaway firebox flashovers above 2400 F
+// surge pyrolysis gas molar throughput super-linearly ~ (T_in / T_ref)^3.
+var refFlashoverThresholdK = float64(model.FahrenheitToKelvin(2400.0))
+
+func solveSimQuenchEquilibriumTemp(cfg SimHALConfig, inletTempK model.Kelvin, waterFlowGPM float64) model.Kelvin {
+	baseIn := model.DefaultSaltKilnInput()
+	if cfg.KilnInput != nil {
+		baseIn = *cfg.KilnInput
+	}
+	if baseIn.AmbientPressurePa <= 0 {
+		baseIn.AmbientPressurePa = model.StandardPressurePa
+	}
+	if baseIn.AmbientTempK <= 200 {
+		baseIn.AmbientTempK = model.CelsiusToKelvin(20.0)
+	}
+	if baseIn.SprayWaterTempK <= 273.15 {
+		baseIn.SprayWaterTempK = model.CelsiusToKelvin(20.0)
+	}
+
+	clampedInletK := clampFloat(float64(inletTempK), float64(baseIn.SprayWaterTempK)+15.0, 2480.0)
+	baseIn.PeakExitTempF = model.Kelvin(clampedInletK).Fahrenheit()
+
+	inletGas, err := scrubber.ComputeInletFlueGas(baseIn)
+	if err != nil {
+		return cfg.BaselineQuenchTemp
+	}
+	inletGas.Temperature = model.Kelvin(clampedInletK)
+	if float64(inletTempK) > refFlashoverThresholdK {
+		surgeRatio := float64(inletTempK) / refFlashoverThresholdK
+		inletGas.MolarFlowMolPerSec *= surgeRatio * surgeRatio * surgeRatio
+	}
+	if err := thermo.PopulateGasProperties(&inletGas); err != nil {
+		return cfg.BaselineQuenchTemp
+	}
+
+	_, satRes, err := thermo.SolveAdiabaticQuench(inletGas, baseIn.SprayWaterTempK, baseIn.AmbientPressurePa)
+	if err != nil || satRes.EvaporatedWaterGPM <= 0 {
+		return cfg.BaselineQuenchTemp
+	}
+	evapFrac := waterFlowGPM / satRes.EvaporatedWaterGPM
+	_, tOut, err := thermo.SolvePartialAdiabaticQuench(inletGas, baseIn.SprayWaterTempK, baseIn.AmbientPressurePa, evapFrac)
+	if err != nil {
+		return satRes.AdiabaticSatTemp
+	}
+	return tOut
 }
 
 func expAlpha(dtSec, tauSec float64) float64 {

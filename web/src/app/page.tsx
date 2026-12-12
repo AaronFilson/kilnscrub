@@ -190,19 +190,21 @@ export default function KilnScrubDashboard() {
     setProject(
       reconcileProject({
         ...project,
+        informative_case: "",
         build_path: "cots_no_weld",
         zero_electricity: false,
         stage_alignment: "inline_id_blower",
         packed_bed_layout: "parallel_manifold",
         parallel_pipe_size_in: 4,
+        venturi_layout: "single_throat",
         packing_media_option: "diy_ceramic_rings",
-        blower_drive_option: "compressor_air_atomize",
+        blower_drive_option: "industrial_radial_vfd",
         compact_footprint: true,
         shared_baffled_sump: true,
         control_tier: "electromechanical_only",
       })
     );
-    showToast("Applied Budget Studio Combo (4\" Uniseal + DIY Rings + Air-Atomize + U-Turn)");
+    showToast("Applied Budget Studio Combo (4\" Uniseal + DIY Rings + Radial VFD + U-Turn)");
   };
 
   const applyDeluxe = () => {
@@ -210,9 +212,17 @@ export default function KilnScrubDashboard() {
     setProject(
       reconcileProject({
         ...project,
+        informative_case: "",
         build_path: "custom_fab_deluxe",
         zero_electricity: false,
+        stage_alignment: "inline_id_blower",
         packed_bed_layout: "single_column",
+        venturi_layout: "single_throat",
+        packing_media_option: "pp_pall_rings",
+        blower_drive_option: "industrial_radial_vfd",
+        compact_footprint: false,
+        shared_baffled_sump: true,
+        control_tier: "rpi_modbus",
         include_silencer: true,
       })
     );
@@ -224,12 +234,24 @@ export default function KilnScrubDashboard() {
     setProject(
       reconcileProject({
         ...project,
+        informative_case: "",
         build_path: "local_ceramic_masonry",
         zero_electricity: true,
         local_region: "nairobi",
         local_alkali: "soda_ash",
         local_draft_mode: "natural_chimney",
+        local_boiler_source: "dedicated_hearth",
+        local_pump_mode: "manual_treadle",
+        packing_media_option: "diy_ceramic_rings",
+        control_tier: "electromechanical_only",
+        include_silencer: false,
+        include_plume_diluter: false,
         available_voltage: 0,
+        input: {
+          ...project.input,
+          ambient_pressure_pa: 101325,
+          ambient_temp_k: 293.15,
+        },
       })
     );
     showToast("Applied Off-Grid Local Ceramic Mode (0 W · Nairobi)");
@@ -240,12 +262,24 @@ export default function KilnScrubDashboard() {
     setProject(
       reconcileProject({
         ...project,
+        informative_case: "",
         build_path: "local_ceramic_masonry",
         zero_electricity: true,
         local_region: "nairobi",
         local_alkali: "soda_ash",
         local_draft_mode: "steam_ejector_hp",
+        local_boiler_source: "dedicated_hearth",
+        local_pump_mode: "manual_treadle",
+        packing_media_option: "diy_ceramic_rings",
+        control_tier: "electromechanical_only",
+        include_silencer: false,
+        include_plume_diluter: false,
         available_voltage: 0,
+        input: {
+          ...project.input,
+          ambient_pressure_pa: 101325,
+          ambient_temp_k: 293.15,
+        },
       })
     );
     showToast("Applied Off-Grid 60 psig Certified Steam-Jet Mode (0 W)");

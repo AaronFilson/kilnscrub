@@ -23,7 +23,7 @@ flowchart TD
 
     STUDIO["7. Studio Evaluator Pipeline (pkg/studio)<br/>EvaluateFrugal -> AssessOptions -> AssessCOTS -> BuildRecirculationPlan -> AssessUrban -> EvaluateChimneyTopSpray"]
     DOCS["8. Deliverables & Fabrication Artifacts<br/>BuildShopPlan + SVG + GenerateBuildGuide + OperationsChecklist + pkg/cad (.stl/.dxf/BOM) + BuildPacket (.zip)"]
-    CTRL["9. Active Closed-Loop Controller (internal/control)<br/>LPF Draft PID + Quench PID + Stoke Hold + 200°F & <0.25 GPM Interlock (Sim / Multi-Slave Modbus RTU)"]
+    CTRL["9. Active Closed-Loop Controller (internal/control)<br/>LPF Draft PID + Quench P+I/Feedforward + Stoke Hold + 200°F & >=1.15x Evap Interlock (Sim / Multi-Slave Modbus RTU)"]
 
     UI --> API
     CLI --> NORM
