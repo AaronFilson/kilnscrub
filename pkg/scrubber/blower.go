@@ -9,10 +9,16 @@ import (
 
 // Stage 4 Induced-Draft (ID) centrifugal blower engineering constants.
 const (
-	blowerStaticEfficiency = 0.62 // Industrial corrosion-resistant centrifugal fan efficiency on (0, 1]
+	blowerStaticEfficiency = 0.62 // Peak BEP centrifugal fan static efficiency before low-Ns shroud disk-friction degradation
+	blowerMinStaticEff     = 0.25 // Physical lower floor for ultra-low-specific-speed radial pressure blowers
+	blowerDiskGapRatioG    = 0.08 // Axial shroud-to-housing clearance ratio G = s/R (Daily & Nece 1960 Regime III/IV)
+	blowerShroudWindageFac = 1.45 // Shrouded radial impeller + off-BEP recirculation multiplier on smooth 2-face disk friction (Balje 1981 Ch. 6; NYB Bulletin 451)
 	blowerMotorSafetyFac   = 1.20 // 20% service factor margin for standard NEMA motor selection
-	blowerPressureCoeffPsi = 1.00 // Narrow radial-blade pressure-blower static pressure coefficient (low-Ns high-head duty)
-	blowerFlowCoeffPhi     = 0.14 // Typical centrifugal impeller flow coefficient
+	// blowerPressureCoeffPsi uses dynamic-pressure normalization:
+	//   psi_q = dP / (0.5 * rho * u_tip^2) = 1.00  <=>  psi_Euler = dP / (rho * u_tip^2) = 0.50
+	// for straight-radial pressure blowers (Balje 1981 Ch. 4 & 6; New York Blower Bulletin 451).
+	blowerPressureCoeffPsi = 1.00
+	blowerFlowCoeffPhi     = 0.14 // Design BEP centrifugal impeller flow coefficient before 2-pole RPM wheel enlargement
 	blowerMinWheelDiamM    = 0.20 // Minimum wheel diameter [m] (~8 inches)
 	blowerMaxRPM           = 3550.0
 	blowerMaterialSpec     = "FRP / Polypropylene Housing, 316L SS Wheel"
@@ -71,6 +77,51 @@ func selectStandardMotorHP(shaftHP float64) float64 {
 		}
 	}
 	return math.Ceil(req/25.0) * 25.0
+}
+
+// RadialBlowerStaticEfficiency computes the static efficiency of a direct/belt-drive
+// radial-blade pressure blower accounting for enclosed rotating-disk shroud windage
+// when 2-pole motor RPM limits (<= 3,550 RPM) force a large tip-diameter wheel at low
+// volumetric flow (low dimensionless specific speed omega_s = omega*sqrt(Q)/(dP/rho)^(3/4)).
+//
+// References:
+//   - Daily, J. W., & Nece, R. E. (1960), J. Basic Eng. (Trans. ASME D) 82(1):217-232
+//     (Regime III merged & Regime IV separated turbulent enclosed-disk moment coefficient C_M).
+//   - Balje, O. E. (1981), Turbomachines, Wiley, Ch. 4 & Ch. 6 (low-Ns disk-friction penalty).
+//   - New York Blower Engineering Bulletin 451 (Type 1904/2204 straight-radial steel/316L curves).
+func RadialBlowerStaticEfficiency(qOpM3S, totalSPPa, rhoOp, muOp, wheelDiamM, rawWheelDiamM, rpm float64) float64 {
+	pAir := qOpM3S * totalSPPa
+	if pAir <= 0 || rhoOp <= 0 || wheelDiamM <= 0 || rpm <= 0 {
+		return blowerStaticEfficiency
+	}
+	if muOp <= 0 {
+		muOp = 1.9e-5
+	}
+	rActual := 0.5 * wheelDiamM
+	rBEP := 0.5 * math.Max(rawWheelDiamM, 0)
+	if rActual <= rBEP {
+		return blowerStaticEfficiency
+	}
+	omega := 2.0 * math.Pi * rpm / 60.0
+	uTip := omega * rActual
+	reR := math.Max(1.0e4, rhoOp*omega*rActual*rActual/muOp)
+	cmIV := 0.102 * math.Pow(blowerDiskGapRatioG, 0.1) * math.Pow(reR, -0.2)
+	cmIII := 0.080 * math.Pow(blowerDiskGapRatioG, -1.0/6.0) * math.Pow(reR, -0.25)
+	cm := math.Max(cmIII, cmIV)
+
+	// Two-face smooth enclosed disk friction P_df = 0.5 * C_M * rho * omega^3 * R^5 = 0.5 * C_M * rho * u_tip^3 * R^2.
+	pDiskActual := 0.5 * cm * rhoOp * uTip * uTip * uTip * rActual * rActual
+	pDiskBEP := 0.5 * cm * rhoOp * uTip * uTip * uTip * rBEP * rBEP
+	pHyd := pAir / blowerStaticEfficiency
+	pShaft := pHyd + blowerShroudWindageFac*math.Max(0.0, pDiskActual-pDiskBEP)
+	eta := pAir / pShaft
+	if eta < blowerMinStaticEff {
+		return blowerMinStaticEff
+	}
+	if eta > blowerStaticEfficiency {
+		return blowerStaticEfficiency
+	}
+	return eta
 }
 
 // AutoSizeDuctDiameter selects a flue duct diameter [m] targeting ~12 m/s hot gas velocity,
@@ -178,20 +229,8 @@ func SizeBlower(
 	}
 	stdSPPa := model.Pascal(stdSPPaVal)
 
-	eta := blowerStaticEfficiency
-	shaftPowerW := model.Watts((float64(qOp) * float64(totalSP)) / eta)
-	shaftHP := shaftPowerW.HP()
-	// Cold-air light-off density (~1.22 kg/m^3 dry ambient air at startup vs ~0.76 kg/m^3 hot saturated gas)
-	// increases centrifugal fan shaft BHP proportionally at constant RPM.
-	tAmb := float64(input.AmbientTempK)
-	if tAmb <= 200.0 {
-		tAmb = 293.15
-	}
-	rhoCold := ((pAmb * 0.028964) / (model.UniversalGasConst * tAmb)) * densityRatio
-	coldShaftHP := shaftHP * math.Max(1.0, rhoCold/math.Max(rhoOp, 0.20))
-	motorHP := selectStandardMotorHP(shaftHP)
-
-	// Impeller diameter and operating RPM from pressure/flow coefficients.
+	// Impeller diameter and operating RPM from pressure/flow coefficients (evaluated BEFORE
+	// efficiency so low-specific-speed wheel enlargement is reflected in Daily-Nece disk windage).
 	uTip := math.Sqrt(2.0 * float64(totalSP) / (blowerPressureCoeffPsi * rhoOp))
 	rawWheelDiam := math.Sqrt(4.0 * float64(qOp) / (math.Pi * blowerFlowCoeffPhi * math.Max(uTip, 1.0)))
 	wheelDiam := math.Ceil(rawWheelDiam/0.01) * 0.01
@@ -203,6 +242,19 @@ func SizeBlower(
 		wheelDiam = math.Ceil((uTip*60.0/(math.Pi*blowerMaxRPM))/0.01) * 0.01
 		rpm = (uTip / (math.Pi * wheelDiam)) * 60.0
 	}
+
+	eta := RadialBlowerStaticEfficiency(float64(qOp), float64(totalSP), rhoOp, float64(outletGas.Viscosity), wheelDiam, rawWheelDiam, rpm)
+	shaftPowerW := model.Watts((float64(qOp) * float64(totalSP)) / eta)
+	shaftHP := shaftPowerW.HP()
+	// Cold-air light-off density (~1.22 kg/m^3 dry ambient air at startup vs ~0.76 kg/m^3 hot saturated gas)
+	// increases centrifugal fan shaft BHP proportionally at constant RPM.
+	tAmb := float64(input.AmbientTempK)
+	if tAmb <= 200.0 {
+		tAmb = 293.15
+	}
+	rhoCold := ((pAmb * 0.028964) / (model.UniversalGasConst * tAmb)) * densityRatio
+	coldShaftHP := shaftHP * math.Max(1.0, rhoCold/math.Max(rhoOp, 0.20))
+	motorHP := selectStandardMotorHP(shaftHP)
 
 	opPoint := model.CurvePoint{
 		Flow:         qOp,

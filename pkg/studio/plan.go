@@ -613,16 +613,16 @@ func buildPlumbingSchedule(
 	lines := []PlumbingLine{
 		{
 			ID:             "P1",
-			Label:          "Potable Makeup Supply (IPC 608 Backflow Protected)",
+			Label:          "Potable Makeup Supply (ASME A112.1.2 / IPC 608 Air-Gap Protected)",
 			Fluid:          "Potable Cold Water",
-			From:           "Studio Water Spigot / Supply",
-			To:             "IPC 608 ASSE 1013 RPZ / >=1\" Air Gap -> Sump Float Valve",
+			From:           "Studio Water Spigot / Frost-Free Hydrant",
+			To:             "ASME A112.1.2 / IPC 608 >=1.5\" Unobstructed Air Gap -> Vented Sump / Break Tank (or Indoor Commercial ASSE 1013 RPZ)",
 			SizeIn:         0.75,
-			Material:       `3/4" Copper/PEX + Lead-Free Bronze ASSE 1013 RPZ (or >=1" Air Gap)`,
+			Material:       `3/4" Hose/PEX -> Overhead Air-Gap Break Funnel (or Indoor Lead-Free Bronze ASSE 1013 RPZ)`,
 			FlowGPM:        makeupGPM,
 			PressurePSI:    55.0,
-			ValvesFittings: "Shutoff Ball Valve, ASSE 1013 RPZ / Air-Gap Break Tank, Float Valve",
-			Notes:          "MANDATORY IPC Section 608 high-hazard potable isolation; never connect a hose directly to pressurized chemical lines.",
+			ValvesFittings: "Shutoff Ball Valve, >=1.5\" Unobstructed Vertical Air Gap + Break Funnel, Low-Point Freeze Drain Plug",
+			Notes:          "MANDATORY ASME A112.1.2 / IPC Section 608 high-hazard potable isolation ($0 outdoor freeze vault, $0 annual RPZ testing; disconnect hose & gravity-drain <=32 F between winter firings)." + PotterFreezeDrainNote(p),
 		},
 		{
 			ID:             "P2",
@@ -936,15 +936,18 @@ func buildAcousticsSchedule(
 	s2Note := "Not enabled — add inline absorptive discharge silencer above blower vibration boot to cut stack roar."
 	s3Note := "Recommended upgrade — 1\" ribbed neoprene mounts and flexible PTFE/EPDM duct boots break structure-borne hum."
 
+	cool := ComputeAcousticBoxCoolingSpec(design, arch.Eductor)
 	if isDeluxe {
 		s1Atten, s2Atten, s3Atten = 10.0, 9.0, 3.0
-		s1Note = "ACTIVE (Deluxe): 2\" Rockwool Safe'n'Sound mineral wool behind perforated metal inner liner with baffled TEFC motor cooling-air intake & exhaust labyrinth (prevents motor overheating while blocking direct line-of-sight noise)."
-		s2Note = "ACTIVE (Deluxe): Tuned absorptive perforated-core vertical stack silencer mounted above discharge vibration boot and below diluter tee."
+		s1Note = fmt.Sprintf("ACTIVE (Deluxe): 2\" Rockwool Safe'n'Sound mineral wool behind perforated metal inner liner with baffled TEFC motor cooling-air intake & exhaust Z-labyrinth sized for %.0f CFM (motor-only, >=%.0f in^2) to %.0f CFM (scroll+motor enclosed, >=%.0f in^2 free area @ <=500 FPM per NEMA MG 1 / ASHRAE Ch. 49).",
+			cool.MotorOnlyCFM, cool.MotorOnlyLabyrinthIn2, cool.ScrollEnclosedCFM, cool.ScrollBoxLabyrinthIn2)
+		s2Note = "ACTIVE (Deluxe): Acid-duty CPVC/FRP/316L stack silencer (PVDF/Tedlar film-bagged media or packless cavity — zero galvanized steel in wet HCl condensate) mounted above discharge vibration boot."
 		s3Note = "ACTIVE (Deluxe): 1\" ribbed neoprene isolation pads under blower pedestal & pump baseplate plus flexible PTFE/EPDM inlet/outlet boots break structure-borne resonance."
 	} else if p.IncludeSilencer {
 		s1Atten, s2Atten, s3Atten = 6.0, 5.0, 2.0
-		s1Note = "ACTIVE: Insulated 2\" Rockwool Safe'n'Sound blower acoustic baffle box with unobstructed baffled motor-cooling vents."
-		s2Note = "ACTIVE: Inline absorptive discharge silencer installed on vertical exhaust stack above flexible vibration boot."
+		s1Note = fmt.Sprintf("ACTIVE: Insulated 2\" Rockwool Safe'n'Sound blower acoustic baffle box with unobstructed baffled cooling-air vents (%.0f-%.0f CFM @ 60 Hz, >=%.0f in^2 free area @ <=500 FPM).",
+			cool.MotorOnlyCFM, cool.ScrollEnclosedCFM, cool.ScrollBoxLabyrinthIn2)
+		s2Note = "ACTIVE: Acid-duty inline discharge silencer (CPVC/FRP/316L w/ PVDF-bagged media or packless baffle — no galvanized zinc) installed on vertical exhaust stack above flexible vibration boot."
 		s3Note = "ACTIVE: Elastomeric vibration isolation pads under blower & pump plus flexible EPDM duct collars."
 	}
 
@@ -961,8 +964,8 @@ func buildAcousticsSchedule(
 		{
 			ID:             "S2",
 			Location:       "Vertical Discharge Stack (Above Vibration Boot, Below Diluter Tee)",
-			Treatment:      "Inline Tuned Absorptive Discharge Stack Silencer",
-			Material:       "Moisture-Resistant Acoustic Pack + Perforated Inner Core (FRP/316L/Galv)",
+			Treatment:      "Acid-Duty Inline Discharge Stack Silencer",
+			Material:       "Sch 80 CPVC / Vinyl-Ester FRP / 316L SS Shell + PVDF/Tedlar Film-Bagged Media or Packless Baffle (Zinc-Free Wet Acid Service)",
 			ThicknessIn:    2.0,
 			AttenuationDBA: s2Atten,
 			Notes:          s2Note,
@@ -1546,25 +1549,29 @@ func BuildShopPlan(
 				}
 				return round2(c)
 			}(),
-			Notes: fmt.Sprintf("Terminate outdoors >=%.0f ft above grade with 1/2\" bottom condensate drain loop returning to sump.", urban.Plume.MinStackHeightFt),
+			Notes: fmt.Sprintf("Terminate uncapped outdoors >=%.0f ft above grade with 1/2\" bottom condensate drain loop returning to sump (NEVER fit an inverted conical furnace rain cap per ACGIH VS-99-01; provide >=2.5-3 D straight AMCA 201 blower inlet/outlet transitions).", urban.Plume.MinStackHeightFt),
 		},
 		{
 			Num:          9,
 			ID:           "code_utilities",
-			Label:        "IPC 608 Backflow Preventer & NEC 430.102 Lockable Sight Disconnect",
+			Label:        "ASME A112.1.2 / IPC 608 Air-Gap Break Tank & NEC 430.102 Lockable Sight Disconnect",
 			Stage:        "Utilities",
-			Material:     "Lead-Free Bronze RPZ / Air-Gap + NEMA 4X Disconnect + 3% Line Reactor",
-			DimensionsIn: `3/4" water isolation + NEMA 4X local disconnect <=50 ft`,
-			DimensionsMM: "20 mm potable isolation + NEMA 4X sight disconnect",
+			Material:     "HDPE Air-Gap Break Tank (>=1.5\" Gap) + Low-Point Freeze Drains + NEMA 4X Disconnect + 3% Line Reactor",
+			DimensionsIn: `3/4" air-gap potable isolation + NEMA 4X local disconnect <=50 ft`,
+			DimensionsMM: "20 mm air-gap potable isolation + NEMA 4X sight disconnect",
 			SKU:          "CODE-IPC608-NEC430",
 			Qty:          1,
 			CostUSD:      400.0,
-			Notes:        fmt.Sprintf("Mandatory code utility kit: %s + IPC 608 Air Gap (>=1\") or ASSE 1013 RPZ.", urban.Electrical.CircuitLabel),
+			Notes:        fmt.Sprintf("Mandatory utility safety kit: %s + ASME A112.1.2 / IPC 608 unobstructed Air Gap (>=1.5\"; or indoor commercial ASSE 1013 RPZ).", urban.Electrical.CircuitLabel),
 		},
 	}
 
 	// Build exact Cut Sheet (pipe cut lengths + unfolded cylinder/frustum flat patterns via pkg/cad).
-	flueCutNotes := fmt.Sprintf(`Cut %.1f" dia pipe to %.1f" length (flat wrap %.2f" × %.1f"); add NFPA 91 cleanout hatch.`, ductIn, ductLenIn, math.Pi*ductIn, ductLenIn)
+	clearIDNote := ""
+	if design.Input.PeakExitTempF > 1650.0 {
+		clearIDNote = fmt.Sprintf(" CLEAR INSIDE BORE = %.1f\" after >=2.5\" IFB/castable refractory lining (outer steel shell >=%.1f\" OD — NEVER line 2.5\" refractory inside a %.1f\" pipe!).", ductIn, ductIn+5.0, ductIn)
+	}
+	flueCutNotes := fmt.Sprintf(`Cut %.1f" clear-ID flue to %.1f" length (inner bore flat wrap %.2f" × %.1f"); add NFPA 91 cleanout hatch.%s`, ductIn, ductLenIn, math.Pi*ductIn, ductLenIn, clearIDNote)
 	quenchCutNotes := fmt.Sprintf(`%.1f" dia × %.1f" tall shell (flat sheet %.2f" × %.1f"). Drill %d top spray ports.`, quenchDiaIn, quenchHIn, math.Pi*quenchDiaIn, quenchHIn, maxInt(design.Quench.NozzleCount, 2))
 	if isDeluxe {
 		flueCutNotes += fmt.Sprintf(" Wrap with 1\" ceramic-fiber + SS jacket; %s.", ansi150FlangeNote(ductIn))
@@ -1729,7 +1736,7 @@ func BuildShopPlan(
 			FlatWidthIn:  round2(math.Pi * ductIn),
 			FlatHeightIn: stackHIn,
 			Qty:          1,
-			Notes:        fmt.Sprintf(`%.1f" dia × %.0f" (%.0f ft) vertical outdoor stack with 1/2" condensate drain loop.`, ductIn, stackHIn, urban.Plume.MinStackHeightFt),
+			Notes:        fmt.Sprintf(`%.1f" dia × %.0f" (%.0f ft) uncapped vertical outdoor stack with 1/2" condensate drain loop (NO inverted conical rain cap, ACGIH VS-99-01).`, ductIn, stackHIn, urban.Plume.MinStackHeightFt),
 		},
 	)
 
@@ -1779,7 +1786,11 @@ func BuildShopPlan(
 				FlatWidthIn:  boxSide,
 				FlatHeightIn: boxSide,
 				Qty:          6,
-				Notes:        fmt.Sprintf(`Cut 6× %.1f" × %.1f" enclosure panels + 2× baffled cooling-air labyrinth plenums (intake & exhaust) for TEFC motor cooling without line-of-sight noise leak.`, boxSide, boxSide),
+				Notes: func() string {
+					boxCool := ComputeAcousticBoxCoolingSpec(design, arch.Eductor)
+					return fmt.Sprintf(`Cut 6× %.1f" × %.1f" enclosure panels + 2× baffled cooling-air Z-labyrinth plenums (intake & exhaust, %.0f-%.0f CFM @ 60 Hz, >=%.0f in^2 free area @ <=500 FPM per NEMA MG 1 / ASHRAE Ch. 49) for TEFC motor cooling without line-of-sight noise leak.`,
+						boxSide, boxSide, boxCool.MotorOnlyCFM, boxCool.ScrollEnclosedCFM, boxCool.ScrollBoxLabyrinthIn2)
+				}(),
 			},
 		)
 	}

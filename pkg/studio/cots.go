@@ -647,7 +647,7 @@ func selectWetBlowerVFD(project StudioProject, design model.ScrubberDesign) COTS
 		blowerCost = round2(blowerCost * 1.45)
 		mat = "Vinyl-Ester FRP Housing & Chemical-Duty Radial Wheel + IP20 GS21 VFD inside NEMA 4X Enclosure"
 		sku = fmt.Sprintf("FRP-RAD-%.2gHP-%s-N4X", hp, vfdSKU)
-		source = "New York Blower / Hartzell FRP + AutomationDirect"
+		source = "New York Blower (FPB FRP Pressure Blower, 36\" WG Bulletin 589 — NOT 14\" WG RFE) / Hartzell FRP + AutomationDirect"
 	}
 
 	return COTSPart{
@@ -658,8 +658,8 @@ func selectWetBlowerVFD(project StudioProject, design model.ScrubberDesign) COTS
 		Source:      source,
 		UnitCostUSD: round2(blowerCost + vfdCost),
 		WeightKg:    weightKg,
-		Notes: fmt.Sprintf("High-head radial pressure blower sized for %.0f ACFM @ %.1f inWC hot-gas static pressure (%.1f inWC standard air @ 0.075 lb/ft3 per AMCA 210 / FE-1600; %.2f BHP hot / %.2f BHP cold start); %s VFD (IP20 housed in NEC 110.28 NEMA 4X enclosure, or upgrade to standalone GS21X washdown VFD) accepts 0-10V / Modbus PID draft control.",
-			design.Blower.FlowACFM, design.Blower.TotalStaticPressureInWC, design.Blower.StandardAirStaticPressureInWC, design.Blower.ShaftPowerHP, design.Blower.ColdStartupShaftPowerHP, vfdSKU),
+		Notes: fmt.Sprintf("High-head radial pressure blower sized for %.0f ACFM @ %.1f inWC hot-gas static pressure (%.1f inWC standard air @ 0.075 lb/ft3 per AMCA 210 / FE-1600; %.0f%% low-Ns radial static efficiency -> %.2f BHP hot / %.2f BHP cold start); %s VFD (IP20 housed in NEC 110.28 NEMA 4X enclosure, or upgrade to standalone GS21X washdown VFD) accepts 0-10V / Modbus PID draft control.",
+			design.Blower.FlowACFM, design.Blower.TotalStaticPressureInWC, design.Blower.StandardAirStaticPressureInWC, design.Blower.Efficiency*100.0, design.Blower.ShaftPowerHP, design.Blower.ColdStartupShaftPowerHP, vfdSKU),
 	}
 }
 
@@ -689,31 +689,32 @@ func selectSilencer(design model.ScrubberDesign) COTSPart {
 
 func selectSilencerForProject(project StudioProject, design model.ScrubberDesign) COTSPart {
 	ductIn := math.Max(6.0, math.Ceil(design.Envelope.DuctDiameter.Inches()/2.0)*2.0)
+	cool := ComputeAcousticBoxCoolingSpec(design, analyzeEductor(project, design))
 	if project.IsDeluxe() {
 		cost := round2(540.0 + 34.0*ductIn)
 		weight := round2(28.0 + 1.8*ductIn)
 		return COTSPart{
 			SKU:         fmt.Sprintf("DLX-ACOUSTIC-ENC-%02.0f", ductIn),
-			Name:        fmt.Sprintf(`%.0f" Deluxe Acoustic Blower Baffle Enclosure (2" Rockwool + Cooling Labyrinth) & Tuned Absorptive Stack Silencer`, ductIn),
+			Name:        fmt.Sprintf(`%.0f" Deluxe Acoustic Blower Baffle Enclosure (2" Rockwool + Cooling Labyrinth) & Acid-Duty Stack Silencer`, ductIn),
 			NominalIn:   ductIn,
-			Material:    `Powder-Coated Steel Acoustic Baffle Box (2" Rockwool Mineral Wool + Perforated Metal Liner + Cooling-Air Labyrinth) + Tuned Absorptive Stack Silencer`,
-			Source:      "Custom Acoustic Fab / Rockwool Safe'n'Sound / Industrial Silencer",
+			Material:    `Powder-Coated Steel Motor Baffle Box (2" Rockwool + Perforated Liner + Cooling Labyrinth) + CPVC/FRP/316L Stack Silencer w/ PVDF/Tedlar Film-Bagged Media or Packless Cavity (Zinc-Free Wet Acid Service)`,
+			Source:      "Custom Acoustic Fab / Rockwool Safe'n'Sound / Acid-Duty FRP-316L Silencer",
 			UnitCostUSD: cost,
 			WeightKg:    weight,
-			Notes:       "Custom Fab Deluxe acoustic package: reduces blower & discharge noise by ~22 dBA total (+9 dBA quieter than standard silencer) while maintaining baffled TEFC motor cooling airflow for ultra-quiet residential property-line operation.",
+			Notes:       fmt.Sprintf("Custom Fab Deluxe acoustic package: reduces blower & discharge noise by ~22 dBA total (+9 dBA quieter than standard silencer) while supplying %.0f-%.0f CFM 60 Hz cooling airflow (>=%.0f in^2 Z-labyrinth free area @ <=500 FPM per NEMA MG 1 / ASHRAE Ch. 49) and using PVDF-bagged or packless CPVC/FRP/316L stack internals (no galvanized steel or bare mineral wool in wet HCl condensate).", cool.MotorOnlyCFM, cool.ScrollEnclosedCFM, cool.ScrollBoxLabyrinthIn2),
 		}
 	}
 	cost := round2(220.0 + 22.0*ductIn)
 	weight := round2(8.0 + 1.1*ductIn)
 	return COTSPart{
 		SKU:         fmt.Sprintf("SIL-ACOUSTIC-%02.0f", ductIn),
-		Name:        fmt.Sprintf(`%.0f" Inline Acoustic Discharge Silencer & Insulated Blower Box`, ductIn),
+		Name:        fmt.Sprintf(`%.0f" Acid-Duty Inline Discharge Silencer & Insulated Blower Box`, ductIn),
 		NominalIn:   ductIn,
-		Material:    "Galvanized/FRP Outer Shell, Moisture-Resistant Acoustic Baffle",
-		Source:      "Grainger / Fantech / DIY Rockwool Enclosure",
+		Material:    "Sch 80 CPVC / Vinyl-Ester FRP / 316L SS Outer Shell, PVDF/Tedlar Film-Bagged Media or Packless Baffle (Zinc-Free Wet Acid Service)",
+		Source:      "Acid-Duty Industrial Silencer / Custom CPVC-FRP Packless Baffle + 2\" Rockwool Motor Box",
 		UnitCostUSD: cost,
 		WeightKg:    weight,
-		Notes:       "Reduces blower discharge & casing noise by ~13 dBA for residential property-line compliance (<=60 dBA).",
+		Notes:       fmt.Sprintf("Reduces blower discharge & casing noise by ~13 dBA for residential property-line compliance (<=60 dBA). Uses PVDF/Tedlar film-bagged or packless CPVC/FRP/316L internals (never unbagged mineral wool or perforated galvanized steel in wet HCl exhaust, ASHRAE Ch. 49) with %.0f-%.0f CFM (>=%.0f in^2 @ <=500 FPM) 60 Hz motor-box cooling vents.", cool.MotorOnlyCFM, cool.ScrollEnclosedCFM, cool.ScrollBoxLabyrinthIn2),
 	}
 }
 
@@ -782,32 +783,33 @@ func selectSensorKitForTier(tier string, design model.ScrubberDesign) COTSPart {
 	if sh.CatalogSwitchFits {
 		switchMat = "Brass-316SS " + sh.HardwareSwitchModel + " Flow Switch"
 	}
+	byp := ComputeBypassChimneySpec(design)
 
 	if tier == ControlTierElectromechanicalOnly {
 		analogGaugeAndDialCost := 85.0 // Dwyer Magnehelic 0 to -1.0 inWC dial gauge + VFD manual speed potentiometer
 		return COTSPart{
 			SKU:         "KIT-ELECTROMECH-SAFE-V1",
-			Name:        "Non-Listed Studio Electromechanical 200 F Safety Loop, Magnehelic Gauge & Linked Fail-Safe Bypass Damper Kit",
+			Name:        "Non-Listed Studio Electromechanical 200 F Safety Loop, Magnehelic Gauge & Potter Refractory/SiC Fail-Safe Bypass Kit",
 			NominalIn:   ductIn,
-			Material:    "316L SS Limit Thermostat / " + switchMat + " / NEMA 4X / 24VDC Latching Safety Relay / Dwyer Magnehelic / High-Temp Bypass + Stage 1 Isolation Damper",
-			Source:      "AutomationDirect / Dwyer / Gems Sensors / Belimo / Honeywell",
+			Material:    "316L SS Limit Thermostat / " + switchMat + " / NEMA 4X / 24VDC Latching Safety Relay / Dwyer Magnehelic / Hinged Refractory Stack Dump Cap or Nitride-Bonded SiC (2,642 F) Slide Slab + >=12\" Cool Belimo Linkage + Cold Isolation Damper",
+			Source:      "AutomationDirect / Dwyer / Gems Sensors / Belimo / Saint-Gobain SiC Kiln Supply",
 			UnitCostUSD: round2(analogGaugeAndDialCost + damperCost + hardwiredSafetyCost),
 			WeightKg:    11.0,
-			Notes:       fmt.Sprintf(`Zero-software non-listed studio electromechanical kit: includes independent hardwired 200 F manual-reset limit thermostat + brass/316SS %s + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Dwyer Magnehelic draft gauge, manual VFD knob, and %.0f" Belimo NFB24-SR-S spring-return fail-open hot-gas bypass damper w/ linked fail-closed Stage 1 isolation (Note: formal NFPA 86 compliance requires a UL-listed excess-temp limit controller + listed fuel shutoff; provide separate NFPA 211 Class A bypass chimney).`, sh.FormatSwitchDevice(), ductIn),
+			Notes:       fmt.Sprintf(`Zero-software non-listed studio electromechanical kit: includes independent hardwired 200 F manual-reset limit thermostat + brass/316SS %s + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Dwyer Magnehelic draft gauge, manual VFD knob, and %s (Note: formal NFPA 86 compliance requires a UL-listed excess-temp limit controller + listed fuel shutoff; connect to >=%.0f" clear-ID x >=%.0f ft %s).`, sh.FormatSwitchDevice(), byp.DamperArchitectureLabel, byp.ClearIDIn, byp.MinHeightFt, byp.ChimneyClassLabel),
 		}
 	}
 
 	const rpiModbusAutomationCost = 1365.0 // RPi + DIN enclosure + 24VDC PSU + Modbus RTU I/O + digital Dwyer draft/pH/RTD/TC + inline Hall/vortex flowmeter ($110) + 316SS 1/2" 4-20 mA spring-return fail-OPEN linear proportional valve ($285)
 	return COTSPart{
 		SKU:         "KIT-MODBUS-SAFE-V2",
-		Name:        "Non-Listed Studio Raspberry Pi Modbus RTU Sensor, Fail-Open Proportional Quench Valve, Inline Flowmeter & Linked Bypass Kit",
+		Name:        "Non-Listed Studio Raspberry Pi Modbus RTU Sensor, Fail-Open Proportional Quench Valve, Inline Flowmeter & Potter Refractory/SiC Bypass Kit",
 		NominalIn:   ductIn,
-		Material:    "316L SS Thermowells & Proportional Fail-Open Valve / Brass-316SS Flowmeter & " + switchMat + " / NEMA 4X / RPi Modbus RTU / 24VDC Latching Safety Relay / Belimo NFB24-SR-S Bypass Damper",
-		Source:      "AutomationDirect / Dwyer / Belimo / Gems Sensors / Atlas Scientific",
+		Material:    "316L SS Thermowells & Proportional Fail-Open Valve / Brass-316SS Flowmeter & " + switchMat + " / NEMA 4X / RPi Modbus RTU / 24VDC Latching Safety Relay / Hinged Refractory Stack Dump Cap or SiC (2,642 F) Guillotine Slab + >=12\" Cool Belimo NFB24-SR-S Linkage",
+		Source:      "AutomationDirect / Dwyer / Belimo / Gems Sensors / Atlas Scientific / Saint-Gobain SiC Kiln Supply",
 		UnitCostUSD: round2(rpiModbusAutomationCost + damperCost + hardwiredSafetyCost),
 		WeightKg:    16.2,
-		Notes: fmt.Sprintf(`Non-listed studio control kit (Stage 1 %s: %.2f GPM max header, %.2f GPM floor): includes independent hardwired 200 F manual-reset limit thermostat + brass/316SS %s + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Raspberry Pi + RS-485 Modbus RTU I/O, Type-K flue TC, Pt100 quench RTD (200 F software cutoff), Dwyer +/-2 inWC draft transmitter, inline Hall/vortex flow transmitter (%.2f GPM software trip), pH probe, 1/2" 316SS 4-20 mA spring-return fail-OPEN linear proportional spray valve (%s), and %.0f" Belimo NFB24-SR-S spring-return fail-open bypass damper w/ auxiliary blade end-switch & linked fail-closed Stage 1 isolation (Note: formal NFPA 86 / UL 508A compliance requires the Deluxe certified UL 508A panel + FM/UL-listed excess-temp controller; provide separate NFPA 211 Class A bypass chimney).`,
-			sh.SprayMode, sh.HeaderCapacityGPM, sh.FloorSprayGPM, sh.FormatSwitchDevice(), sh.SoftwareTripGPM, sh.ValveCharacteristic, ductIn),
+		Notes: fmt.Sprintf(`Non-listed studio control kit (Stage 1 %s: %.2f GPM max header, %.2f GPM floor): includes independent hardwired 200 F manual-reset limit thermostat + brass/316SS %s + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Raspberry Pi + RS-485 Modbus RTU I/O, Type-K flue TC, Pt100 quench RTD (200 F software cutoff), Dwyer +/-2 inWC draft transmitter, inline Hall/vortex flow transmitter (%.2f GPM software trip), pH probe, 1/2" 316SS 4-20 mA spring-return fail-OPEN linear proportional spray valve (%s), and %s w/ auxiliary proof switch (Note: formal NFPA 86 / UL 508A compliance requires the Deluxe certified UL 508A panel + FM/UL-listed excess-temp controller; connect to >=%.0f" clear-ID x >=%.0f ft %s).`,
+			sh.SprayMode, sh.HeaderCapacityGPM, sh.FloorSprayGPM, sh.FormatSwitchDevice(), sh.SoftwareTripGPM, sh.ValveCharacteristic, byp.DamperArchitectureLabel, byp.ClearIDIn, byp.MinHeightFt, byp.ChimneyClassLabel),
 	}
 }
 
@@ -825,17 +827,18 @@ func selectSensorKitForProject(project StudioProject, design model.ScrubberDesig
 	if sh.CatalogSwitchFits {
 		switchMat = sh.HardwareSwitchModel + " Switch"
 	}
+	byp := ComputeBypassChimneySpec(design)
 	const deluxeUL508AUpgradeCost = 780.0 // Certified UL 508A shop-labeled NEMA 4X enclosure, FM/UL-listed NFPA 86 1/16-DIN 200 F excess-temp limit controller, dual Type-K thermowells, inline flow transmitter, flow-through pH probe, pilot stack light & alarm horn
 	return COTSPart{
 		SKU:         "DLX-UL508A-N4X-PANEL",
-		Name:        "Certified UL 508A Shop-Labeled NEMA 4X Control/VFD Panel, FM/UL-Listed NFPA 86 200 F Excess-Temp Limit, Fail-Open Proportional Valve & Linked Bypass Kit",
+		Name:        "Certified UL 508A Shop-Labeled NEMA 4X Control/VFD Panel, FM/UL-Listed NFPA 86 200 F Excess-Temp Limit, Fail-Open Proportional Valve & Potter Refractory/SiC Bypass Kit",
 		NominalIn:   ductIn,
-		Material:    "UL 508A Certified NEMA 4X 316 SS Panel / FM-UL Listed NFPA 86 1/16-DIN 200 F Excess-Temp Limit / 316SS Fail-Open Proportional Spray Valve / Dual Type-K Thermowells / Inline Flow Transmitter & " + switchMat + " / Flow-Through pH / Stack Light & Horn",
-		Source:      "Certified UL 508A Panel Shop / AutomationDirect / Dwyer / Belimo / Gems Sensors / Atlas Scientific",
+		Material:    "UL 508A Certified NEMA 4X 316 SS Panel / FM-UL Listed NFPA 86 1/16-DIN 200 F Excess-Temp Limit / 316SS Fail-Open Proportional Spray Valve / Dual Type-K Thermowells / Inline Flow Transmitter & " + switchMat + " / Flow-Through pH / Hinged Refractory Dump Cap or SiC (2,642 F) Slide Slab",
+		Source:      "Certified UL 508A Panel Shop / AutomationDirect / Dwyer / Belimo / Gems Sensors / Atlas Scientific / Saint-Gobain SiC Kiln Supply",
 		UnitCostUSD: round2(base.UnitCostUSD + deluxeUL508AUpgradeCost),
 		WeightKg:    round2(base.WeightKg + 13.5),
-		Notes: fmt.Sprintf(`Custom Fab Deluxe certified UL 508A shop-labeled NEMA 4X panel (control_tier=%s, Stage 1 %s): through-door NEC 430.102 lockable disconnect, 3%% input line reactor, HF-GFCI, GS21 VFD subpanel, independent FM/UL-listed NFPA 86 1/16-DIN 200 F (93.3 C) excess-temperature limit controller + brass/316SS %s + hardwired 24VDC latching safety relay + E-stop, dual 316L Type-K thermowells, inline flow transmitter (%.2f GPM software trip), 1/2" 316SS 4-20 mA spring-return fail-OPEN linear modulating spray valve, flow-through pH probe, pilot stack light/alarm horn, and %.0f" refractory-insulated Belimo NFB24-SR-S spring-return fail-open bypass damper w/ blade end-switch & linked fail-closed Stage 1 isolation (connect to customer-supplied NFPA 211 Class A bypass chimney).`,
-			project.ControlTier, sh.SprayMode, sh.FormatSwitchDevice(), sh.SoftwareTripGPM, ductIn),
+		Notes: fmt.Sprintf(`Custom Fab Deluxe certified UL 508A shop-labeled NEMA 4X panel (control_tier=%s, Stage 1 %s): through-door NEC 430.102 lockable disconnect, 3%% input line reactor, HF-GFCI, GS21 VFD subpanel, independent FM/UL-listed NFPA 86 1/16-DIN 200 F (93.3 C) excess-temperature limit controller + brass/316SS %s + hardwired 24VDC latching safety relay + E-stop, dual 316L Type-K thermowells, inline flow transmitter (%.2f GPM software trip), 1/2" 316SS 4-20 mA spring-return fail-OPEN linear modulating spray valve, flow-through pH probe, pilot stack light/alarm horn, and %s w/ blade proof switch (connect to customer-supplied >=%.0f" clear-ID x >=%.0f ft %s).`,
+			project.ControlTier, sh.SprayMode, sh.FormatSwitchDevice(), sh.SoftwareTripGPM, byp.DamperArchitectureLabel, byp.ClearIDIn, byp.MinHeightFt, byp.ChimneyClassLabel),
 	}
 }
 
@@ -1325,11 +1328,11 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 	items = append(items,
 		model.BOMItem{
 			Category:    "Liquid & Chemical Handling",
-			Name:        "IPC Section 608 Potable Water Backflow Prevention (Air-Gap Break Tank or ASSE 1013 RPZ)",
-			Material:    "Lead-Free Bronze RPZ / HDPE Break Tank with >=1\" Air Gap",
+			Name:        "ASME A112.1.2 / IPC Section 608 Air-Gap Break Tank & Low-Point Freeze-Drain Kit (or Indoor Commercial ASSE 1013 RPZ)",
+			Material:    "HDPE Air-Gap Break Tank (>=2x ID / >=1.5\" Gap) + CPVC Low-Point Drain Valves (or Indoor Lead-Free Bronze RPZ)",
 			Quantity:    1,
 			Unit:        "ea",
-			Spec:        "[IPC608-RPZ-AG] Mandatory IPC 608 / 608.15.1 high-hazard potable water isolation (engineered >=1\" vertical air gap above overflow rim OR certified ASSE 1013 RPZ backflow preventer) (SupplyHouse / Watts / Zurn)",
+			Spec:        "[IPC608-RPZ-AG] Potter-recommended ASME A112.1.2 / IPC 608 / 608.15.1 unobstructed vertical Air Gap (>=2x pipe ID, >=1.5\" above overflow rim) + post-firing gravity drain plugs ($0 outdoor freeze vault, $0 annual RPZ testing; or indoor-mounted ASSE 1013 RPZ strictly for permanently hard-plumbed commercial lines) (US Plastic / SupplyHouse / Watts)",
 			UnitCostUSD: 185.0,
 			WeightKg:    3.5,
 		},
