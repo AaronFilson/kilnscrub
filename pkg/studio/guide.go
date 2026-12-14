@@ -35,9 +35,13 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	b.WriteString("## 1. Key Dimensions at a Glance\n\n")
 	b.WriteString("| Stage / Component | Studio Size (Imperial) | Engineering Size (Metric) | Notes |\n")
 	b.WriteString("|---|---|---|---|\n")
-	fmt.Fprintf(&b, "| Inlet Hot Flue Duct | %.1f\" dia × %.1f ft | %.0f mm × %.2f m | 316L SS / refractory lined |\n",
+	flueDimNote := "316L SS / refractory lined"
+	if d.Input.PeakExitTempF > 1650.0 {
+		flueDimNote = fmt.Sprintf("CLEAR INSIDE BORE after >=2.5\" IFB/castable refractory (outer steel shell >=%.1f\" OD — never line inside %.1f\" pipe!)", d.Envelope.DuctDiameter.Inches()+5.0, d.Envelope.DuctDiameter.Inches())
+	}
+	fmt.Fprintf(&b, "| Inlet Hot Flue Duct | %.1f\" clear ID × %.1f ft | %.0f mm ID × %.2f m | %s |\n",
 		d.Envelope.DuctDiameter.Inches(), d.Input.DuctLength.Feet(),
-		d.Envelope.DuctDiameter.Millimeters(), float64(d.Input.DuctLength))
+		d.Envelope.DuctDiameter.Millimeters(), float64(d.Input.DuctLength), flueDimNote)
 	fmt.Fprintf(&b, "| Stage 1: Quench Tower | %.1f\" COTS (calc %.1f\") × %.1f ft | %.0f mm × %.0f mm | Cools %.0f F -> %.1f F |\n",
 		c.QuenchVessel.NominalIn, d.Quench.TowerDiameter.Inches(), d.Quench.TowerHeight.Feet(),
 		d.Quench.TowerDiameter.Millimeters(), d.Quench.TowerHeight.Millimeters(),
@@ -160,8 +164,14 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 
 	b.WriteString("### Step 1 — Stage 1: Hot Flue Duct & Adiabatic Spray Quench Tower\n")
 	fmt.Fprintf(&b, "1. Mount the **%s** vertically on a level steel or masonry pad with a bottom drain leading into the sump.\n", c.QuenchVessel.Name)
-	fmt.Fprintf(&b, "2. **NFPA 211 High-Heat Flue Clearances:** Connect the %.1f\" (%.0f mm) hot inlet flue from the kiln bagwall/damper slot to the **top** of the quench tower so flue gas flows **co-currently downward** with the spray mist. Seal hot dry flue joints strictly with **`>= 2300 F` ceramic fiber gaskets / refractory mortar** (never RTV silicone or PTFE). Maintain **>= 36\" clearance to unprotected combustibles** (NFPA 211), never run a high-heat flue through a combustible wall/partition, and include an **NFPA 91 cleanout/access hatch** at the flue elbow for ash removal.\n",
-		d.Envelope.DuctDiameter.Inches(), d.Envelope.DuctDiameter.Millimeters())
+	clearIDIn := d.Envelope.DuctDiameter.Inches()
+	clearBoreClause := fmt.Sprintf("%.1f\" (%.0f mm)", clearIDIn, d.Envelope.DuctDiameter.Millimeters())
+	if d.Input.PeakExitTempF > 1650.0 {
+		clearBoreClause = fmt.Sprintf("%.1f\" (%.0f mm) **CLEAR INSIDE BORE** (`>= %.1f\"` outer steel casing OD lined with `>= 2.5\"` IFB/castable refractory — NEVER line `2.5\"` refractory inside a `%.1f\"` pipe spool or the bore chokes and dP spikes >300x!)",
+			clearIDIn, d.Envelope.DuctDiameter.Millimeters(), clearIDIn+5.0, clearIDIn)
+	}
+	fmt.Fprintf(&b, "2. **NFPA 211 High-Heat Flue Clearances & Clear Refractory ID:** Connect the %s hot inlet flue from the kiln bagwall/damper slot to the **top** of the quench tower so flue gas flows **co-currently downward** with the spray mist. Seal hot dry flue joints strictly with **`>= 2300 F` ceramic fiber gaskets / refractory mortar** (never RTV silicone or PTFE). Maintain **>= 36\" clearance to unprotected combustibles** (NFPA 211), never run a high-heat flue through a combustible wall/partition, and include an **NFPA 91 cleanout/access hatch** at the flue elbow for ash removal.\n",
+		clearBoreClause)
 	sh := d.Quench.SprayHardware
 	if sh.HeaderCapacityGPM <= 0 {
 		sh = model.ComputeQuenchSpraySpec(d.Quench.EvaporatedWaterGPM, d.Input.QuenchSprayMode)
@@ -253,10 +263,14 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	fmt.Fprintf(&b, "5. Seat the **3-pass polypropylene chevron mist eliminator** (`%.1f\"` thick) above the spray distributor so clean exhaust exits mist-free.\n\n", d.PackedBed.DemisterHeight.Inches())
 
 	b.WriteString("### Step 4 — Stage 4: Blower, Electrical & Acoustic Outdoor Stack\n")
+	amca201Clause := "Provide **>= 2.5-3 D straight unobstructed inlet duct** ahead of the blower eye (no close-coupled unvaned 90° elbow causing pre-swirl loss) and a **gradual <= 15° conical diffuser / >= 2.5-3 D straight collar** expanding from the narrow pressure-blower scroll outlet (**AMCA 201**)."
 	if a.Eductor.Enabled {
-		fmt.Fprintf(&b, "1. Mount the **%s** on rubber vibration-isolation pads on the dry ambient intake side feeding the vertical downflow eductor (no wet downstream blower on the packed-bed outlet!). Include **NFPA 91** cleanout/access hatches and low-point condensate drains on horizontal wet ducts, and use **ASTM E84 Class 1 (FSI <= 25 / SDI <= 50)** CPVC/FRP ductwork.\n", c.BlowerVFD.Name)
+		fmt.Fprintf(&b, "1. Mount the **%s** on rubber vibration-isolation pads on the dry ambient intake side feeding the vertical downflow eductor (no wet downstream blower on the packed-bed outlet!). %s Include **NFPA 91** cleanout/access hatches and low-point condensate drains on horizontal wet ducts, and use **ASTM E84 Class 1 (FSI <= 25 / SDI <= 50)** CPVC/FRP ductwork.\n", c.BlowerVFD.Name, amca201Clause)
 	} else {
-		fmt.Fprintf(&b, "1. Mount the **%s** on rubber vibration-isolation pads downstream of the column demister (induced-draft suction keeps the entire scrubber under slight negative pressure so fumes cannot leak out). Include **NFPA 91** cleanout/access hatches and low-point condensate drains on horizontal wet ducts, and use **ASTM E84 Class 1 (FSI <= 25 / SDI <= 50)** CPVC/FRP ductwork.\n", c.BlowerVFD.Name)
+		fmt.Fprintf(&b, "1. Mount the **%s** on rubber vibration-isolation pads downstream of the column demister (induced-draft suction keeps the entire scrubber under slight negative pressure so fumes cannot leak out). %s Include **NFPA 91** cleanout/access hatches and low-point condensate drains on horizontal wet ducts, and use **ASTM E84 Class 1 (FSI <= 25 / SDI <= 50)** CPVC/FRP ductwork.\n", c.BlowerVFD.Name, amca201Clause)
+	}
+	if makeupNote := PotterMakeupAirNote(p, d, a.Eductor); makeupNote != "" {
+		fmt.Fprintf(&b, "   - **Makeup & Burner Air Balance:** %s\n", makeupNote)
 	}
 	usesVFD := p.BlowerDriveOption == BlowerDriveIndustrialRadialVFD || p.BlowerDriveOption == BlowerDriveCompressorAirAtomize
 	if p.BlowerDriveOption == BlowerDriveCompressorEductor {
@@ -266,11 +280,12 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	} else {
 		fmt.Fprintf(&b, "2. **NEC Electrical Hookup:** Wire the VFD in fixed conduit (**NEC 400.12**) to a **%s** (`%.1f A` min ampacity per **NEC 430.122(A)**) via a **lockable NEMA 4X sight disconnect (`<= 50 ft`, NEC 430.102)**, **line-side HF-rated GFCI breaker (`NEC 210.8(F)`)**, **3%% input line reactor**, and shielded VFD motor cable. %s\n", u.Electrical.CircuitLabel, u.Electrical.RequiredAmps, u.Electrical.Summary)
 	}
+	cool := ComputeAcousticBoxCoolingSpec(d, a.Eductor)
 	if c.Silencer != nil {
-		fmt.Fprintf(&b, "3. Install the **%s** and enclose the blower housing with foil-faced Rockwool panels (leaving motor cooling vents unobstructed) — predicted property-line sound: **%.1f dBA at %.0f ft**.\n",
-			c.Silencer.Name, u.Noise.PropertyLineDBA, u.Noise.PropertyLineFt)
+		fmt.Fprintf(&b, "3. Install the **%s** (PVDF/Tedlar film-bagged or packless CPVC/FRP/316L wet-stack internals — zero galvanized steel) and enclose the blower housing with `2\"` Rockwool panels supplying **`%.0f–%.0f CFM` `60 Hz` cooling airflow (`>= %.0f in^2` Z-labyrinth free area @ `<= 500 FPM`, NEMA MG 1 / ASHRAE Ch. 49)** — predicted property-line sound: **%.1f dBA at %.0f ft**.\n",
+			c.Silencer.Name, cool.MotorOnlyCFM, cool.ScrollEnclosedCFM, cool.ScrollBoxLabyrinthIn2, u.Noise.PropertyLineDBA, u.Noise.PropertyLineFt)
 	} else {
-		fmt.Fprintf(&b, "3. Connect a vertical discharge stack rising at least **%.0f ft** above grade (predicted sound: **%.1f dBA at %.0f ft**; wear hearing protection per OSHA 29 CFR 1910.95 near an unsilenced blower or add an acoustic silencer).\n",
+		fmt.Fprintf(&b, "3. Connect an uncapped vertical discharge stack rising at least **%.0f ft** above grade (predicted sound: **%.1f dBA at %.0f ft**; wear hearing protection per OSHA 29 CFR 1910.95 near an unsilenced blower or add an acid-duty acoustic silencer).\n",
 			u.Plume.MinStackHeightFt, u.Noise.PropertyLineDBA, u.Noise.PropertyLineFt)
 	}
 	guideHClCaveat := fmt.Sprintf(" *(salting-window time-avg; Onda 1968 central/+30%% maldistribution band `%.1f–%.1f ppm`)*",
@@ -283,18 +298,19 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	if d.PackedBed.HClOutletPPM <= 5.0 {
 		hclPelClause = "within the `5 ppm` **OSHA 29 CFR 1910.1000** ceiling PEL as a salting-window time-average, though batch salt-packet bursts and +30%% maldistribution can exceed `5 ppm` — NEVER discharge indoors!"
 	}
+	const noRainCapClause = " **NEVER fit an inverted conical furnace rain cap** (**ACGIH `VS-99-01` / ASHRAE Ch. 46** — deflects `CO`/`HCl` downward), and keep undiluted saturated wet stacks full-bore uncapped (do not bolt a dry-lab `3,000 FPM` cone onto an undiluted wet stack, **EPRI `TR-107099`** acidic spitting)."
 	if (p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0) && d.PackedBed.SO2OutletPPM > 5.0 {
-		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl + SO2 Setbacks:** Stack exhaust contains **~%.1f ppm HCl**%s and **~%.0f ppm SO2** (%s). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
-			d.PackedBed.HClOutletPPM, guideHClCaveat, d.PackedBed.SO2OutletPPM, hclPelClause, u.Plume.MinStackHeightFt)
+		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl + SO2 Setbacks:** Stack exhaust contains **~%.1f ppm HCl**%s and **~%.0f ppm SO2** (%s). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.%s\n",
+			d.PackedBed.HClOutletPPM, guideHClCaveat, d.PackedBed.SO2OutletPPM, hclPelClause, u.Plume.MinStackHeightFt, noRainCapClause)
 	} else if p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0 {
-		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl Setbacks:** Salt-firing stack exhaust contains **~%.1f ppm HCl**%s (%s). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
-			d.PackedBed.HClOutletPPM, guideHClCaveat, hclPelClause, u.Plume.MinStackHeightFt)
+		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous HCl Setbacks:** Salt-firing stack exhaust contains **~%.1f ppm HCl**%s (%s). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.%s\n",
+			d.PackedBed.HClOutletPPM, guideHClCaveat, hclPelClause, u.Plume.MinStackHeightFt, noRainCapClause)
 	} else if d.PackedBed.SO2OutletPPM > 5.0 {
-		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous SO2 Setbacks:** Solid-fuel stack exhaust contains **~%.0f ppm SO2** (above the `5 ppm` **OSHA 29 CFR 1910.1000** TWA PEL — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.\n",
-			d.PackedBed.SO2OutletPPM, u.Plume.MinStackHeightFt)
+		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 510 / 501.3.1 Hazardous SO2 Setbacks:** Solid-fuel stack exhaust contains **~%.0f ppm SO2** (above the `5 ppm` **OSHA 29 CFR 1910.1000** TWA PEL — NEVER discharge indoors!). Terminate the vertical stack strictly outdoors at least **%.0f ft** above grade, **>= 30 ft** from property lines, **>= 10 ft** from operable windows/doors/outdoor air intakes, and **>= 6 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning to the sump.%s\n",
+			d.PackedBed.SO2OutletPPM, u.Plume.MinStackHeightFt, noRainCapClause)
 	} else {
-		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 501.3.1 Setbacks (`0 ppm HCl`):** Terminate the vertical discharge stack outdoors at least **%.0f ft** above grade, **>= 10 ft** from property lines and operable windows/air intakes, and **>= 3 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning condensed water vapor to the sump.\n",
-			u.Plume.MinStackHeightFt)
+		fmt.Fprintf(&b, "4. **Outdoor Stack & IMC 501.3.1 Setbacks (`0 ppm HCl`):** Terminate the vertical discharge stack outdoors at least **%.0f ft** above grade, **>= 10 ft** from property lines and operable windows/air intakes, and **>= 3 ft** from exterior walls/roofs, with a `1/2\"` bottom condensate drain loop returning condensed water vapor to the sump.%s\n",
+			u.Plume.MinStackHeightFt, noRainCapClause)
 	}
 	if d.Emissions.SaltFeedLbsPerHr > 0 {
 		b75Clause := ""
@@ -324,8 +340,10 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 			u.Plume.BarePlumeLengthFt, u.Plume.BarePlumeLengthM, u.Plume.BarePlumeHeightM, u.Plume.DilutionCFMNeeded, u.Plume.DilutedPlumeLengthFt, u.Plume.DilutedPlumeHeightFt, u.Plume.DilutedPlumeLengthM, u.Plume.DilutedPlumeHeightM)
 	}
 
-	b.WriteString("### Step 5 — NFPA 86 Independent Hardwired Safety Loop & Fail-Safe Bypass Damper\n")
-	b.WriteString("1. **NEVER skip this step (NFPA 86 / ASTM F441):** Stage 3 Sch 80 CPVC/PP components are rated to `200 F` max continuous. Install the **spring-return fail-open hot-gas bypass damper** on a refractory/316L tee between the kiln flue and an **NFPA 211 high-heat auxiliary bypass chimney** (`>= 36\"` clearance to combustibles).\n")
+	byp := ComputeBypassChimneySpec(d)
+	b.WriteString("### Step 5 — NFPA 86 Independent Hardwired Safety Loop & Potter High-Heat Bypass\n")
+	fmt.Fprintf(&b, "1. **NEVER skip this step (NFPA 86 / ASTM F441 / Olsen *The Kiln Book*):** Stage 3 Sch 80 CPVC/PP components are rated to `200 F` max continuous. Do **NOT** place an HVAC sheet-metal butterfly blade inside a `%.0f F` kiln flue or use `1,000 F` UL 103 residential `\"Class A\"` stove pipe — install a **%s** connected to a **`>= %.0f\"` clear-ID × `>= %.0f ft` %s** (`>= 36\"` clearance to combustibles, `ASHRAE Ch. 35` natural draft).\n",
+		d.Input.PeakExitTempF, byp.DamperArchitectureLabel, byp.ClearIDIn, byp.MinHeightFt, byp.ChimneyClassLabel)
 	if p.ControlTier == ControlTierElectromechanicalOnly {
 		b.WriteString("2. **Electromechanical Safety & Manual Control Panel (`electromechanical_only`):** Zero software required — wire the 24 VDC spring-return actuator and blower Run-Enable/contactor directly through the **latching manual-reset safety relay** driven by:\n")
 		b.WriteString("   - **Hardwired thermal limit:** Independent `200 F (93.3 C)` manual-reset bimetallic snap-disc thermostat on the quench outlet transition\n")
@@ -369,7 +387,7 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	// 6. Cold-Water Commissioning & Leak Test Checklist.
 	b.WriteString("## 6. Cold-Water Commissioning & Leak Test Checklist\n\n")
 	b.WriteString("Complete every box with the kiln **COLD** before your first firing:\n\n")
-	b.WriteString("- [ ] **IPC Section 608 Backflow Verification:** Confirm potable water supply is isolated by an engineered **Air Gap (`>= 1\"` vertical separation above break-tank overflow rim, IPC 608.15.1)** OR a tested **ASSE 1013 RPZ backflow preventer** (never a direct hose connection to pressurized chemical piping or a submerged float valve).\n")
+	b.WriteString("- [ ] **ASME A112.1.2 / IPC Section 608 Potable Isolation:** Confirm potable makeup water feeds across an unobstructed vertical **Air Gap (`>= 2x` pipe ID, `>= 1.5\"` above vented sump/break-tank overflow rim, IPC 608.15.1 — `$0` freeze vault, `$0` annual testing)** or an indoor-mounted **ASSE 1013 RPZ** on permanently plumbed commercial lines (never a direct hose connection to pressurized chemical piping or a submerged float valve).\n")
 	b.WriteString("- [ ] **Hydro & Leak Test:** Fill atmospheric sump tank with clean tap water; run recirculation pump for 15 minutes and verify zero drips at CPVC joints, pump unions, and flange gaskets.\n")
 	if a.Eductor.Enabled {
 		fmt.Fprintf(&b, "- [ ] **Positive-Pressure Soap-Bubble Test (Eductor Mode):** Run the dry motive fan cold (`+%.2f inWC` in Stage 3) and brush soapy water onto every downstream flange, cleanout hatch, and sump water-seal leg — fix ANY bubbles before hot firing!\n", a.Eductor.PositivePressureInWC)
@@ -424,7 +442,8 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 
 		b.WriteString("### 7.5 Acoustic Blower Baffle Enclosure & Tuned Stack Silencer Assembly\n")
 		b.WriteString("- Line all 6 steel enclosure panels with **`2\"` Rockwool Safe'n'Sound mineral wool** retained behind a **perforated metal inner liner** and mount the blower pedestal on `1\"` ribbed neoprene isolation pads.\n")
-		b.WriteString("- **CRITICAL TEFC Motor Cooling Labyrinth:** Install both baffled intake and exhaust cooling-air labyrinth ducts (minimum `2×` motor fan inlet cross-sectional area, offset 180° turns lined with Rockwool) so the TEFC motor receives full cooling airflow without leaking direct line-of-sight noise.\n")
+		fmt.Fprintf(&b, "- **CRITICAL TEFC Motor Cooling Labyrinth (`60 Hz` Full-Load Heat Balance):** Size baffled intake and exhaust Z-labyrinth ducts for **`%.0f CFM`** (motor isolated outside hot scroll, `>= %.0f in^2` free area) or **`%.0f CFM`** (motor + `184 F` scroll enclosed together, **`>= %.0f in^2` free cross-section @ `<= 500 FPM`** per **NEMA MG 1 Table 12-12 / ASHRAE Ch. 49**) with offset 180° Rockwool-lined turns so the TEFC motor stays `<= 104 F` without line-of-sight noise leak.\n",
+			cool.MotorOnlyCFM, cool.MotorOnlyLabyrinthIn2, cool.ScrollEnclosedCFM, cool.ScrollBoxLabyrinthIn2)
 		fmt.Fprintf(&b, "- Mount the **tuned absorptive discharge stack silencer** directly above the discharge vibration boot (`%.1f dBA` bare -> **`%.1f dBA @ 3 ft`** -> **`%.1f dBA @ %.0f ft`** property line, `-%.1f dBA` total reduction).\n\n",
 			sp.AcousticSummary.BareDBA3Ft, sp.AcousticSummary.TreatedDBA3Ft, sp.AcousticSummary.PropertyLineDBA, sp.AcousticSummary.PropertyLineFt, sp.AcousticSummary.TotalReductionDBA)
 
@@ -723,7 +742,7 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 			p.VaporGlazeMode, r.SumpVolumeGal, r.FiringsBeforeFullDump)
 	}
 	b.WriteString("- [ ] **Inspect Ash Strainer & Nozzles:** Clean the 50-mesh pump Y-strainer basket and confirm quench + venturi nozzles spray evenly.\n")
-	fmt.Fprintf(&b, "- [ ] **Verify Utilities & IPC 608 Backflow Protection:** Confirm `%s` breaker and NEC 430.102 sight disconnect are ON, and potable water supply (`>= %.2f GPM`) feeds through an **IPC 608 Air Gap (`>= 1\"`) or certified ASSE 1013 RPZ backflow preventer**.\n",
+	fmt.Fprintf(&b, "- [ ] **Verify Utilities & ASME A112.1.2 / IPC 608 Potable Isolation:** Confirm `%s` breaker and NEC 430.102 sight disconnect are ON, and potable water supply (`>= %.2f GPM`) feeds across an **unobstructed vertical Air Gap (`>= 2x` pipe ID, `>= 1.5\"` above break-tank/sump rim, IPC 608.15.1)** or indoor commercial **ASSE 1013 RPZ**.\n",
 		u.Electrical.CircuitLabel, u.Water.RequiredGPM)
 	sh := d.Quench.SprayHardware
 	if sh.HeaderCapacityGPM <= 0 {
@@ -780,7 +799,9 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 
 	// 3. Emergency / Fault Response.
 	b.WriteString("## 3. If the Safety Interlock Trips Mid-Firing\n\n")
-	b.WriteString("1. **Do NOT panic or seal the kiln:** The spring-return bypass damper is designed to fail **OPEN**, safely venting hot flue gas up the NFPA 211 auxiliary bypass chimney while protecting the plastic scrubber stages.\n")
+	bypOps := ComputeBypassChimneySpec(d)
+	fmt.Fprintf(&b, "1. **Do NOT panic or seal the kiln:** The spring-return hot-gas bypass (`top-of-stack refractory dump cap` or `SiC guillotine slab` w/ `>= 12\"` cool Belimo linkage) is designed to fail **OPEN**, safely venting hot flue gas up the **`>= %.0f\"` clear-ID × `>= %.0f ft` NFPA 211 high-heat refractory bypass chimney** while isolating and protecting the plastic scrubber stages.\n",
+		bypOps.ClearIDIn, bypOps.MinHeightFt)
 	fmt.Fprintf(&b, "2. **Check the trip reason:** Most trips are either a kinked supply line / clogged strainer (`QUENCH_WATER_LOSS < %.2f GPM` software / %s) or temporary nozzle fouling (`200 F` hardwired snap-disc / `HIGH_QUENCH_OUTLET_TEMP >= 200 F`).\n", sh.SoftwareTripGPM, sh.FormatSwitchShort())
 	fmt.Fprintf(&b, "3. **Restore water & cooling first:** Confirm quench spray flow is back above `%.2f GPM` and outlet temp is `< 185 F` before resetting the hardwired safety relay and clicking **Reset Interlock**.\n\n", sh.FloorSprayGPM)
 
@@ -797,6 +818,10 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 	fmt.Fprintf(&b, "- [ ] **POTW Pretreatment Clearance & NO-Septic Rule (`pH %s`, IPC 803.1 & 40 CFR 403.5(b)(2)):** NEVER discharge scrubber brine to a septic system or storm drain. Verify cooled sump `pH %s` (`pH < 5.0` is federally prohibited; use baking soda if acidic or citric acid/vinegar if caustic soda-kiln `pH > 8.5`), and discharge to sanitary sewer ONLY with written local POTW pretreatment approval (otherwise evaporate in a lined tray or haul as industrial wastewater).\n",
 		u.Drain.TargetDrainPH, u.Drain.TargetDrainPH)
 	b.WriteString("- [ ] **5-Minute Buffered / Fresh-Water Rinse:** Run clean tap water (or pH 8 buffered rinse in salt mode) through the pump, quench nozzles, and venturi manifold for 5 minutes so dried salt crystals do not seize the mag-drive impeller or clog orifices between firings.\n")
+	if p.AmbientWinterF <= 33.0 {
+		fmt.Fprintf(&b, "- [ ] **Winter Freeze Gravity Drain-Down (`%.0f F` site winter temp `<= 32/33 F`):** Disconnect the potable supply hose from the frost-free spigot and open low-point gravity drain plugs on the sump/manifold, mag-drive pump volute, and Y-strainer so stagnant water cannot freeze-expand (`+9%%`) and crack rigid Sch 80 CPVC or valve cavities between firings (`$0` outdoor heated RPZ vault needed with an Air-Gap break tank).\n",
+			p.AmbientWinterF)
+	}
 	fmt.Fprintf(&b, "- [ ] **Log Maintenance:** Record firing hours and schedule next corrosion check (**%s**).\n", u.Corrosion.InspectionInterval)
 
 	return b.String()

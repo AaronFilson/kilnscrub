@@ -374,7 +374,10 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 		warnings = append(warnings, "REDUCTION CARBON MONOXIDE (CO) LIFE-SAFETY WARNING: Sub-stoichiometric reduction stages generate 10,000-50,000 ppm (1-5%) unburned CO (NIOSH IDLH = 1,200 ppm). Wet scrubbers absorb ~0% of insoluble CO while quenching exhaust to ~172-184 F (extinguishing chimney-top flame burnout and thermal plume buoyancy) — site strictly outdoors with vertical stack termination above rooflines, use >750 C pre-quench secondary-air oxidation outside heavy reduction waves, and operate calibrated CO alarms.")
 	}
 	if input.PeakExitTempF > 1650.0 {
-		warnings = append(warnings, fmt.Sprintf("REFRACTORY HOT-DUCT REQUIREMENT (%.0f F INLET): Bare 14-ga 316L stainless loses structural strength and oxidizes rapidly above 1,600-1,700 F (melting ~2,500 F) — line the kiln-to-Stage-1 transition flue and bypass tee with >=2.5\" insulating firebrick (IFB) or castable refractory up to the wetted quench zone.", input.PeakExitTempF))
+		clearIDIn := ductDiam.Inches()
+		outerShellODIn := clearIDIn + 5.0
+		warnings = append(warnings, fmt.Sprintf("REFRACTORY HOT-DUCT CLEAR-ID REQUIREMENT (%.0f F INLET): Bare 14-ga 316L stainless loses structural strength and oxidizes rapidly above 1,600-1,700 F (melting ~2,500 F) — line the kiln-to-Stage-1 transition flue and bypass tee with >=2.5\" insulating firebrick (IFB) or castable refractory up to the wetted quench zone, maintaining >=%.1f\" CLEAR INSIDE BORE (requires >=%.1f\" outer steel casing OD; NEVER line 2.5\" refractory inside a %.1f\" pipe or the bore chokes and dP spikes >300x!).",
+			input.PeakExitTempF, clearIDIn, outerShellODIn, clearIDIn))
 	}
 	if blowerRes.ColdStartupShaftPowerHP > blowerRes.RecommendedMotorHP {
 		warnings = append(warnings, fmt.Sprintf("COLD-AIR STARTUP DENSITY OVERLOAD GUARD: Cold dry ambient air at light-off requires %.2f BHP at full RPM (vs %.2f BHP on hot 184 F humid gas, %.2f HP motor) — limit VFD frequency <=75%% Hz (or throttle blast gate) until quench gas warms above 150 F.",

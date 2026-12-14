@@ -776,12 +776,12 @@ func TestUSCodeComplianceC1ThroughC14(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ref evaluate: %v", err)
 	}
-	if !strings.Contains(refEval.Urban.Electrical.CircuitLabel, "240V 30A") {
-		t.Errorf("C1: 2.0 HP 240V blower must size to 240V 30A per NEC 430.122(A), got %q (%.1f A)",
+	if !strings.Contains(refEval.Urban.Electrical.CircuitLabel, "240V 40A") {
+		t.Errorf("C1/NV1: 3.0 HP 240V blower must size to 240V 40A per NEC 430.122(A), got %q (%.1f A)",
 			refEval.Urban.Electrical.CircuitLabel, refEval.Urban.Electrical.RequiredAmps)
 	}
-	if refEval.Urban.Electrical.RequiredAmps < 23.0 || refEval.Urban.Electrical.RequiredAmps > 30.0 {
-		t.Errorf("C1: 2.0 HP 240V NEC 430.122 ampacity = %.1f A, want ~24.6 A", refEval.Urban.Electrical.RequiredAmps)
+	if refEval.Urban.Electrical.RequiredAmps < 34.0 || refEval.Urban.Electrical.RequiredAmps > 38.0 {
+		t.Errorf("C1/NV1: 3.0 HP 240V NEC 430.122 ampacity = %.1f A, want ~35.9 A", refEval.Urban.Electrical.RequiredAmps)
 	}
 	for _, want := range []string{"NEC 430.102", "NEC 210.8(F)", "NEC 400.12"} {
 		if !strings.Contains(refEval.Urban.Electrical.Summary, want) {
@@ -810,15 +810,29 @@ func TestUSCodeComplianceC1ThroughC14(t *testing.T) {
 	if err != nil {
 		t.Fatalf("soda 120V evaluate: %v", err)
 	}
-	if !strings.Contains(soda120Eval.Urban.Electrical.CircuitLabel, "120V 30A") || soda120Eval.Urban.Electrical.Status != StatusCaution {
-		t.Errorf("C1: 1.0 HP on 120V expected 120V 30A caution, got %+v", soda120Eval.Urban.Electrical)
-	}
-	if !strings.Contains(soda120Eval.COTS.BlowerVFD.SKU, "GS21-11P0") {
-		t.Errorf("C3: 1.0 HP 120V VFD SKU expected GS21-11P0, got %q", soda120Eval.COTS.BlowerVFD.SKU)
+	if soda120Eval.Urban.Electrical.Status != StatusActionNeeded || !strings.Contains(soda120Eval.Urban.Electrical.CircuitLabel, "240V 30A") {
+		t.Errorf("C1/NV1: 1.5 HP gas_soda_14 on 120V expected 240V 30A action_needed, got %+v", soda120Eval.Urban.Electrical)
 	}
 
-	if strings.Contains(refEval.COTS.BlowerVFD.SKU, "GS21-20P") || !strings.Contains(refEval.COTS.BlowerVFD.SKU, "GS21-22P0") {
-		t.Errorf("C3: 2.0 HP VFD SKU expected GS21-22P0, got %q", refEval.COTS.BlowerVFD.SKU)
+	// Verify 1.0 HP 120V 30A caution & GS21-11P0 VFD branch on an 11.5 cu.ft. gas kiln (~0.75-1.0 HP).
+	smallGas120 := soda.Project
+	smallGas120.Input.KilnVolumeCuFt = 11.5
+	smallGas120.Input.VenturiThroatVelocity = 70.0
+	smallGas120.AvailableVoltage = 120
+	smallGasEval, err := eval.Evaluate(smallGas120)
+	if err != nil {
+		t.Fatalf("small gas 120V evaluate: %v", err)
+	}
+	if !strings.Contains(smallGasEval.Urban.Electrical.CircuitLabel, "120V 30A") || smallGasEval.Urban.Electrical.Status != StatusCaution {
+		t.Errorf("C1: <=1.0 HP (>0.5 HP) on 120V expected 120V 30A caution, got %+v (HP=%.2f)",
+			smallGasEval.Urban.Electrical, smallGasEval.Design.Blower.RecommendedMotorHP)
+	}
+	if !strings.Contains(smallGasEval.COTS.BlowerVFD.SKU, "GS21-11P0") {
+		t.Errorf("C3: 1.0 HP 120V VFD SKU expected GS21-11P0, got %q", smallGasEval.COTS.BlowerVFD.SKU)
+	}
+
+	if strings.Contains(refEval.COTS.BlowerVFD.SKU, "GS21-20P") || !strings.Contains(refEval.COTS.BlowerVFD.SKU, "GS21-23P0") {
+		t.Errorf("C3/NV1: 3.0 HP VFD SKU expected GS21-23P0, got %q", refEval.COTS.BlowerVFD.SKU)
 	}
 	if !strings.Contains(refEval.COTS.BlowerVFD.Material, "NEMA 4X") {
 		t.Errorf("C3: VFD must specify NEMA 4X enclosure, got %q", refEval.COTS.BlowerVFD.Material)
@@ -4827,5 +4841,140 @@ func TestEductorHonorsAllAbsorberHTUBases(t *testing.T) {
 	if math.Abs(htuByBasis[model.AbsorberHTUEmpiricalCornell]-htuByBasis[model.AbsorberHTUOndaCentral]) < 1e-4 {
 		t.Errorf("expected eductor Cornell HTU (%.4f m) to differ from Onda central HTU (%.4f m)",
 			htuByBasis[model.AbsorberHTUEmpiricalCornell], htuByBasis[model.AbsorberHTUOndaCentral])
+	}
+}
+
+func TestPotterScopedHVACFixesHV1ThroughHV7AndNV1ThroughNV4(t *testing.T) {
+	eval := NewEvaluator(scrubber.NewDesigner(), cad.NewExporter())
+
+	// 1. Reference wood_salt_24: NV1 (3.0 HP), NV2 (acid-duty PVDF/packless silencer, zero galvanized zinc),
+	// NV3 + NV4 + HV4 (10" clear-ID >=12 ft high-heat refractory stack, SiC/dump-cap damper, NO residential Class A pipe),
+	// HV2c (AMCA 201), HV3a (no furnace rain cap), HV5a (7.0" clear ID / >=12.0" outer shell OD), HV7 (60 Hz cooling CFM).
+	refProj := DefaultProject()
+	refProj.IncludeSilencer = true
+	refEval, err := eval.Evaluate(refProj)
+	if err != nil {
+		t.Fatalf("evaluate wood_salt_24: %v", err)
+	}
+	if refEval.Design.Blower.RecommendedMotorHP != 3.0 {
+		t.Errorf("NV1: expected 3.0 HP motor on wood_salt_24, got %.1f", refEval.Design.Blower.RecommendedMotorHP)
+	}
+	if refEval.COTS.Silencer == nil || strings.Contains(refEval.COTS.Silencer.Material, "Galvanized") || !strings.Contains(refEval.COTS.Silencer.Material, "PVDF/Tedlar") {
+		t.Errorf("NV2: expected zinc-free PVDF/Tedlar or packless wet-stack silencer, got %+v", refEval.COTS.Silencer)
+	}
+	for _, az := range refEval.ShopPlan.Acoustics {
+		if az.ID == "S2" && strings.Contains(az.Material, "Galv") {
+			t.Errorf("NV2: ShopPlan S2 silencer still mentions galvanized metal: %s", az.Material)
+		}
+	}
+	byp := ComputeBypassChimneySpec(refEval.Design)
+	if byp.ClearIDIn != 10.0 || byp.MinHeightFt < 12.0 || !strings.Contains(byp.ChimneyClassLabel, "High-Heat") {
+		t.Errorf("HV4/NV4: unexpected wood_salt_24 bypass chimney spec: %+v", byp)
+	}
+	// Verify medium-heat (1000-1800 F) and low-heat (<=1000 F) classification branches too.
+	medDesign := refEval.Design
+	medDesign.Input.PeakExitTempF = 1500.0
+	if !strings.Contains(ComputeBypassChimneySpec(medDesign).ChimneyClassLabel, "UL 959") {
+		t.Errorf("expected UL 959 Medium-Heat classification at 1500 F")
+	}
+	lowDesign := refEval.Design
+	lowDesign.Input.PeakExitTempF = 850.0
+	if !strings.Contains(ComputeBypassChimneySpec(lowDesign).ChimneyClassLabel, "Low-Heat") {
+		t.Errorf("expected Low-Heat classification at 850 F")
+	}
+
+	// Ensure NO BOM item or guide recommends "NFPA 211 Class A" residential woodstove pipe on a 2400 F kiln.
+	if strings.Contains(refEval.COTS.SensorKit.Notes, "NFPA 211 Class A") {
+		t.Errorf("NV4: SensorKit still recommends residential Class A chimney pipe on 2400 F kiln: %s", refEval.COTS.SensorKit.Notes)
+	}
+	if !strings.Contains(refEval.COTS.SensorKit.Notes, "SiC") || !strings.Contains(refEval.COTS.SensorKit.Notes, "122 F") {
+		t.Errorf("NV3/HV4: SensorKit missing potter SiC/dump-cap damper or <=122 F Belimo standoff: %s", refEval.COTS.SensorKit.Notes)
+	}
+	cadBOM, err := cad.GenerateBOM(refEval.Design)
+	if err != nil {
+		t.Fatalf("GenerateBOM: %v", err)
+	}
+	for _, it := range cadBOM.Items {
+		if strings.Contains(it.Spec, "NFPA 211 Class A") {
+			t.Errorf("NV4: CAD BOM still recommends residential Class A chimney pipe: %s", it.Spec)
+		}
+	}
+
+	for _, want := range []string{
+		"CLEAR INSIDE BORE",
+		"AMCA 201",
+		"NEVER fit an inverted conical furnace rain cap",
+		"EPRI `TR-107099`",
+		"NEMA MG 1",
+	} {
+		if !strings.Contains(refEval.BuildGuideMD, want) {
+			t.Errorf("BuildGuideMD missing potter-scoped HVAC guidance %q", want)
+		}
+	}
+
+	// Deluxe mode cooling labyrinth & UL508A bypass spec check.
+	dlxProj := refProj
+	dlxProj.BuildPath = BuildPathCustomFabDeluxe
+	dlxProj.ControlTier = ControlTierElectromechanicalOnly
+	dlxEval, err := eval.Evaluate(dlxProj)
+	if err != nil {
+		t.Fatalf("evaluate deluxe: %v", err)
+	}
+	cool := ComputeAcousticBoxCoolingSpec(dlxEval.Design, dlxEval.ArchitectureOptions.Eductor)
+	if cool.MotorOnlyCFM < 30 || cool.ScrollEnclosedCFM <= cool.MotorOnlyCFM || cool.ScrollBoxLabyrinthIn2 < 15 {
+		t.Errorf("HV7: unexpected acoustic box cooling spec: %+v", cool)
+	}
+	if strings.Contains(dlxEval.COTS.SensorKit.Notes, "NFPA 211 Class A") {
+		t.Errorf("NV4: Deluxe SensorKit still recommends residential Class A pipe: %s", dlxEval.COTS.SensorKit.Notes)
+	}
+
+	// 2. HV1 Scope Exclusion Filter:
+	// - electric_raku_6 (UL 499) must NEVER receive IFGC 304 fuel-gas louver warnings.
+	// - gas_soda_14 reports physical burner SCFM and notes IFGC 101.2.4 / NFPA 54 1.1.1.2 process-kiln exemption.
+	// - eductor_dry_fan / include_plume_diluter triggers AUXILIARY FAN OUTDOOR-INTAKE RULE.
+	elecPreset, _ := PresetByID("electric_raku_6")
+	elecEval, err := eval.Evaluate(elecPreset.Project)
+	if err != nil {
+		t.Fatalf("evaluate electric_raku_6: %v", err)
+	}
+	if strings.Contains(elecEval.Urban.Plume.Summary, "IFGC 304") || strings.Contains(elecEval.BuildGuideMD, "IFGC 304") {
+		t.Errorf("HV1: electric_raku_6 (UL 499) must NOT receive fuel-gas IFGC 304 warnings")
+	}
+
+	sodaPreset, _ := PresetByID("gas_soda_14")
+	sodaAux := sodaPreset.Project
+	sodaAux.StageAlignment = StageAlignmentEductorDryFan
+	sodaAux.IncludePlumeDiluter = true
+	sodaAuxEval, err := eval.Evaluate(sodaAux)
+	if err != nil {
+		t.Fatalf("evaluate gas_soda_14 aux: %v", err)
+	}
+	for _, want := range []string{"AUXILIARY FAN OUTDOOR-INTAKE RULE", "IFGC 101.2.4", "NFPA 54 1.1.1.2"} {
+		if !strings.Contains(sodaAuxEval.BuildGuideMD, want) {
+			t.Errorf("HV1: gas_soda_14 guide missing %q", want)
+		}
+	}
+
+	// 3. NV1 NYB FPB (36" WG) vs RFE (14" WG) & HV6 Freeze Drain-Down on coop_wood_48 (AmbientWinterF = 30 F <= 32 F).
+	coopPreset, _ := PresetByID("coop_wood_48")
+	coopEval, err := eval.Evaluate(coopPreset.Project)
+	if err != nil {
+		t.Fatalf("evaluate coop_wood_48: %v", err)
+	}
+	if !strings.Contains(coopEval.COTS.BlowerVFD.Source, "FPB") {
+		t.Errorf("NV1: heavy FRP blower should specify NYB FPB pressure blower (36\" WG), got %q", coopEval.COTS.BlowerVFD.Source)
+	}
+	if !strings.Contains(coopEval.Urban.Water.Summary, "WINTER FREEZE DRAIN-DOWN") || !strings.Contains(coopEval.OperationsChecklistMD, "Winter Freeze Gravity Drain-Down") {
+		t.Errorf("HV6: coop_wood_48 (30 F winter) missing freeze drain-down instructions")
+	}
+	nearFreeze := coopPreset.Project
+	nearFreeze.AmbientWinterF = 33.0
+	if !strings.Contains(PotterFreezeDrainNote(nearFreeze), "NEAR-FREEZING RPZ FLOOR") {
+		t.Errorf("HV6: expected NEAR-FREEZING RPZ FLOOR at 33 F")
+	}
+	warmProj := coopPreset.Project
+	warmProj.AmbientWinterF = 40.0
+	if PotterFreezeDrainNote(warmProj) != "" {
+		t.Errorf("HV6: expected empty freeze note at 40 F, got %q", PotterFreezeDrainNote(warmProj))
 	}
 }

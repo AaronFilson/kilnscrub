@@ -660,8 +660,13 @@ func TestVenturiReferenceNumbersForChosenBasis(t *testing.T) {
 	if math.Abs(refRes.Venturi.PressureDropInWC-18.97) > 0.20 {
 		t.Errorf("PressureDropInWC = %.2f, want 18.97 +/- 0.20 inWC", refRes.Venturi.PressureDropInWC)
 	}
-	if refRes.Blower.RecommendedMotorHP != 2.0 {
-		t.Errorf("RecommendedMotorHP = %.1f, want 2.0 HP", refRes.Blower.RecommendedMotorHP)
+	// NV1 (Daily & Nece 1960; Balje 1981; NYB Bulletin 451): 25.6" wheel @ ~3,520 RPM (omega_s ~ 0.17)
+	// degrades straight-radial static efficiency from 62% BEP to ~44.3% (~2.11 BHP hot -> 3.0 HP motor).
+	if refRes.Blower.RecommendedMotorHP != 3.0 {
+		t.Errorf("RecommendedMotorHP = %.1f, want 3.0 HP (low-Ns disk-friction corrected)", refRes.Blower.RecommendedMotorHP)
+	}
+	if refRes.Blower.Efficiency < 0.38 || refRes.Blower.Efficiency > 0.48 {
+		t.Errorf("Blower.Efficiency = %.3f, want low-Ns radial band [0.38, 0.48]", refRes.Blower.Efficiency)
 	}
 
 	// 3. Nukiyama-Tanasawa (1939) hot-sump (84.4 C) passive_throat_shear basis at 70 m/s (~90.7 um).
@@ -1615,5 +1620,44 @@ func TestScienceReviewPart4PhysicsFixes(t *testing.T) {
 	if effArea341 <= effArea207 {
 		t.Errorf("expected higher packing specific area (341 vs 207 m^-1) to increase Stage 3 diffusion capture: %.4f vs %.4f",
 			effArea341, effArea207)
+	}
+}
+
+func TestRadialBlowerLowSpecificSpeedDiskFrictionNV1(t *testing.T) {
+	// 1. Guard & BEP branches: non-enlarged wheel retains 0.62 BEP efficiency; ultra-tiny Q hits 0.25 floor.
+	if eta := RadialBlowerStaticEfficiency(0, 5000, 0.8, 1.9e-5, 0.65, 0.10, 3500); eta != blowerStaticEfficiency {
+		t.Errorf("zero-flow guard efficiency = %.3f, want %.3f", eta, blowerStaticEfficiency)
+	}
+	if eta := RadialBlowerStaticEfficiency(0.50, 1200, 0.85, 0, 0.25, 0.28, 2800); eta != blowerStaticEfficiency {
+		t.Errorf("unclamped BEP wheel efficiency = %.3f, want %.3f", eta, blowerStaticEfficiency)
+	}
+	if eta := RadialBlowerStaticEfficiency(0.015, 6000, 0.80, 1.9e-5, 0.72, 0.04, 3520); eta != blowerMinStaticEff {
+		t.Errorf("extreme low-Ns efficiency floor = %.3f, want %.3f", eta, blowerMinStaticEff)
+	}
+
+	// 2. Reference wood_salt_24 design: 25.6" wheel @ ~3,520 RPM -> ~44% static efficiency (~2.11 BHP hot -> 3.0 HP motor)
+	// and HV5a clear-ID refractory warning.
+	d := NewDesigner()
+	res, err := d.Design(model.DefaultSaltKilnInput())
+	if err != nil {
+		t.Fatalf("Design(DefaultSaltKilnInput): %v", err)
+	}
+	if res.Blower.Efficiency < 0.38 || res.Blower.Efficiency > 0.48 {
+		t.Errorf("wood_salt_24 Blower.Efficiency = %.3f, want [0.38, 0.48]", res.Blower.Efficiency)
+	}
+	if res.Blower.ShaftPowerHP < 2.00 || res.Blower.ShaftPowerHP > 2.55 {
+		t.Errorf("wood_salt_24 ShaftPowerHP = %.2f, want [2.00, 2.55] BHP", res.Blower.ShaftPowerHP)
+	}
+	if res.Blower.RecommendedMotorHP != 3.0 {
+		t.Errorf("wood_salt_24 RecommendedMotorHP = %.1f, want 3.0 HP", res.Blower.RecommendedMotorHP)
+	}
+	foundClearID := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "CLEAR INSIDE BORE") && strings.Contains(w, "outer steel casing OD") {
+			foundClearID = true
+		}
+	}
+	if !foundClearID {
+		t.Errorf("HV5a: expected CLEAR INSIDE BORE refractory warning on 2400 F kiln, got %v", res.Warnings)
 	}
 }

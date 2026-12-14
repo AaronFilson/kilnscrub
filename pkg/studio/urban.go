@@ -441,18 +441,19 @@ func assessWater(project StudioProject, design model.ScrubberDesign) WaterAssess
 	// amortized average in RecirculationPlan amortizes the sump fill across FiringsBeforeFullDump).
 	totalGal := round1(sumpFillGal + evapGal)
 
-	const ipc608Note = " MANDATORY (IPC Section 608): isolate potable water via an engineered Air Gap (>=1\" above break-tank overflow rim, IPC 608.15.1) or certified ASSE 1013 RPZ backflow preventer — never connect a garden hose directly to a pressurized chemical manifold or submerged float valve."
+	const ipc608Note = " MANDATORY POTABLE ISOLATION (ASME A112.1.2 / IPC Section 608): feed makeup water across an unobstructed vertical Air Gap (>=2x pipe ID, >=1.5\" above vented sump/break-tank overflow rim, IPC 608.15.1 — $0 freeze vault, $0 annual testing; or use an indoor-mounted certified ASSE 1013 RPZ only for permanently hard-plumbed commercial lines) — never connect a garden hose directly to a pressurized chemical manifold or submerged float valve."
+	freezeNote := PotterFreezeDrainNote(project)
 	status := StatusOK
 	var summary string
 	switch {
 	case reqGPM > project.GardenHoseGPM:
 		status = StatusActionNeeded
-		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) exceeds your %.1f GPM supply. Add a dedicated 3/4\" supply or break/buffer tank (~%.0f gal first-firing peak = %.0f gal sump fill + %.1f gal evaporated per %.0f-hr firing at %.0f%% load factor; zero continuous blowdown).%s%s", reqGPM, project.GardenHoseGPM, totalGal, sumpFillGal, evapGal, project.FiringDurationHours, loadFactor*100.0, steamNote, ipc608Note)
+		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) exceeds your %.1f GPM supply. Add a dedicated 3/4\" supply or break/buffer tank (~%.0f gal first-firing peak = %.0f gal sump fill + %.1f gal evaporated per %.0f-hr firing at %.0f%% load factor; zero continuous blowdown).%s%s%s", reqGPM, project.GardenHoseGPM, totalGal, sumpFillGal, evapGal, project.FiringDurationHours, loadFactor*100.0, steamNote, ipc608Note, freezeNote)
 	case reqGPM > 0.70*project.GardenHoseGPM:
 		status = StatusCaution
-		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) uses >70%% of your %.1f GPM supply — avoid sharing the spigot during firing (~%.0f gal first-firing peak = %.0f gal sump fill + %.1f gal evaporated per %.0f-hr firing at %.0f%% load factor; zero continuous blowdown).%s%s", reqGPM, project.GardenHoseGPM, totalGal, sumpFillGal, evapGal, project.FiringDurationHours, loadFactor*100.0, steamNote, ipc608Note)
+		summary = fmt.Sprintf("Peak quench spray (%.2f GPM) uses >70%% of your %.1f GPM supply — avoid sharing the spigot during firing (~%.0f gal first-firing peak = %.0f gal sump fill + %.1f gal evaporated per %.0f-hr firing at %.0f%% load factor; zero continuous blowdown).%s%s%s", reqGPM, project.GardenHoseGPM, totalGal, sumpFillGal, evapGal, project.FiringDurationHours, loadFactor*100.0, steamNote, ipc608Note, freezeNote)
 	default:
-		summary = fmt.Sprintf("Water flow capacity OK: %.2f GPM peak spray (%.2f GPM peak evaporated) vs %.1f GPM available; ~%.0f gal first-firing peak (%.0f gal sump fill + %.1f gal evaporated at %.0f%% firing load factor, zero continuous blowdown) per %.0f-hr firing (closed-loop recirculation cuts makeup water 70-85%% vs once-through).%s%s", reqGPM, evapGPM, project.GardenHoseGPM, totalGal, sumpFillGal, evapGal, loadFactor*100.0, project.FiringDurationHours, steamNote, ipc608Note)
+		summary = fmt.Sprintf("Water flow capacity OK: %.2f GPM peak spray (%.2f GPM peak evaporated) vs %.1f GPM available; ~%.0f gal first-firing peak (%.0f gal sump fill + %.1f gal evaporated at %.0f%% firing load factor, zero continuous blowdown) per %.0f-hr firing (closed-loop recirculation cuts makeup water 70-85%% vs once-through).%s%s%s", reqGPM, evapGPM, project.GardenHoseGPM, totalGal, sumpFillGal, evapGal, loadFactor*100.0, project.FiringDurationHours, steamNote, ipc608Note, freezeNote)
 	}
 
 	return WaterAssessment{
@@ -1191,7 +1192,10 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 			exhaustSafetyNote += fmt.Sprintf(" ACTION NEEDED: %.0f ft property line is below the 10 ft IMC 501.3.1 exhaust setback.", project.PropertyLineFt)
 		}
 	}
-	exhaustSafetyNote += " REDUCTION CO LIFE-SAFETY NOTICE: Wet scrubbers absorb ~0% of carbon monoxide (CO), and quenching cools the plume so it lacks thermal buoyancy while reduction firings emit 10,000-50,000 ppm CO — terminate stack elevated outdoors clear of roofs/air intakes and install CO alarms in adjacent indoor spaces."
+	exhaustSafetyNote += " REDUCTION CO LIFE-SAFETY NOTICE: Wet scrubbers absorb ~0% of carbon monoxide (CO), and quenching cools the plume so it lacks thermal buoyancy while reduction firings emit 10,000-50,000 ppm CO — terminate stack elevated outdoors clear of roofs/air intakes (NEVER fit an inverted conical furnace rain cap per ACGIH VS-99-01, and do not bolt a dry-lab 3,000 FPM cone onto an undiluted wet stack per EPRI TR-107099) and install CO alarms in adjacent indoor spaces."
+	if makeupNote := PotterMakeupAirNote(project, design, analyzeEductor(project, design)); makeupNote != "" {
+		exhaustSafetyNote += " " + makeupNote
+	}
 
 	switch {
 	case project.AmbientWinterF <= 45.0:
