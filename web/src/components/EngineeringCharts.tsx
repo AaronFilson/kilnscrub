@@ -15,6 +15,8 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
   const frugal = evaluation?.frugal;
   const arch = evaluation?.architecture_options;
   const bd = design.blower.breakdown;
+  const PA_PER_INWC = 249.08891;
+  const M3H_PER_CFM = 1.6990108;
   const dpBars = isLocal && frugal
     ? [
         { label: "Draft", val: Math.abs(design.input.target_kiln_draft_in_wc || 0.05), color: "#38bdf8" },
@@ -28,9 +30,8 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
       ]
     : arch?.eductor.enabled
       ? [
-          { label: "Draft", val: bd.kiln_draft_in_wc, color: "#38bdf8" },
-          { label: "Bed+Demist", val: bd.packed_bed_in_wc + bd.demister_in_wc, color: "#10b981" },
-          { label: "Pos. Press", val: arch.eductor.positive_pressure_inwc, color: "#eab308" },
+          { label: "Suction", val: bd.duct_in_wc + bd.quench_in_wc + bd.kiln_draft_in_wc, color: "#38bdf8" },
+          { label: "Pos. Press", val: arch.eductor.positive_pressure_inwc, color: "#10b981" },
           { label: "Dry Fan", val: arch.eductor.dry_fan_static_inwc, color: "#f97316" },
         ]
       : [
@@ -67,10 +68,17 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
     flow_acfm: p.flow_acfm * flowScale,
     pressure_in_wc: p.pressure_in_wc * pressScale,
   }));
-  const sysPts = (design.blower.system_curve || []).map((p) => ({
-    flow_acfm: p.flow_acfm * flowScale,
-    pressure_in_wc: p.pressure_in_wc * pressScale,
-  }));
+  // Keep physical y-intercept (|target_kiln_draft_in_wc|) unscaled on the quadratic resistance curve.
+  const draftOffsetInWC = Math.abs(design.input.target_kiln_draft_in_wc || 0.05);
+  const sysPts = (design.blower.system_curve || []).map((p) => {
+    const q = p.flow_acfm * flowScale;
+    const dynBase = Math.max(0, activePressInWC - draftOffsetInWC);
+    const qRatio = activeFlowACFM > 0 ? q / activeFlowACFM : 0;
+    return {
+      flow_acfm: q,
+      pressure_in_wc: draftOffsetInWC + dynBase * qRatio * qRatio,
+    };
+  });
   const maxFlow = Math.max(
     100,
     activeFlowACFM * 1.15,
@@ -119,7 +127,7 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
           </h3>
           <span className="pill info">
             {units === "mm"
-              ? `Total ${fmt(totalDPInWC * 249.089, 0)} Pa (${fmt(totalDPInWC, 2)} inWC)`
+              ? `Total ${fmt(totalDPInWC * PA_PER_INWC, 0)} Pa (${fmt(totalDPInWC, 2)} inWC)`
               : `Total ${fmt(totalDPInWC, 2)} inWC`}
           </span>
         </div>
@@ -142,7 +150,7 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
                   fontSize="9.5"
                   fontFamily="monospace"
                 >
-                  {units === "mm" ? `${Math.round(b.val * 249.089)}` : b.val.toFixed(2)}
+                  {units === "mm" ? `${Math.round(b.val * PA_PER_INWC)}` : b.val.toFixed(2)}
                 </text>
                 <text
                   x={x + bw / 2}
@@ -261,10 +269,27 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
                 stroke="#38bdf8"
                 strokeWidth="2.2"
               />
+              {effPts.some((p) => typeof p.wood_smoke_efficiency === "number") && (
+                <path
+                  d={poly(
+                    effPts.map((p) => ({
+                      x: p.particle_diameter_um,
+                      y: p.wood_smoke_efficiency ?? 0,
+                    })),
+                    maxUm,
+                    1
+                  )}
+                  fill="none"
+                  stroke="#a78bfa"
+                  strokeWidth="1.9"
+                  strokeDasharray="4 2.5"
+                />
+              )}
             </>
           )}
-          <text x={mL + pW / 2} y={H - 8} textAnchor="middle" fill="#94a3b8" fontSize="9.5">
-            Particle Diameter (0 – {maxUm.toFixed(1)} µm) · Orange=Ash · Cyan=NaCl
+          <text x={mL + pW / 2} y={H - 8} textAnchor="middle" fill="#94a3b8" fontSize="9">
+            Diameter (0–{maxUm.toFixed(1)} µm) · Orange=Ash · Cyan=NaCl
+            {effPts.some((p) => typeof p.wood_smoke_efficiency === "number") ? " · Purple=Smoke" : ""}
           </text>
         </svg>
         )}
@@ -279,10 +304,10 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
           <span className="pill info">
             {isLocal && frugal
               ? units === "mm"
-                ? `Avail ${fmt(frugal.available_draft_inwc * 249.089, 0)} Pa vs Req ${fmt(frugal.required_draft_inwc * 249.089, 0)} Pa`
+                ? `Avail ${fmt(frugal.available_draft_inwc * PA_PER_INWC, 0)} Pa vs Req ${fmt(frugal.required_draft_inwc * PA_PER_INWC, 0)} Pa`
                 : `Avail ${fmt(frugal.available_draft_inwc, 3)}" vs Req ${fmt(frugal.required_draft_inwc, 3)}"`
               : units === "mm"
-                ? `${fmt(activeFlowACFM, 0)} ACFM @ ${fmt(activePressInWC * 249.089, 0)} Pa`
+                ? `${fmt(activeFlowACFM * M3H_PER_CFM, 0)} m³/h @ ${fmt(activePressInWC * PA_PER_INWC, 0)} Pa`
                 : `${fmt(activeFlowACFM, 0)} ACFM @ ${fmt(activePressInWC, 1)}"`}
           </span>
         </div>
@@ -309,7 +334,7 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
                 <g key={bar.label}>
                   <rect x={x} y={y} width={bw} height={Math.max(2, bh)} fill={bar.color} rx="4" />
                   <text x={x + bw / 2} y={y - 5} textAnchor="middle" fill="#e2e8f0" fontSize="10" fontFamily="monospace">
-                    {units === "mm" ? `${Math.round(bar.val * 249.089)} Pa` : `${bar.val.toFixed(3)}"`}
+                    {units === "mm" ? `${Math.round(bar.val * PA_PER_INWC)} Pa` : `${bar.val.toFixed(3)}"`}
                   </text>
                   <text x={x + bw / 2} y={H - 10} textAnchor="middle" fill="#94a3b8" fontSize="10">
                     {bar.label}
@@ -341,7 +366,7 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
                   fontSize="9"
                   fontFamily="monospace"
                 >
-                  {units === "mm" ? `${Math.round(g * maxPress * 249.089)}` : `${(g * maxPress).toFixed(0)}"`}
+                  {units === "mm" ? `${Math.round(g * maxPress * PA_PER_INWC)}` : `${(g * maxPress).toFixed(0)}"`}
                 </text>
               </g>
             );
@@ -372,7 +397,9 @@ export function EngineeringCharts({ design, evaluation, units = "in" }: Engineer
           )}
           <circle cx={opX} cy={opY} r="4.5" fill="#f97316" stroke="#fff" strokeWidth="1.5" />
           <text x={mL + pW / 2} y={H - 8} textAnchor="middle" fill="#94a3b8" fontSize="9.5">
-            Flow (0 – {Math.round(maxFlow)} ACFM) · Cyan=Fan · Green=System
+            {units === "mm"
+              ? `Flow (0 – ${Math.round(maxFlow * M3H_PER_CFM)} m³/h) · Cyan=Fan · Green=System`
+              : `Flow (0 – ${Math.round(maxFlow)} ACFM) · Cyan=Fan · Green=System`}
           </text>
         </svg>
         )}

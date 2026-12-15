@@ -142,7 +142,7 @@ func DefaultModbusConfig() ModbusConfig {
 			TempUnit: ModbusTempUnitF,
 			DraftPa: ModbusRegisterSpec{
 				Address: 0,
-				Scale:   0.01, // -1245 -> -12.45 Pa (-0.05 inWC)
+				Scale:   0.1, // -125 -> -12.5 Pa (-0.05 inWC); int16 range [-3276.8, +3276.7] Pa covers +/-5 inWC & stoke-hold +623 Pa without overflow
 				Signed:  true,
 			},
 			QuenchInletTemp: ModbusRegisterSpec{
@@ -338,6 +338,7 @@ func NewModbusHAL(cfg ModbusConfig, transport ModbusTransport) (*ModbusHAL, erro
 	if err != nil {
 		return nil, err
 	}
+	client.SetInterFrameDelayForBaud(cfg.BaudRate)
 	client.SetMaxRetries(cfg.MaxRetries)
 	return &ModbusHAL{
 		cfg:     cfg,

@@ -1,0 +1,764 @@
+file,line,enclosing_func,func_doc_has_citation,class,code
+pkg/studio/chimney_spray.go,146,SpecialCases,,model/studio file,proj.FiringDurationHours = 14.0
+pkg/studio/chimney_spray.go,148,SpecialCases,,model/studio file,proj.Input.KilnVolumeCuFt = 20.0
+pkg/studio/chimney_spray.go,149,SpecialCases,,model/studio file,proj.Input.PeakExitTempF = 2381.0
+pkg/studio/chimney_spray.go,151,SpecialCases,,model/studio file,proj.Input.ExcessAirFraction = 0.10
+pkg/studio/chimney_spray.go,412,solveOpenSprayCutD50Um,,model/studio file,lo := 0.20e-6
+pkg/studio/chimney_spray.go,414,solveOpenSprayCutD50Um,,model/studio file,"for _, cand := range []float64{0.08e-6, 0.12e-6, 0.18e-6, 0.25e-6, 0.35e-6} {"
+pkg/studio/chimney_spray.go,427,solveOpenSprayCutD50Um,,model/studio file,"}, lo, hi, 1e-12, 120)"
+pkg/studio/chimney_spray.go,442,integrateLogNormalCapture,,model/studio file,steps = 120
+pkg/studio/chimney_spray.go,612,evaluateChimneyTopSprayWithFlow,,model/studio file,"cap03Smoke := round2(openSprayTrajectoryEfficiency(0.30e-6, dDropM, lgRatio, rhoSmokeSoot, muG, tBoxBulkK, traj600) * 100.0)"
+pkg/studio/chimney_spray.go,613,evaluateChimneyTopSprayWithFlow,,model/studio file,"cap10PM := round2(openSprayTrajectoryEfficiency(1.0e-6, dDropM, lgRatio, rhoSmokeSoot, muG, tBoxBulkK, traj600) * 100.0)"
+pkg/studio/chimney_spray.go,614,evaluateChimneyTopSprayWithFlow,,model/studio file,"cap25PM := round1(openSprayTrajectoryEfficiency(2.5e-6, dDropM, lgRatio, rhoFlyAsh, muG, tBoxBulkK, traj600) * 100.0)"
+pkg/studio/chimney_spray.go,655,evaluateChimneyTopSprayWithFlow,,model/studio file,"vt50 := dropletTerminalVelocityMS(50e-6, rhoG, muG)"
+pkg/studio/chimney_spray.go,656,evaluateChimneyTopSprayWithFlow,,model/studio file,"t50Ms := round1(dropletD2EvapLifetimeSec(50e-6, chimneyInletK, tSatK, vt50, rhoG, muG) * 1000.0)"
+pkg/studio/chimney_spray.go,753,evaluateChimneyTopSprayWithFlow,,model/studio file,"c03 = round2(openSprayTrajectoryEfficiency(0.30e-6, dm, lg, rhoSmokeSoot, muLocal, tLocalGasK, traj) * 100.0)"
+pkg/studio/chimney_spray.go,754,evaluateChimneyTopSprayWithFlow,,model/studio file,"c10 = round1(openSprayTrajectoryEfficiency(1.0e-6, dm, lg, rhoSmokeSoot, muLocal, tLocalGasK, traj) * 100.0)"
+pkg/studio/chimney_spray.go,755,evaluateChimneyTopSprayWithFlow,,model/studio file,"c25 = round1(openSprayTrajectoryEfficiency(2.5e-6, dm, lg, rhoFlyAsh, muLocal, tLocalGasK, traj) * 100.0)"
+pkg/studio/chimney_spray.go,756,evaluateChimneyTopSprayWithFlow,,model/studio file,"cChar = round1(openSprayTrajectoryEfficiency(10.0e-6, dm, lg, rhoFlyAsh, muLocal, tLocalGasK, traj) * 100.0)"
+pkg/studio/chimney_spray.go,806,evaluateChimneyTopSprayWithFlow,,model/studio file,if design.Venturi.DropletDiameter > 0 && design.Venturi.DropletDiameter.Microns() <= 35.0 {
+pkg/studio/cots.go,592,vfdSpecForHP,,model/studio file,if project.AvailableVoltage >= 230 {
+pkg/studio/cots.go,821,selectSensorKitForProject,,model/studio file,"ductIn := math.Max(6.0, math.Ceil(design.Envelope.DuctDiameter.Inches()))"
+pkg/studio/cots.go,1248,BuildCOTSSummary,,model/studio file,"skidLenFt := math.Max(5.5, design.Envelope.Length.Feet())"
+pkg/studio/guide.go,52,GenerateBuildGuide,,model/studio file,"a.Eductor.CyclonicSweepElbowIn*25.4, a.Eductor.MotiveNozzleDiameterIn*25.4, a.Eductor.MixingThroatDiameterIn*25.4, a.Eductor.CyclonicSweepElbowIn*25.4,"
+pkg/studio/guide.go,57,GenerateBuildGuide,,model/studio file,"a.ParallelVenturi.ThroatCount, a.ParallelVenturi.InletFittingIn*25.4, a.ParallelVenturi.ThroatDiameterIn*25.4, a.ParallelVenturi.InletFittingIn*25.4,"
+pkg/studio/guide.go,96,GenerateBuildGuide,,model/studio file,"a.FootprintLengthFt*0.3048, a.FootprintWidthFt*0.3048, float64(d.Envelope.Height),"
+pkg/studio/guide.go,298,GenerateBuildGuide,,model/studio file,if d.PackedBed.HClOutletPPM <= 5.0 {
+pkg/studio/guide.go,302,GenerateBuildGuide,,model/studio file,if (p.VaporGlazeMode == VaporGlazeSalt || d.PackedBed.HClOutletPPM > 0) && d.PackedBed.SO2OutletPPM > 5.0 {
+pkg/studio/guide.go,308,GenerateBuildGuide,,model/studio file,} else if d.PackedBed.SO2OutletPPM > 5.0 {
+pkg/studio/guide.go,792,GenerateOperationsChecklist,,model/studio file,} else if d.PackedBed.SO2OutletPPM > 5.0 {
+pkg/studio/hvac_potter.go,130,ComputeAcousticBoxCoolingSpec,yes,model/studio file,case hp <= 0.75:
+pkg/studio/hvac_potter.go,131,ComputeAcousticBoxCoolingSpec,yes,model/studio file,nomEff = 0.825
+pkg/studio/hvac_potter.go,132,ComputeAcousticBoxCoolingSpec,yes,model/studio file,case hp <= 1.5:
+pkg/studio/hvac_potter.go,133,ComputeAcousticBoxCoolingSpec,yes,model/studio file,nomEff = 0.855
+pkg/studio/hvac_potter.go,135,ComputeAcousticBoxCoolingSpec,yes,model/studio file,nomEff = 0.865
+pkg/studio/hvac_potter.go,137,ComputeAcousticBoxCoolingSpec,yes,model/studio file,nomEff = 0.885
+pkg/studio/hvac_potter.go,139,ComputeAcousticBoxCoolingSpec,yes,model/studio file,nomEff = 0.895
+pkg/studio/hvac_potter.go,141,ComputeAcousticBoxCoolingSpec,yes,model/studio file,pShaftW := loadHP * 745.699872
+pkg/studio/options.go,199,pickNemaMotorHP,,model/studio file,return math.Ceil(req/5.0) * 5.0
+pkg/studio/options.go,335,solveMixedAirStateDetailed,,model/studio file,for i := 0; i < 40; i++ {
+pkg/studio/options.go,392,analyzeEductor,,model/studio file,"nQuenchMolS = pAmb * quenchedQ / (model.UniversalGasConst * math.Max(float64(design.QuenchedGas.Temperature), 300.0))"
+pkg/studio/options.go,701,analyzeEductor,,model/studio file,"edDuctRef := model.InchesToMeters(math.Max(sweepElbowIn, mixThroatIn+1.5))"
+pkg/studio/options.go,800,resolveParallelPipeGeom,,model/studio file,if sizeIn != 2.0 && sizeIn != 3.0 && sizeIn != 4.0 && sizeIn != 8.0 {
+pkg/studio/options.go,886,analyzeParallelBed,,model/studio file,qGas = 0.10
+pkg/studio/options.go,889,analyzeParallelBed,,model/studio file,gMass = 0.10
+pkg/studio/options.go,892,analyzeParallelBed,,model/studio file,rhoG = 0.90
+pkg/studio/options.go,895,analyzeParallelBed,,model/studio file,muG = 1.85e-5
+pkg/studio/options.go,926,analyzeParallelBed,,model/studio file,activePackDiamIn = 1.00
+pkg/studio/options.go,928,analyzeParallelBed,,model/studio file,activeEps = 0.74
+pkg/studio/options.go,929,analyzeParallelBed,,model/studio file,activeSpecArea = 190.0
+pkg/studio/options.go,931,analyzeParallelBed,,model/studio file,activePackDiamIn = 0.50
+pkg/studio/options.go,933,analyzeParallelBed,,model/studio file,activeEps = 0.64
+pkg/studio/options.go,934,analyzeParallelBed,,model/studio file,activeSpecArea = 370.0
+pkg/studio/options.go,1121,analyzeParallelVenturi,,model/studio file,rhoG = 0.90
+pkg/studio/options.go,1168,analyzeParallelVenturi,,model/studio file,"notes = append(notes, fmt.Sprintf(""HIGH WOOD-ASH PLUGGING RISK: %.2f\"" (%.1f mm) throat is under 1.0\"" (25 mm) in wood-ash service — install a coarse ember/ash screen upstream and inspect tri-clamp throats every firing, or stay with a single larger venturi thr"
+pkg/studio/options.go,1170,analyzeParallelVenturi,,model/studio file,"notes = append(notes, fmt.Sprintf(""Moderate fouling watch: %.2f\"" (%.1f mm) throat — quick-release tri-clamp ends allow 2-minute flush-out between firings."", throatDiamIn, throatDiamIn*25.4))"
+pkg/studio/options.go,1824,analyzePackingMedia,,model/studio file,qGas = 0.10
+pkg/studio/options.go,1827,analyzePackingMedia,,model/studio file,rhoG = 0.90
+pkg/studio/options.go,1830,analyzePackingMedia,,model/studio file,muG = 1.85e-5
+pkg/studio/packet.go,314,buildDaemonJSON,,model/studio file,"BaudRate:                   19200,"
+pkg/studio/packet.go,316,buildDaemonJSON,,model/studio file,"TimeoutNs:                  500 * time.Millisecond,"
+pkg/studio/packet.go,321,buildDaemonJSON,,model/studio file,"DraftPa:              daemonRegisterSpec{Address: 0, Scale: 0.01, Signed: true},"
+pkg/studio/packet.go,322,buildDaemonJSON,,model/studio file,"QuenchInletTemp:      daemonRegisterSpec{Address: 1, Scale: 0.1, Signed: true},"
+pkg/studio/packet.go,323,buildDaemonJSON,,model/studio file,"QuenchOutletTemp:     daemonRegisterSpec{Address: 2, Scale: 0.1, Signed: true},"
+pkg/studio/packet.go,324,buildDaemonJSON,,model/studio file,"WaterFlowGPM:         daemonRegisterSpec{Address: 3, Scale: 0.01, Signed: false},"
+pkg/studio/packet.go,325,buildDaemonJSON,,model/studio file,"SumpPH:               daemonRegisterSpec{Address: 4, Scale: 0.01, Signed: false},"
+pkg/studio/packet.go,326,buildDaemonJSON,,model/studio file,"BlowerSpeedFeedback:  daemonRegisterSpec{Address: 5, Scale: 0.0001, Signed: false},"
+pkg/studio/packet.go,328,buildDaemonJSON,,model/studio file,"QuenchSprayValveAddr: 101,"
+pkg/studio/packet.go,329,buildDaemonJSON,,model/studio file,"OutputScale:          10000,"
+pkg/studio/packet.go,366,buildPacketReadme,,model/studio file,"b.WriteString(strings.Repeat(""="", 72) + ""\n\n"")"
+pkg/studio/plan.go,205,frustumBoundingBoxIn,,model/studio file,"for _, card := range []float64{0.5 * math.Pi, math.Pi, 1.5 * math.Pi} {"
+pkg/studio/plan.go,265,ansi150FlangeNote,yes,model/studio file,case nomIn <= 6.5:
+pkg/studio/plan.go,267,ansi150FlangeNote,yes,model/studio file,case nomIn <= 8.5:
+pkg/studio/plan.go,269,ansi150FlangeNote,yes,model/studio file,case nomIn <= 10.5:
+pkg/studio/plan.go,271,ansi150FlangeNote,yes,model/studio file,case nomIn <= 12.5:
+pkg/studio/plan.go,273,ansi150FlangeNote,yes,model/studio file,case nomIn <= 14.5:
+pkg/studio/plan.go,275,ansi150FlangeNote,yes,model/studio file,case nomIn <= 16.5:
+pkg/studio/plan.go,277,ansi150FlangeNote,yes,model/studio file,case nomIn <= 18.5:
+pkg/studio/plan.go,287,ansi150FlangeOD,yes,model/studio file,case nomIn <= 6.5:
+pkg/studio/plan.go,288,ansi150FlangeOD,yes,model/studio file,return 11.0
+pkg/studio/plan.go,289,ansi150FlangeOD,yes,model/studio file,case nomIn <= 8.5:
+pkg/studio/plan.go,290,ansi150FlangeOD,yes,model/studio file,return 13.5
+pkg/studio/plan.go,291,ansi150FlangeOD,yes,model/studio file,case nomIn <= 10.5:
+pkg/studio/plan.go,292,ansi150FlangeOD,yes,model/studio file,return 16.0
+pkg/studio/plan.go,293,ansi150FlangeOD,yes,model/studio file,case nomIn <= 12.5:
+pkg/studio/plan.go,294,ansi150FlangeOD,yes,model/studio file,return 19.0
+pkg/studio/plan.go,295,ansi150FlangeOD,yes,model/studio file,case nomIn <= 14.5:
+pkg/studio/plan.go,296,ansi150FlangeOD,yes,model/studio file,return 21.0
+pkg/studio/plan.go,297,ansi150FlangeOD,yes,model/studio file,case nomIn <= 16.5:
+pkg/studio/plan.go,298,ansi150FlangeOD,yes,model/studio file,return 23.5
+pkg/studio/plan.go,299,ansi150FlangeOD,yes,model/studio file,case nomIn <= 18.5:
+pkg/studio/plan.go,300,ansi150FlangeOD,yes,model/studio file,return 25.0
+pkg/studio/plan.go,301,ansi150FlangeOD,yes,model/studio file,case nomIn <= 20.5:
+pkg/studio/plan.go,513,buildElectricalSchedule,,model/studio file,"Voltage:      120,"
+pkg/studio/plan.go,535,buildElectricalSchedule,,model/studio file,"Voltage:      240,"
+pkg/studio/plan.go,790,buildPlumbingSchedule,,model/studio file,"Voltage:           120,"
+pkg/studio/plan.go,1354,BuildShopPlan,,model/studio file,stackHIn := round1(urban.Plume.MinStackHeightFt * 12.0)
+pkg/studio/plan.go,1363,BuildShopPlan,,model/studio file,overallLenIn := round1(arch.FootprintLengthFt * 12.0)
+pkg/studio/plan.go,1364,BuildShopPlan,,model/studio file,overallWidthIn := round1(arch.FootprintWidthFt * 12.0)
+pkg/studio/plan.go,1365,BuildShopPlan,,model/studio file,"overallHeightIn := round1(math.Max(design.Envelope.Height.Inches(), math.Max(quenchHIn, colHIn)+18.0))"
+pkg/studio/plan.go,1387,BuildShopPlan,,model/studio file,"stage2DimsMM := fmt.Sprintf(""%.0f -> %.1f -> %.0f mm (L %.0f mm)"", ventInIn*25.4, ventThIn*25.4, ventOutIn*25.4, (ventConvIn+ventThLenIn+ventDivIn)*25.4)"
+pkg/studio/plan.go,1394,BuildShopPlan,,model/studio file,"stage2DimsMM = fmt.Sprintf(""%.0f mm Tee (%.1f mm jet) -> %.1f mm throat -> %.0f mm sweep"", arch.Eductor.CyclonicSweepElbowIn*25.4, arch.Eductor.MotiveNozzleDiameterIn*25.4, arch.Eductor.MixingThroatDiameterIn*25.4, arch.Eductor.CyclonicSweepElbowIn*25.4)"
+pkg/studio/plan.go,1401,BuildShopPlan,,model/studio file,"stage2DimsMM = fmt.Sprintf(""%d × (%.0f -> %.1f -> %.0f mm)"", arch.ParallelVenturi.ThroatCount, arch.ParallelVenturi.InletFittingIn*25.4, arch.ParallelVenturi.ThroatDiameterIn*25.4, arch.ParallelVenturi.InletFittingIn*25.4)"
+pkg/studio/plan.go,1416,BuildShopPlan,,model/studio file,"stage3DimsMM = fmt.Sprintf(""%d × %.1f mm ID × %.0f mm H (NO external large shell)"", arch.ParallelBed.PipeCount, arch.ParallelBed.PipeActualIDIn*25.4, riserHIn*25.4)"
+pkg/studio/plan.go,1424,BuildShopPlan,,model/studio file,"stage4DimsMM := fmt.Sprintf(""%.0f mm wheel, %.2g HP (%dV)"", cots.BlowerVFD.NominalIn*25.4, arch.BlowerDrive.MotorHP, arch.BlowerDrive.Voltage)"
+pkg/studio/plan.go,1429,BuildShopPlan,,model/studio file,"stage4DimsMM = fmt.Sprintf(""%.0f m3/hr dry clean air, %.2g HP"", arch.Eductor.MotiveAirCFM*1.699, arch.Eductor.DryFanMotorHP)"
+pkg/studio/plan.go,1460,BuildShopPlan,,model/studio file,"DimensionsMM: fmt.Sprintf(""%.0f mm × %.0f mm H"", quenchDiaIn*25.4, quenchHIn*25.4),"
+pkg/studio/plan.go,1641,BuildShopPlan,,model/studio file,"FlatHeightIn: round2(1.5 * edIn * 0.5 * math.Pi),"
+pkg/studio/plan.go,1654,BuildShopPlan,,model/studio file,"FlatHeightIn: round2(math.Max(3.0, 2.5*arch.ParallelVenturi.ThroatDiameterIn)),"
+pkg/studio/plan.go,1747,BuildShopPlan,,model/studio file,"boxSide := round1(math.Max(26.0, cots.BlowerVFD.NominalIn+14.0))"
+pkg/studio/plan.go,1748,BuildShopPlan,,model/studio file,"kBraceLen := round1(math.Hypot(colDiaIn+8.0, colHIn*0.45))"
+pkg/studio/plan.go,1749,BuildShopPlan,,model/studio file,"kBraceAngleDeg := round1(math.Atan2(colHIn*0.45, colDiaIn+8.0) * 180.0 / math.Pi)"
+pkg/studio/plan.go,1825,BuildShopPlan,,model/studio file,"DimensionsIn: fmt.Sprintf(`%.1f"" OD collar below inlet flue (~%.1f kW pickup)`, quenchDiaIn+2.5, eco.s1KW),"
+pkg/studio/plan.go,2021,buildLocalCeramicShopPlan,,model/studio file,"DimensionsMM: fmt.Sprintf(""%.0f mm bore × %.0f mm H (%.0f mm bed)"", bedDiaIn*25.4, towerHIn*25.4, bedDepthIn*25.4),"
+pkg/studio/plan.go,2299,buildLocalCeramicShopPlan,,model/studio file,"Notes:        fmt.Sprintf(`Construct %.0f"" (%.0f mm) wide brick or IS 651 SWG clay-pipe absorber with a heavy firebrick/stoneware packing support arch 14"" above the lower gas inlet.`, bedDiaIn, bedDiaIn*25.4),"
+pkg/studio/plan.go,2327,buildLocalCeramicShopPlan,,model/studio file,"FlatWidthIn:  42.0,"
+pkg/studio/plan.go,2328,buildLocalCeramicShopPlan,,model/studio file,"FlatHeightIn: 138.0,"
+pkg/studio/plan.go,2338,buildLocalCeramicShopPlan,,model/studio file,"FlatWidthIn:  55.0,"
+pkg/studio/plan.go,2339,buildLocalCeramicShopPlan,,model/studio file,"FlatHeightIn: 24.0,"
+pkg/studio/plan.go,2829,buildLocalCeramicShopPlan,,model/studio file,"ThicknessIn:    4.5,"
+pkg/studio/plan.go,2874,buildLocalCeramicShopPlan,,model/studio file,necDepth = 36.0
+pkg/studio/plan.go,2875,buildLocalCeramicShopPlan,,model/studio file,necWidth = 30.0
+pkg/studio/presets.go,182,Presets,,model/studio file,rakuIn.KilnVolumeCuFt = 6.0
+pkg/studio/presets.go,201,Presets,,model/studio file,woodSaltIn.KilnVolumeCuFt = 24.0
+pkg/studio/presets.go,202,Presets,,model/studio file,woodSaltIn.PeakExitTempF = 2400.0
+pkg/studio/presets.go,208,Presets,,model/studio file,coopIn.KilnVolumeCuFt = 48.0
+pkg/studio/presets.go,209,Presets,,model/studio file,coopIn.PeakExitTempF = 2400.0
+pkg/studio/presets.go,210,Presets,,model/studio file,coopIn.SaltRateLbsPerHr = 3.5
+pkg/studio/presets.go,215,Presets,,model/studio file,foundryIn.KilnVolumeCuFt = 16.0
+pkg/studio/presets.go,226,Presets,,model/studio file,bourryWoodIn.ExcessAirFraction = 0.10
+pkg/studio/presets.go,230,Presets,,model/studio file,bourryWoodIn.AmbientPressurePa = 93800.0
+pkg/studio/presets.go,231,Presets,,model/studio file,bourryWoodIn.SprayWaterTempK = model.CelsiusToKelvin(12.0)
+pkg/studio/presets.go,234,Presets,,model/studio file,portableWoodIn.KilnVolumeCuFt = 6.0
+pkg/studio/presets.go,235,Presets,,model/studio file,portableWoodIn.PeakExitTempF = 2381.0
+pkg/studio/presets.go,256,Presets,,model/studio file,"FiringDurationHours: 6.0,"
+pkg/studio/presets.go,272,Presets,,model/studio file,"ShopCompressorSCFM:  15.0,"
+pkg/studio/presets.go,273,Presets,,model/studio file,"PropertyLineFt:      25.0,"
+pkg/studio/presets.go,274,Presets,,model/studio file,"AmbientWinterF:      40.0,"
+pkg/studio/presets.go,275,Presets,,model/studio file,"AvailableVoltage:    120,"
+pkg/studio/presets.go,276,Presets,,model/studio file,"GardenHoseGPM:       5.0,"
+pkg/studio/presets.go,306,Presets,,model/studio file,"ShopCompressorSCFM:  15.0,"
+pkg/studio/presets.go,307,Presets,,model/studio file,"PropertyLineFt:      30.0,"
+pkg/studio/presets.go,308,Presets,,model/studio file,"AmbientWinterF:      35.0,"
+pkg/studio/presets.go,309,Presets,,model/studio file,"AvailableVoltage:    240,"
+pkg/studio/presets.go,310,Presets,,model/studio file,"GardenHoseGPM:       5.0,"
+pkg/studio/presets.go,324,Presets,,model/studio file,"FiringDurationHours: 16.0,"
+pkg/studio/presets.go,340,Presets,,model/studio file,"ShopCompressorSCFM:  15.0,"
+pkg/studio/presets.go,341,Presets,,model/studio file,"PropertyLineFt:      40.0,"
+pkg/studio/presets.go,342,Presets,,model/studio file,"AmbientWinterF:      35.0,"
+pkg/studio/presets.go,343,Presets,,model/studio file,"AvailableVoltage:    240,"
+pkg/studio/presets.go,344,Presets,,model/studio file,"GardenHoseGPM:       6.0,"
+pkg/studio/presets.go,358,Presets,,model/studio file,"FiringDurationHours: 24.0,"
+pkg/studio/presets.go,374,Presets,,model/studio file,"ShopCompressorSCFM:  15.0,"
+pkg/studio/presets.go,376,Presets,,model/studio file,"AmbientWinterF:      30.0,"
+pkg/studio/presets.go,377,Presets,,model/studio file,"AvailableVoltage:    240,"
+pkg/studio/presets.go,378,Presets,,model/studio file,"GardenHoseGPM:       8.0,"
+pkg/studio/presets.go,392,Presets,,model/studio file,"FiringDurationHours: 8.0,"
+pkg/studio/presets.go,408,Presets,,model/studio file,"ShopCompressorSCFM:  15.0,"
+pkg/studio/presets.go,409,Presets,,model/studio file,"PropertyLineFt:      35.0,"
+pkg/studio/presets.go,410,Presets,,model/studio file,"AmbientWinterF:      40.0,"
+pkg/studio/presets.go,411,Presets,,model/studio file,"AvailableVoltage:    240,"
+pkg/studio/presets.go,412,Presets,,model/studio file,"GardenHoseGPM:       5.0,"
+pkg/studio/presets.go,426,Presets,,model/studio file,"FiringDurationHours: 14.0,"
+pkg/studio/presets.go,442,Presets,,model/studio file,"ShopCompressorSCFM:  15.0,"
+pkg/studio/presets.go,450,Presets,,model/studio file,"PropertyLineFt:      80.0,"
+pkg/studio/presets.go,451,Presets,,model/studio file,"AmbientWinterF:      50.0,"
+pkg/studio/presets.go,452,Presets,,model/studio file,"AvailableVoltage:    230,"
+pkg/studio/presets.go,483,Presets,,model/studio file,"ShopCompressorSCFM:  15.0,"
+pkg/studio/presets.go,484,Presets,,model/studio file,"PropertyLineFt:      50.0,"
+pkg/studio/presets.go,485,Presets,,model/studio file,"AmbientWinterF:      50.0,"
+pkg/studio/presets.go,486,Presets,,model/studio file,"AvailableVoltage:    240,"
+pkg/studio/presets.go,735,Normalize,,model/studio file,out.ShopCompressorSCFM = 15.0
+pkg/studio/presets.go,853,EffectiveDesignInput,,model/studio file,in.PackingVoidage = 0.74
+pkg/studio/presets.go,854,EffectiveDesignInput,,model/studio file,in.PackingFactor = 587.0
+pkg/studio/presets.go,870,EffectiveDesignInput,,model/studio file,if in.AmbientTempK == 0 || math.Abs(float64(in.AmbientTempK-model.CelsiusToKelvin(20.0))) < 0.1 {
+pkg/studio/presets.go,910,Validate,,model/studio file,if !isFinite(p.FiringDurationHours) || p.FiringDurationHours <= 0 || p.FiringDurationHours > 168.0 {
+pkg/studio/presets.go,913,Validate,,model/studio file,if !isFinite(p.SaltingHours) || p.SaltingHours < 0 || p.SaltingHours > 168.0 {
+pkg/studio/presets.go,1075,Validate,,model/studio file,if !isFinite(p.ParallelPipeSizeIn) || (p.ParallelPipeSizeIn != 0 && p.ParallelPipeSizeIn != 2.0 && p.ParallelPipeSizeIn != 3.0 && p.ParallelPipeSizeIn != 4.0 && p.ParallelPipeSizeIn != 8.0) {
+pkg/studio/presets.go,1084,Validate,,model/studio file,if !isFinite(p.ShopCompressorSCFM) || (p.ShopCompressorSCFM != 0 && (p.ShopCompressorSCFM < 1.0 || p.ShopCompressorSCFM > 200.0)) {
+pkg/studio/presets.go,1087,Validate,,model/studio file,if !isFinite(p.PropertyLineFt) || p.PropertyLineFt < 3.0 || p.PropertyLineFt > 5000.0 {
+pkg/studio/presets.go,1090,Validate,,model/studio file,if !isFinite(p.AmbientWinterF) || p.AmbientWinterF < -60.0 || p.AmbientWinterF > 120.0 {
+pkg/studio/presets.go,1095,Validate,,model/studio file,if p.AvailableVoltage != 120 && p.AvailableVoltage != 230 && p.AvailableVoltage != 240 && !((p.ZeroElectricity || allowZeroVoltSteam) && p.AvailableVoltage == 0) {
+pkg/studio/recirc.go,134,BuildRecirculationPlan,,model/studio file,bags15 = int(math.Ceil(bakingSodaLbs / 15.0))
+pkg/studio/recirc.go,135,BuildRecirculationPlan,,model/studio file,sacks50 = int(math.Ceil(bakingSodaLbs / 50.0))
+pkg/studio/recirc.go,291,BuildRecirculationPlan,,model/studio file,"sackNote = fmt.Sprintf(""1 × 50 lb sack covers ~%d firings"", maxInt(1, int(math.Floor(50.0/bakingSodaLbs))))"
+pkg/studio/svg.go,31,RenderShopPlanSVG,,drawing/protocol file,const width = 1120
+pkg/studio/svg.go,36,RenderShopPlanSVG,,drawing/protocol file,height := 760 + extraRows*25
+pkg/studio/svg.go,37,RenderShopPlanSVG,,drawing/protocol file,panelH := 360 + extraRows*25
+pkg/studio/svg.go,56,RenderShopPlanSVG,,drawing/protocol file,"fmt.Fprintf(&b, `<text x=""44"" y=""54"" fill=""#f8fafc"" font-size=""18"" font-weight=""bold"">%s</text>`+""\n"", svgEscape(truncateSVGText(plan.Title, 82)))"
+pkg/studio/svg.go,60,RenderShopPlanSVG,,drawing/protocol file,"plan.OverallLengthIn*0.0254, plan.OverallWidthIn*0.0254, plan.OverallHeightIn*0.0254)"
+pkg/studio/svg.go,64,RenderShopPlanSVG,,drawing/protocol file,"fmt.Fprintf(&b, `<text x=""44"" y=""76"" fill=""#93c5fd"" font-size=""11"">%s</text>`+""\n"", svgEscape(truncateSVGText(modeSub, 128)))"
+pkg/studio/svg.go,110,RenderShopPlanSVG,,drawing/protocol file,"{238, 148, 175, 118, ""[2-3] STAGE 1-2"", ""Masonry Quench"", ""Spray / Damped S-Vane"", ""#f59e0b""},"
+pkg/studio/svg.go,113,RenderShopPlanSVG,,drawing/protocol file,"{912, 134, 152, 144, ""[8] EXHAUST"", stage4Title, ""Outdoor Dispersion"", ""#a78bfa""},"
+pkg/studio/svg.go,137,RenderShopPlanSVG,,drawing/protocol file,"fmt.Fprintf(&b, `<text x=""%d"" y=""%d"" fill=""%s"" font-size=""10"" font-weight=""bold"">%s</text>`+""\n"", bx.x+10, bx.y+20, bx.accent, svgEscape(bx.tag))"
+pkg/studio/svg.go,138,RenderShopPlanSVG,,drawing/protocol file,"fmt.Fprintf(&b, `<text x=""%d"" y=""%d"" fill=""#f8fafc"" font-size=""12"" font-weight=""bold"">%s</text>`+""\n"", bx.x+10, bx.y+44, svgEscape(bx.title))"
+pkg/studio/svg.go,139,RenderShopPlanSVG,,drawing/protocol file,"fmt.Fprintf(&b, `<text x=""%d"" y=""%d"" fill=""#cbd5e1"" font-size=""10"">%s</text>`+""\n"", bx.x+10, bx.y+66, svgEscape(bx.detail))"
+pkg/studio/svg.go,160,RenderShopPlanSVG,,drawing/protocol file,y := 412
+pkg/studio/svg.go,162,RenderShopPlanSVG,,drawing/protocol file,"line := fmt.Sprintf(""[%d] %s — %s ($%.0f)"", pt.Num, truncateSVGText(pt.Label, 40), truncateSVGText(pt.DimensionsIn, 32), pt.CostUSD)"
+pkg/studio/svg.go,163,RenderShopPlanSVG,,drawing/protocol file,"fmt.Fprintf(&b, `<text x=""42"" y=""%d"" fill=""#e2e8f0"" font-size=""10.5"">%s</text>`+""\n"", y, svgEscape(truncateSVGText(line, 92)))"
+pkg/studio/svg.go,164,RenderShopPlanSVG,,drawing/protocol file,y += 25
+pkg/studio/svg.go,186,RenderShopPlanSVG,,drawing/protocol file,"sysLines = append(sysLines, fmt.Sprintf(""%s: %.2f\"" %s (%.2f GPM @ %.1f PSI)"", pl.ID, pl.SizeIn, truncateSVGText(pl.Label, 30), pl.FlowGPM, pl.PressurePSI))"
+pkg/studio/svg.go,189,RenderShopPlanSVG,,drawing/protocol file,"sysLines = append(sysLines, truncateSVGText(plan.Clearances.WiringAccessNote, 68))"
+pkg/studio/svg.go,191,RenderShopPlanSVG,,drawing/protocol file,sy := 412
+pkg/studio/svg.go,197,RenderShopPlanSVG,,drawing/protocol file,"fmt.Fprintf(&b, `<text x=""658"" y=""%d"" fill=""%s"" font-size=""10.2"">%s</text>`+""\n"", sy, fill, svgEscape(truncateSVGText(sl, 70)))"
+pkg/studio/svg.go,198,RenderShopPlanSVG,,drawing/protocol file,sy += 21
+pkg/studio/svg.go,199,RenderShopPlanSVG,,drawing/protocol file,if sy > 368+panelH-12 {
+pkg/studio/urban.go,217,assessElectrical,,model/studio file,reqV := 230
+pkg/studio/urban.go,344,assessElectrical,,model/studio file,if reclaimerA240 > 0 && reqV < 240 {
+pkg/studio/urban.go,345,assessElectrical,,model/studio file,reqV = 240
+pkg/studio/urban.go,348,assessElectrical,,model/studio file,reqAmps := round1(1.25*vfdRatedInputA + auxAmps + diluterCircuitA + reclaimerA240)
+pkg/studio/urban.go,423,assessWater,,model/studio file,steamGPM := fr.SteamWaterLHr / 60.0 / 3.785411784
+pkg/studio/urban.go,697,waterPsatSafePa,,model/studio file,if float64(tK) >= 273.16 {
+pkg/studio/urban.go,712,humidityRatioSat,,model/studio file,if ps >= 0.99*pAmbPa {
+pkg/studio/urban.go,713,humidityRatioSat,,model/studio file,ps = 0.99 * pAmbPa
+pkg/studio/urban.go,733,HannaEq11VisiblePlumeReach,yes,model/studio file,if volRatioReq <= 1.02 || r0M <= 0 || w0MS <= 0 || windSpeedMS <= 0 || rhoAmbKgM3 <= 0 {
+pkg/studio/urban.go,740,HannaEq11VisiblePlumeReach,yes,model/studio file,zReachM = 3.6 * r0M * math.Sqrt(w0MS/windSpeedMS) * sqrtRatioMinus1
+pkg/studio/urban.go,743,HannaEq11VisiblePlumeReach,yes,model/studio file,"fm := (math.Max(rhoExitKgM3, 0.1) / rhoAmbKgM3) * w0MS * w0MS * r0M * r0M"
+pkg/studio/urban.go,759,HannaEq11VisiblePlumeReach,yes,model/studio file,"(1.0 / math.Sqrt(f0)) * math.Pow(sqrtRatioMinus1, 1.5)"
+pkg/studio/urban.go,787,CondensingMomentumJetVisibleReach,yes,model/studio file,tc := tk - 273.15
+pkg/studio/urban.go,796,CondensingMomentumJetVisibleReach,yes,model/studio file,"lo, hi := math.Max(200.0, tAmbK-20.0), 372.5"
+pkg/studio/urban.go,797,CondensingMomentumJetVisibleReach,yes,model/studio file,for i := 0; i < 34; i++ {
+pkg/studio/urban.go,825,CondensingMomentumJetVisibleReach,yes,model/studio file,"q0 := mTot0 / math.Max(rho0, 0.2)"
+pkg/studio/urban.go,828,CondensingMomentumJetVisibleReach,yes,model/studio file,const tauSlice = 0.01
+pkg/studio/urban.go,837,CondensingMomentumJetVisibleReach,yes,model/studio file,for step := 0; step < 24000; step++ {
+pkg/studio/urban.go,839,CondensingMomentumJetVisibleReach,yes,model/studio file,if uMag < 1e-4 {
+pkg/studio/urban.go,863,CondensingMomentumJetVisibleReach,yes,model/studio file,"vElem := mMoist / math.Max(rhoAv, 0.2)"
+pkg/studio/urban.go,864,CondensingMomentumJetVisibleReach,yes,model/studio file,"b = math.Sqrt(math.Max(1e-8, vElem/(math.Pi*math.Max(hElem, 1e-8))))"
+pkg/studio/urban.go,866,CondensingMomentumJetVisibleReach,yes,model/studio file,"dt := math.Min(0.025, math.Max(0.002, 0.08*b/math.Max(uMag, 0.5)))"
+pkg/studio/urban.go,875,CondensingMomentumJetVisibleReach,yes,model/studio file,impZ := 9.80665*(rhoAmb-rhoAv)*vElem*dt - dMMoist*uz
+pkg/studio/urban.go,1004,assessPlume,,model/studio file,for iter := 0; iter < 44; iter++ {
+pkg/studio/urban.go,1140,assessPlume,,model/studio file,hasHazardSO2 := so2OutPPM > 5.0
+pkg/studio/urban.go,1163,assessPlume,,model/studio file,if project.PropertyLineFt < 30.0 {
+pkg/studio/urban.go,1172,assessPlume,,model/studio file,if project.PropertyLineFt < 30.0 {
+pkg/studio/urban.go,1181,assessPlume,,model/studio file,if project.PropertyLineFt < 30.0 {
+pkg/studio/urban.go,1295,assessDrain,,model/studio file,bags15 = int(math.Ceil(lbs / 15.0))
+pkg/studio/urban.go,1296,assessDrain,,model/studio file,sacks50 = int(math.Ceil(lbs / 50.0))
+pkg/studio/urban.go,1363,assessDrain,,model/studio file,if lbs > 50.0 {
+pkg/studio/urban.go,1366,assessDrain,,model/studio file,"firingsPerSack := maxInt(1, int(math.Floor(50.0/lbs)))"
+pkg/scrubber/blower.go,33,(decl),,model/studio file,AMCAStandardAtmosphereInWC = 407.0    // Standard sea-level barometric pressure in inches water column [inWC] (FE-1600 Examples 5 & 6)
+pkg/scrubber/blower.go,67,(decl),,model/studio file,"0.25, 0.33, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0, 7.5,"
+pkg/scrubber/blower.go,68,(decl),,model/studio file,"10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0, 75.0, 100.0,"
+pkg/scrubber/blower.go,79,selectStandardMotorHP,yes,model/studio file,return math.Ceil(req/25.0) * 25.0
+pkg/scrubber/blower.go,107,RadialBlowerStaticEfficiency,yes,model/studio file,"reR := math.Max(1.0e4, rhoOp*omega*rActual*rActual/muOp)"
+pkg/scrubber/blower.go,108,RadialBlowerStaticEfficiency,yes,model/studio file,"cmIV := 0.102 * math.Pow(blowerDiskGapRatioG, 0.1) * math.Pow(reR, -0.2)"
+pkg/scrubber/blower.go,109,RadialBlowerStaticEfficiency,yes,model/studio file,"cmIII := 0.080 * math.Pow(blowerDiskGapRatioG, -1.0/6.0) * math.Pow(reR, -0.25)"
+pkg/scrubber/blower.go,163,DuctPressureDrop,,model/studio file,invSqrtF := -1.8 * math.Log10(term)
+pkg/scrubber/blower.go,167,DuctPressureDrop,,model/studio file,fD = 0.02
+pkg/scrubber/blower.go,215,SizeBlower,,model/studio file,pAmb = 101325.0
+pkg/scrubber/blower.go,236,SizeBlower,,model/studio file,wheelDiam := math.Ceil(rawWheelDiam/0.01) * 0.01
+pkg/scrubber/blower.go,242,SizeBlower,,model/studio file,wheelDiam = math.Ceil((uTip*60.0/(math.Pi*blowerMaxRPM))/0.01) * 0.01
+pkg/scrubber/blower.go,268,SizeBlower,,model/studio file,const numPts = 21
+pkg/scrubber/blower.go,269,SizeBlower,,model/studio file,qMax := 1.6 * float64(qOp)
+pkg/scrubber/packedbed.go,79,RobbinsIrrigatedPressureDrop,yes,model/studio file,mToFt           = 3.280839895
+pkg/scrubber/packedbed.go,80,RobbinsIrrigatedPressureDrop,yes,model/studio file,kgM3ToLbFt3     = 0.0624279606
+pkg/scrubber/packedbed.go,81,RobbinsIrrigatedPressureDrop,yes,model/studio file,kgM2HrToLbFt2Hr = 0.2048161436
+pkg/scrubber/packedbed.go,82,RobbinsIrrigatedPressureDrop,yes,model/studio file,inWCToPa        = 249.08891
+pkg/scrubber/packedbed.go,83,RobbinsIrrigatedPressureDrop,yes,model/studio file,c3              = 7.4e-8
+pkg/scrubber/packedbed.go,84,RobbinsIrrigatedPressureDrop,yes,model/studio file,c4              = 2.7e-5
+pkg/scrubber/packedbed.go,86,RobbinsIrrigatedPressureDrop,yes,model/studio file,fpdFt := dryPackingFactor1PerM * 0.3048
+pkg/scrubber/packedbed.go,93,RobbinsIrrigatedPressureDrop,yes,model/studio file,fpdSqrt := math.Sqrt(fpdFt / 20.0)
+pkg/scrubber/packedbed.go,94,RobbinsIrrigatedPressureDrop,yes,model/studio file,gf := 986.0 * fs * fpdSqrt
+pkg/scrubber/packedbed.go,96,RobbinsIrrigatedPressureDrop,yes,model/studio file,muExp := 0.1
+pkg/scrubber/packedbed.go,97,RobbinsIrrigatedPressureDrop,yes,model/studio file,if fpdFt > 200.0 {
+pkg/scrubber/packedbed.go,98,RobbinsIrrigatedPressureDrop,yes,model/studio file,muExp = 0.2
+pkg/scrubber/packedbed.go,111,RobbinsIrrigatedPressureDrop,yes,model/studio file,"dpLiqInWCPerFt = 0.4 * math.Pow(lf/20000.0, 0.1) * (dpDry2 * dpDry2)"
+pkg/scrubber/packedbed.go,113,RobbinsIrrigatedPressureDrop,yes,model/studio file,"dpInWCPerFt := math.Min(15.0, dpDryInWCPerFt+dpLiqInWCPerFt)"
+pkg/scrubber/packedbed.go,143,leva1992PropertyFactors,yes,model/studio file,"rEval := math.Max(0.65, math.Min(1.40, rRaw))"
+pkg/scrubber/packedbed.go,144,leva1992PropertyFactors,yes,model/studio file,"muCPEval := math.Max(0.30, math.Min(20.0, muCPRaw))"
+pkg/scrubber/packedbed.go,146,leva1992PropertyFactors,yes,model/studio file,if rRaw < 0.65 || rRaw > 1.40 {
+pkg/scrubber/packedbed.go,149,leva1992PropertyFactors,yes,model/studio file,if muCPRaw < 0.30 || muCPRaw > 20.0 {
+pkg/scrubber/packedbed.go,152,leva1992PropertyFactors,yes,model/studio file,fRho = -0.8787 + 2.6776*rEval - 0.6313*rEval*rEval
+pkg/scrubber/packedbed.go,153,leva1992PropertyFactors,yes,model/studio file,"fMu = 0.96 * math.Pow(muCPEval, 0.19)"
+pkg/scrubber/packedbed.go,181,EckertFloodingVelocity,yes,model/studio file,if x < 0.01 {
+pkg/scrubber/packedbed.go,182,EckertFloodingVelocity,yes,model/studio file,x = 0.01
+pkg/scrubber/packedbed.go,184,EckertFloodingVelocity,yes,model/studio file,if x > 5.0 {
+pkg/scrubber/packedbed.go,185,EckertFloodingVelocity,yes,model/studio file,x = 5.0
+pkg/scrubber/packedbed.go,188,EckertFloodingVelocity,yes,model/studio file,lnY := -3.7121 - 1.0371*lnX - 0.1501*lnX*lnX - 0.007544*lnX*lnX*lnX
+pkg/scrubber/packedbed.go,219,EPAFloodingVelocity,yes,model/studio file,if a < 0.01 {
+pkg/scrubber/packedbed.go,220,EPAFloodingVelocity,yes,model/studio file,a = 0.01
+pkg/scrubber/packedbed.go,222,EPAFloodingVelocity,yes,model/studio file,if a > 5.0 {
+pkg/scrubber/packedbed.go,223,EPAFloodingVelocity,yes,model/studio file,a = 5.0
+pkg/scrubber/packedbed.go,226,EPAFloodingVelocity,yes,model/studio file,logB := -1.6678 - 1.085*logA - 0.29655*logA*logA
+pkg/scrubber/packedbed.go,228,EPAFloodingVelocity,yes,model/studio file,psi := 998.2 / rhoLiquid
+pkg/scrubber/packedbed.go,229,EPAFloodingVelocity,yes,model/studio file,"viscCP02 := math.Pow(muLiquidPaS/liquidWaterViscosityPaSec, 0.2)"
+pkg/scrubber/packedbed.go,262,brokawPolarParam,,model/studio file,delta := (1.94e3 * dipoleDebye * dipoleDebye) / (vbCm3Mol * tbK)
+pkg/scrubber/packedbed.go,263,brokawPolarParam,,model/studio file,factor := 1.0 + 1.3*delta*delta
+pkg/scrubber/packedbed.go,266,brokawPolarParam,,model/studio file,"sigmaA:    math.Cbrt((1.585 * vbCm3Mol) / factor),"
+pkg/scrubber/packedbed.go,267,brokawPolarParam,,model/studio file,"epsOverK:  1.18 * factor * tbK,"
+pkg/scrubber/packedbed.go,280,(decl),,model/studio file,"brokawO2  = brokawSpeciesParam{mwGPerMol: 31.9988, sigmaA: 3.467, epsOverK: 106.7, delta: 0}"
+pkg/scrubber/packedbed.go,281,(decl),,model/studio file,"brokawSO2 = brokawPolarParam(64.0638, 1.63, 43.8, 263.13)"
+pkg/scrubber/packedbed.go,285,brokawBinaryDiffusivityM2S,,model/studio file,if tempK <= 50.0 {
+pkg/scrubber/packedbed.go,286,brokawBinaryDiffusivityM2S,,model/studio file,tempK = 293.15
+pkg/scrubber/packedbed.go,291,brokawBinaryDiffusivityM2S,,model/studio file,pBar := pressurePa * 1e-5
+pkg/scrubber/packedbed.go,300,brokawBinaryDiffusivityM2S,,model/studio file,0.19300/math.Exp(0.47635*tStar) +
+pkg/scrubber/packedbed.go,377,SO2GasDiffusivityBrokawBlanc,yes,model/studio file,return 1.77e-5
+pkg/scrubber/packedbed.go,394,ComputeSO2EquilibriumBackPressurePPM,yes,model/studio file,if tempK < 273.15 {
+pkg/scrubber/packedbed.go,395,ComputeSO2EquilibriumBackPressurePPM,yes,model/studio file,tempK = 298.15
+pkg/scrubber/packedbed.go,401,ComputeSO2EquilibriumBackPressurePPM,yes,model/studio file,sumpPH = 6.0
+pkg/scrubber/packedbed.go,403,ComputeSO2EquilibriumBackPressurePPM,yes,model/studio file,invDeltaT := (1.0 / tempK) - (1.0 / 298.15)
+pkg/scrubber/packedbed.go,405,ComputeSO2EquilibriumBackPressurePPM,yes,model/studio file,kH := 1.23 * math.Exp((26150.0/model.UniversalGasConst)*invDeltaT)    // mol/(L*atm)
+pkg/scrubber/packedbed.go,406,ComputeSO2EquilibriumBackPressurePPM,yes,model/studio file,ka1 := 0.0139 * math.Exp((17400.0/model.UniversalGasConst)*invDeltaT) // mol/L
+pkg/scrubber/packedbed.go,407,ComputeSO2EquilibriumBackPressurePPM,yes,model/studio file,ka2 := 6.5e-8 * math.Exp((12100.0/model.UniversalGasConst)*invDeltaT) // mol/L
+pkg/scrubber/packedbed.go,413,ComputeSO2EquilibriumBackPressurePPM,yes,model/studio file,pTotalAtm := pressurePa / 101325.0
+pkg/scrubber/packedbed.go,414,ComputeSO2EquilibriumBackPressurePPM,yes,model/studio file,"return (pSO2Atm / math.Max(pTotalAtm, 0.1)) * 1e6"
+pkg/scrubber/packedbed.go,422,HClGasDiffusivityEPAAirScaled,yes,model/studio file,if tK <= 50.0 {
+pkg/scrubber/packedbed.go,423,HClGasDiffusivityEPAAirScaled,yes,model/studio file,tK = 293.15
+pkg/scrubber/packedbed.go,429,HClGasDiffusivityEPAAirScaled,yes,model/studio file,"return 0.187e-4 * math.Pow(tK/298.15, 1.75) * (float64(model.StandardPressurePa) / pPa)"
+pkg/scrubber/packedbed.go,444,ComputePerrysMinimumWettingRateM3M2Hr,yes,model/studio file,if sigmaLiquidNM >= 0.050 {
+pkg/scrubber/packedbed.go,447,ComputePerrysMinimumWettingRateM3M2Hr,yes,model/studio file,"return baseM3M2Hr * waterMult * math.Sqrt(200.0/math.Max(specificAreaM2M3, 20.0))"
+pkg/scrubber/packedbed.go,461,BilletSchultesPackingParams,yes,model/studio file,case nominalDiamM <= 0.014:
+pkg/scrubber/packedbed.go,462,BilletSchultesPackingParams,yes,model/studio file,"return 0.265, 1.367, 370.0, 0.640"
+pkg/scrubber/packedbed.go,463,BilletSchultesPackingParams,yes,model/studio file,case nominalDiamM <= 0.020:
+pkg/scrubber/packedbed.go,464,BilletSchultesPackingParams,yes,model/studio file,"return 0.401, 1.276, 312.0, 0.690"
+pkg/scrubber/packedbed.go,465,BilletSchultesPackingParams,yes,model/studio file,case nominalDiamM <= 0.032:
+pkg/scrubber/packedbed.go,466,BilletSchultesPackingParams,yes,model/studio file,"return 0.412, 1.361, 190.0, 0.680"
+pkg/scrubber/packedbed.go,468,BilletSchultesPackingParams,yes,model/studio file,"return 0.230, 1.536, 118.0, 0.680"
+pkg/scrubber/packedbed.go,483,BilletSchultesPackingParams,yes,model/studio file,"return 0.368, 1.139, 111.1, 0.919"
+pkg/scrubber/packedbed.go,503,ComputeBilletSchultesGasHTU,yes,model/studio file,refArea := 225.0
+pkg/scrubber/packedbed.go,505,ComputeBilletSchultesGasHTU,yes,model/studio file,refArea = 190.0
+pkg/scrubber/packedbed.go,507,ComputeBilletSchultesGasHTU,yes,model/studio file,inferredDiamM := 0.0254
+pkg/scrubber/packedbed.go,509,ComputeBilletSchultesGasHTU,yes,model/studio file,inferredDiamM = 0.0254 * (refArea / specificAreaM2M3)
+pkg/scrubber/packedbed.go,535,ComputeBilletSchultesGasHTUForSize,yes,model/studio file,rhoLiquid <= 0 || muLiquid <= 0 || sigmaLiquid <= 0 || specificAreaM2M3 <= 0 || voidage <= 0.1 || voidage >= 1.0 {
+pkg/scrubber/packedbed.go,539,ComputeBilletSchultesGasHTUForSize,yes,model/studio file,nominalPackDiamM = 0.0254
+pkg/scrubber/packedbed.go,555,ComputeBilletSchultesGasHTUForSize,yes,model/studio file,if aphFrac < 0.05 {
+pkg/scrubber/packedbed.go,556,ComputeBilletSchultesGasHTUForSize,yes,model/studio file,aphFrac = 0.05
+pkg/scrubber/packedbed.go,557,ComputeBilletSchultesGasHTUForSize,yes,model/studio file,} else if aphFrac > 1.25 {
+pkg/scrubber/packedbed.go,558,ComputeBilletSchultesGasHTUForSize,yes,model/studio file,aphFrac = 1.25
+pkg/scrubber/packedbed.go,570,ComputeBilletSchultesGasHTUForSize,yes,model/studio file,if math.Abs(yBOut-yBIn) > 1e-7 {
+pkg/scrubber/packedbed.go,604,ComputeCornellGasHTU,yes,model/studio file,"f3 := math.Pow(0.0728/sigmaLiquid, 0.80)"
+pkg/scrubber/packedbed.go,605,ComputeCornellGasHTU,yes,model/studio file,"denom := math.Pow(math.Max(0.10, liquidMassFluxKgM2S*f1*f2*f3), 0.60)"
+pkg/scrubber/packedbed.go,615,ComputeCornellGasHTU,yes,model/studio file,if floodClamped > 55.0 {
+pkg/scrubber/packedbed.go,616,ComputeCornellGasHTU,yes,model/studio file,psiBase *= 1.0 - 0.008*(floodClamped-55.0)
+pkg/scrubber/packedbed.go,618,ComputeCornellGasHTU,yes,model/studio file,"sizeScale := math.Pow(math.Max(0.010, nominalPackDiamM)/0.0254, 0.35)"
+pkg/scrubber/packedbed.go,621,ComputeCornellGasHTU,yes,model/studio file,"hg := (0.011 * psiH * math.Sqrt(scV) * math.Pow(dRatio, 1.11) * math.Pow(zRatio, 0.33)) / denom"
+pkg/scrubber/packedbed.go,622,ComputeCornellGasHTU,yes,model/studio file,"return math.Max(0.12, math.Min(0.65, hg))"
+pkg/scrubber/packedbed.go,659,ComputeOndaGasHTU,yes,model/studio file,cOnda := 5.23
+pkg/scrubber/packedbed.go,660,ComputeOndaGasHTU,yes,model/studio file,if nominalPackDiamM < 0.015 {
+pkg/scrubber/packedbed.go,661,ComputeOndaGasHTU,yes,model/studio file,cOnda = 2.00
+pkg/scrubber/packedbed.go,665,ComputeOndaGasHTU,yes,model/studio file,"kGDimensionless := cOnda * math.Pow(reG, 0.70) * math.Pow(scG, 1.0/3.0) * math.Pow(specificAreaM2M3*nominalPackDiamM, -2.0)"
+pkg/scrubber/packedbed.go,673,ComputeOndaGasHTU,yes,model/studio file,if math.Abs(yBOut-yBIn) > 1e-7 {
+pkg/scrubber/packedbed.go,719,ComputeVenturiHClPreScrub,yes,model/studio file,"shTh := 2.0 + 0.6*math.Sqrt(math.Max(0, reTh))*math.Cbrt(math.Max(0, scG))"
+pkg/scrubber/packedbed.go,724,ComputeVenturiHClPreScrub,yes,model/studio file,divLen := (dOut - dTh) / (2.0 * math.Tan(3.5*math.Pi/180.0))
+pkg/scrubber/packedbed.go,726,ComputeVenturiHClPreScrub,yes,model/studio file,uSlipDiff := 0.22 * vTh
+pkg/scrubber/packedbed.go,728,ComputeVenturiHClPreScrub,yes,model/studio file,"shDiff := 2.0 + 0.6*math.Sqrt(math.Max(0, reDiff))*math.Cbrt(math.Max(0, scG))"
+pkg/scrubber/packedbed.go,729,ComputeVenturiHClPreScrub,yes,model/studio file,"ntuDiff := 0.45 * ((shDiff * dGasM2S) / dDrop) * aInterfacial * (divLen / math.Max(vMeanDiff, 1.0))"
+pkg/scrubber/packedbed.go,731,ComputeVenturiHClPreScrub,yes,model/studio file,"ntuPre := math.Min(1.10, ntuTh+ntuDiff)"
+pkg/scrubber/packedbed.go,733,ComputeVenturiHClPreScrub,yes,model/studio file,"return math.Max(0, math.Min(0.75, eff))"
+pkg/scrubber/packedbed.go,805,SizePackedBed,,model/studio file,colDiam = math.Ceil(rawDiam/0.025) * 0.025
+pkg/scrubber/packedbed.go,816,SizePackedBed,,model/studio file,"if math.Abs(nextRecirc-qRecirc)/math.Max(nextRecirc, 1e-12) < 1e-4 && pctFlood <= packedBedMaxFloodPct {"
+pkg/scrubber/packedbed.go,829,SizePackedBed,,model/studio file,for step := 0; step < 200 && (qGas/(math.Pi*colDiam*colDiam/4.0))/vFlood*100.0 > packedBedMaxFloodPct; step++ {
+pkg/scrubber/packedbed.go,830,SizePackedBed,,model/studio file,colDiam += 0.025
+pkg/scrubber/packedbed.go,892,SizePackedBed,,model/studio file,if !isCeramicPacking && math.Abs(bsVoidage-0.90) < 0.03 {
+pkg/scrubber/packedbed.go,894,SizePackedBed,,model/studio file,} else if isCeramicPacking && math.Abs(bsVoidage-0.74) < 0.07 {
+pkg/scrubber/packedbed.go,928,SizePackedBed,,model/studio file,packingHeight := math.Ceil(rawPackingHeight/0.05) * 0.05
+pkg/scrubber/packedbed.go,931,SizePackedBed,,model/studio file,if bedHClEff > 0.999999 {
+pkg/scrubber/packedbed.go,932,SizePackedBed,,model/studio file,bedHClEff = 0.999999
+pkg/scrubber/packedbed.go,937,SizePackedBed,,model/studio file,if hclEff > 0.999999 {
+pkg/scrubber/packedbed.go,938,SizePackedBed,,model/studio file,hclEff = 0.999999
+pkg/scrubber/packedbed.go,1021,SizePackedBed,,model/studio file,if colDiam > 0.60 {
+pkg/scrubber/packedbed.go,1082,SizePackedBed,,model/studio file,"nOut := math.Max(quenchedGas.MolarFlowMolPerSec-nHClRemoved-nSO2Removed, 1e-12)"
+pkg/scrubber/packedbed.go,1138,packedBedChannelWidthFraction,yes,model/studio file,case ringDiamM <= 0.019:
+pkg/scrubber/packedbed.go,1139,packedBedChannelWidthFraction,yes,model/studio file,return 0.192
+pkg/scrubber/packedbed.go,1140,packedBedChannelWidthFraction,yes,model/studio file,case ringDiamM < 0.032:
+pkg/scrubber/packedbed.go,1141,packedBedChannelWidthFraction,yes,model/studio file,return 0.190
+pkg/scrubber/packedbed.go,1143,packedBedChannelWidthFraction,yes,model/studio file,return 0.165
+pkg/scrubber/packedbed.go,1177,PackedBedImpactionEfficiencyWithHoldup,,model/studio file,if effVoid <= 0.02 {
+pkg/scrubber/packedbed.go,1178,PackedBedImpactionEfficiencyWithHoldup,,model/studio file,effVoid = 0.02
+pkg/scrubber/packedbed.go,1183,PackedBedImpactionEfficiencyWithHoldup,,model/studio file,kp := (cc * rhoParticleKgM3 * dParticleM * dParticleM * vSuperficialMS) / (9.0 * muGasPaS * ringDiamM)
+pkg/scrubber/packedbed.go,1231,PackedBedDiffusionEfficiencyWithProps,yes,model/studio file,rhoGasKgM3 = (101325.0 * 0.024) / (model.UniversalGasConst * tempK)
+pkg/scrubber/packedbed.go,1236,PackedBedDiffusionEfficiencyWithProps,yes,model/studio file,if reP < 55.0 {
+pkg/scrubber/packedbed.go,1237,PackedBedDiffusionEfficiencyWithProps,yes,model/studio file,"sh = (1.09 / voidage) * math.Cbrt(math.Max(reP*scP, 1.0))"
+pkg/scrubber/packedbed.go,1239,PackedBedDiffusionEfficiencyWithProps,yes,model/studio file,"sh = (0.250 / voidage) * math.Pow(reP, 0.69) * math.Cbrt(math.Max(scP, 1.0))"
+pkg/scrubber/packedbed.go,1244,PackedBedDiffusionEfficiencyWithProps,yes,model/studio file,geomArea = 6.0 * (1.0 - voidage) / ringDiamM
+pkg/scrubber/packedbed.go,1292,ComputeCombinedNaClFumeCapture,,model/studio file,naclDgM := 0.55e-6
+pkg/scrubber/packedbed.go,1296,ComputeCombinedNaClFumeCapture,,model/studio file,naclSigmaG := 1.8
+pkg/scrubber/packedbed.go,1328,ComputeCombinedNaClFumeCapture,,model/studio file,wettedFrac = 0.42
+pkg/scrubber/packedbed.go,1351,ComputeCombinedNaClFumeCapture,,model/studio file,if voidage <= 0.78 {
+pkg/scrubber/packedbed.go,1352,ComputeCombinedNaClFumeCapture,,model/studio file,refA = 190.0
+pkg/scrubber/packedbed.go,1373,ComputeCombinedNaClFumeCapture,,model/studio file,if stage2Avg < 0.999999 && combinedEff >= stage2Avg {
+pkg/scrubber/scrubber.go,36,(decl),,model/studio file,woodStoichO2PerMolC = 1.03              // 1 + 1.44/4 - 0.66/2
+pkg/scrubber/scrubber.go,85,(decl),,model/studio file,var refPeakDeltaTK = float64(model.FahrenheitToKelvin(2400.0)) - 293.15
+pkg/scrubber/scrubber.go,105,FastFireThermalMultiplier,,model/studio file,if !math.IsNaN(tAmbF) && tAmbF < -40.0 || tAmbF > 140.0 {
+pkg/scrubber/scrubber.go,106,FastFireThermalMultiplier,,model/studio file,tAmbF = 68.0
+pkg/scrubber/scrubber.go,108,FastFireThermalMultiplier,,model/studio file,"deltaTF := math.Max(300.0, input.PeakExitTempF-tAmbF)"
+pkg/scrubber/scrubber.go,118,FastFireThermalMultiplier,,model/studio file,return 4.2
+pkg/scrubber/scrubber.go,152,computeInletFlueGas,,model/studio file,if fastFireMult > 1.05 {
+pkg/scrubber/scrubber.go,215,computeInletFlueGas,,model/studio file,if fHCl < 0.999 {
+pkg/scrubber/scrubber.go,230,computeInletFlueGas,,model/studio file,if fHCl < 0.50 {
+pkg/scrubber/scrubber.go,323,Design,,model/studio file,envLength := model.Meters(float64(quenchRes.TowerDiameter) + venturiTotalLen + float64(packedRes.ColumnDiameter) + 1.6*float64(blowerRes.WheelDiameter) + 0.50)
+pkg/scrubber/scrubber.go,325,Design,,model/studio file,"envWidthVal = math.Max(envWidthVal, 1.5*float64(blowerRes.WheelDiameter)) + 0.40"
+pkg/scrubber/scrubber.go,327,Design,,model/studio file,"envHeight := model.Meters(math.Max(float64(quenchRes.TowerHeight), float64(packedRes.ColumnHeight)) + 0.30)"
+pkg/scrubber/scrubber.go,358,Design,,model/studio file,if quenchRes.TotalSprayWaterGPM < quenchRes.SprayHardware.SoftwareTripGPM*1.25 {
+pkg/scrubber/scrubber.go,460,ComputeStackEmissionsSummary,,model/studio file,rGasJPerMolK = 8.314462618
+pkg/scrubber/scrubber.go,462,ComputeStackEmissionsSummary,,model/studio file,pStdPa       = 101325.0
+pkg/scrubber/scrubber.go,465,ComputeStackEmissionsSummary,,model/studio file,"yH2O := math.Min(0.999, math.Max(0, outletGas.H2O))"
+pkg/scrubber/scrubber.go,484,ComputeStackEmissionsSummary,,model/studio file,"hclRemovalEff := math.Min(0.999999, math.Max(0, packed.HClRemovalEfficiency))"
+pkg/scrubber/venturi.go,48,GasMeanFreePathM,yes,model/studio file,const jenningsCoeff = 1.2564716455196557 // sqrt(pi / 8) / 0.4987445
+pkg/scrubber/venturi.go,50,GasMeanFreePathM,yes,model/studio file,"if lam <= 1e-10 || lam > 1e-4 || math.IsNaN(lam) || math.IsInf(lam, 0) {"
+pkg/scrubber/venturi.go,63,CunninghamSlip,yes,model/studio file,return 1.0 + kn*(1.257+0.4*math.Exp(-1.1/kn))
+pkg/scrubber/venturi.go,77,CalvertF,yes,model/studio file,u := x / 0.7
+pkg/scrubber/venturi.go,78,CalvertF,yes,model/studio file,if u <= 0.05 {
+pkg/scrubber/venturi.go,84,CalvertF,yes,model/studio file,for k := 3; k <= 14; k++ {
+pkg/scrubber/venturi.go,91,CalvertF,yes,model/studio file,return (-0.7 - x + 1.4*math.Log1p(u) + 0.49/(0.7+x)) / kp
+pkg/scrubber/venturi.go,111,CalvertPenetration,yes,model/studio file,kp := (cc * rhoP * dParticle * dParticle * vThroat) / (9.0 * muG * dDroplet)
+pkg/scrubber/venturi.go,113,CalvertPenetration,yes,model/studio file,exponent := (2.0 * lgRatio * rhoL * vThroat * dDroplet / (55.0 * muG)) * fVal
+pkg/scrubber/venturi.go,171,CalvertCutDiameter,,model/studio file,for residual(low) < 0 && low > 1e-12 {
+pkg/scrubber/venturi.go,172,CalvertCutDiameter,,model/studio file,low *= 0.1
+pkg/scrubber/venturi.go,178,CalvertCutDiameter,,model/studio file,"d50, err := thermo.BrentRoot(residual, low, high, 1e-18, 200)"
+pkg/scrubber/venturi.go,188,NukiyamaTanasawaDropletDiameter,,model/studio file,"return NukiyamaTanasawaDropletDiameterAtTemp(vThroatMS, lgRatio, model.CelsiusToKelvin(20.0))"
+pkg/scrubber/venturi.go,222,VenturiDropletDragCoeff,yes,model/studio file,"return 0.22 + (24.0/re0)*(1.0+0.15*math.Pow(re0, 0.6))"
+pkg/scrubber/venturi.go,262,YungCalvertNegLnPtOverB,yes,model/studio file,a := 0.7 / kp0
+pkg/scrubber/venturi.go,263,YungCalvertNegLnPtOverB,yes,model/studio file,if kp0 < 0.02 {
+pkg/scrubber/venturi.go,283,YungCalvertNegLnPtOverB,yes,model/studio file,cAtan := 6.0 * math.Sqrt(0.7) / math.Sqrt(kp0)
+pkg/scrubber/venturi.go,284,YungCalvertNegLnPtOverB,yes,model/studio file,sAtan := math.Sqrt(kp0 / 0.7)
+pkg/scrubber/venturi.go,289,YungCalvertNegLnPtOverB,yes,model/studio file,return (4.0*kp0*t*t*t+4.2*t)/(kp0*t*t+0.7) - cAtan*math.Atan(sAtan*t)
+pkg/scrubber/venturi.go,331,YungCalvertFiniteThroatPenetration,yes,model/studio file,kp0 := (cc * rhoP * dParticle * dParticle * vThroat) / (9.0 * muG * dDroplet)
+pkg/scrubber/venturi.go,379,YungCalvertFiniteThroatCutDiameter,,model/studio file,for residual(low) < 0 && low > 1e-12 {
+pkg/scrubber/venturi.go,380,YungCalvertFiniteThroatCutDiameter,,model/studio file,low *= 0.1
+pkg/scrubber/venturi.go,382,YungCalvertFiniteThroatCutDiameter,,model/studio file,for residual(high) > 0 && high < 1e-2 {
+pkg/scrubber/venturi.go,388,YungCalvertFiniteThroatCutDiameter,,model/studio file,"return 1.0e-4, nil"
+pkg/scrubber/venturi.go,390,YungCalvertFiniteThroatCutDiameter,,model/studio file,"d50, err := thermo.BrentRoot(residual, low, high, 1e-18, 200)"
+pkg/scrubber/venturi.go,426,logNormalOverallEfficiency,,model/studio file,steps = 160
+pkg/scrubber/venturi.go,477,VenturiDropletAccelFactor,yes,model/studio file,xStar := (3.0 * throatLen * cd0 * rhoG) / (16.0 * dDroplet * rhoL)
+pkg/scrubber/venturi.go,531,SizeVenturi,,model/studio file,} else if math.Abs(input.VenturiDropletDiameter.Microns()-80.0) < 1.0 {
+pkg/scrubber/venturi.go,591,SizeVenturi,,model/studio file,"0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50,"
+pkg/scrubber/venturi.go,592,SizeVenturi,,model/studio file,"0.60, 0.70, 0.80, 0.90, 1.00, 1.20, 1.40, 1.60, 1.80, 2.00,"
+pkg/scrubber/venturi.go,636,SizeVenturi,,model/studio file,"kleemanLowPhysM := AerodynamicToPhysicalDiameter(0.25e-6, WoodSmokeSootDensityKgM3, mfp)"
+pkg/scrubber/venturi.go,652,SizeVenturi,,model/studio file,"naclLow := logNormalOverallEfficiency(0.35e-6, naclSigmaG, naclEffFn)  // uncoagulated dry condensation nuclei"
+pkg/scrubber/venturi.go,653,SizeVenturi,,model/studio file,"naclHigh := logNormalOverallEfficiency(0.85e-6, naclSigmaG, naclEffFn) // deliquesced / coagulated wet salt fume"
+pkg/scrubber/venturi.go,660,SizeVenturi,,model/studio file,"zeroFilmAsh := logNormalOverallEfficiency(1.5e-6, 2.0, func(dp float64) float64 {"
+pkg/thermo/quench.go,18,BrentRoot,,model/studio file,tol = 1e-12
+pkg/thermo/quench.go,21,BrentRoot,,model/studio file,maxIter = 200
+pkg/thermo/quench.go,42,BrentRoot,,model/studio file,const eps = 2.220446049250313e-16
+pkg/thermo/quench.go,175,SolveAdiabaticQuenchWithMode,,model/studio file,tLow := 273.25
+pkg/thermo/quench.go,187,SolveAdiabaticQuenchWithMode,,model/studio file,tHigh := float64(tBoil) - 0.05
+pkg/thermo/quench.go,198,SolveAdiabaticQuenchWithMode,,model/studio file,if ywSat >= 0.9999 {
+pkg/thermo/quench.go,199,SolveAdiabaticQuenchWithMode,,model/studio file,return -1e12
+pkg/thermo/quench.go,222,SolveAdiabaticQuenchWithMode,,model/studio file,"tSatVal, err := BrentRoot(residual, tLow, tHigh, 1e-8, 120)"
+pkg/thermo/quench.go,272,SolveAdiabaticQuenchWithMode,,model/studio file,towerDiam := math.Ceil(rawDiam/0.025) * 0.025
+pkg/thermo/quench.go,287,SolveAdiabaticQuenchWithMode,,model/studio file,if towerDiam > 0.60 {
+pkg/thermo/quench.go,398,SolvePartialAdiabaticQuench,yes,model/studio file,"tLow := math.Max(273.25, float64(satRes.AdiabaticSatTemp)-0.5)"
+pkg/thermo/quench.go,399,SolvePartialAdiabaticQuench,yes,model/studio file,"tHigh := math.Min(2500.0, float64(inletGas.Temperature)+0.5)"
+pkg/thermo/quench.go,400,SolvePartialAdiabaticQuench,yes,model/studio file,"tOutVal, err := BrentRoot(residual, tLow, tHigh, 1e-8, 160)"
+pkg/thermo/shomate.go,67,(decl),,model/studio file,"Tc:     304.1282,"
+pkg/thermo/shomate.go,68,(decl),,model/studio file,"Pc:     7377300.0,"
+pkg/thermo/shomate.go,69,(decl),,model/studio file,"Zc:     0.27458794013625015,"
+pkg/thermo/shomate.go,70,(decl),,model/studio file,"MW:     44.0095,"
+pkg/thermo/shomate.go,76,(decl),,model/studio file,"Tc:     647.096,"
+pkg/thermo/shomate.go,77,(decl),,model/studio file,"Pc:     22064000.0,"
+pkg/thermo/shomate.go,78,(decl),,model/studio file,"Zc:     0.22943845208106292,"
+pkg/thermo/shomate.go,79,(decl),,model/studio file,"MW:     18.01528,"
+pkg/thermo/shomate.go,80,(decl),,model/studio file,"Dipole: 1.85,"
+pkg/thermo/shomate.go,85,(decl),,model/studio file,"Tc:     154.581,"
+pkg/thermo/shomate.go,86,(decl),,model/studio file,"Pc:     5043000.0,"
+pkg/thermo/shomate.go,87,(decl),,model/studio file,"Zc:     0.28787424687871216,"
+pkg/thermo/shomate.go,88,(decl),,model/studio file,"MW:     31.9988,"
+pkg/thermo/shomate.go,94,(decl),,model/studio file,"Tc:     324.68,"
+pkg/thermo/shomate.go,95,(decl),,model/studio file,"Pc:     8313500.0,"
+pkg/thermo/shomate.go,96,(decl),,model/studio file,"Zc:     0.25944389743969276,"
+pkg/thermo/shomate.go,97,(decl),,model/studio file,"MW:     36.46094,"
+pkg/thermo/shomate.go,98,(decl),,model/studio file,"Dipole: 1.08,"
+pkg/thermo/shomate.go,103,(decl),,model/studio file,"Tc:     430.8,"
+pkg/thermo/shomate.go,104,(decl),,model/studio file,"Pc:     7884000.0,"
+pkg/thermo/shomate.go,105,(decl),,model/studio file,"Zc:     0.269,"
+pkg/thermo/shomate.go,106,(decl),,model/studio file,"MW:     64.0638,"
+pkg/thermo/shomate.go,107,(decl),,model/studio file,"Dipole: 1.63,"
+pkg/thermo/shomate.go,116,(decl),,model/studio file,"{100.0, 500.0, 28.98641, 1.853978, -9.647459, 16.63537, 0.000117, -8.671914, 226.4168, 0.0},"
+pkg/thermo/shomate.go,117,(decl),,model/studio file,"{500.0, 2000.0, 19.50583, 19.88705, -8.598535, 1.369784, 0.527601, -4.935202, 212.3900, 0.0},"
+pkg/thermo/shomate.go,118,(decl),,model/studio file,"{2000.0, 6000.0, 35.51872, 1.128728, -0.196103, 0.014662, -4.553760, -18.97091, 224.9810, 0.0},"
+pkg/thermo/shomate.go,121,(decl),,model/studio file,"{298.0, 1200.0, 24.99735, 55.18696, -33.69137, 7.948387, -0.136638, -403.6075, 228.2431, -393.5224},"
+pkg/thermo/shomate.go,122,(decl),,model/studio file,"{1200.0, 6000.0, 58.16639, 2.720074, -0.492289, 0.038844, -6.447293, -425.9186, 263.6125, -393.5224},"
+pkg/thermo/shomate.go,128,(decl),,model/studio file,"{298.0, 1700.0, 30.09200, 6.832514, 6.793435, -2.534480, 0.082139, -250.8810, 223.3967, -241.8264},"
+pkg/thermo/shomate.go,129,(decl),,model/studio file,"{1700.0, 6000.0, 41.96426, 8.622053, -1.499780, 0.098119, -11.15764, -272.1797, 219.7809, -241.8264},"
+pkg/thermo/shomate.go,132,(decl),,model/studio file,"{100.0, 700.0, 31.32234, -20.23531, 57.86644, -36.50624, -0.007374, -8.903471, 246.7945, 0.0},"
+pkg/thermo/shomate.go,133,(decl),,model/studio file,"{700.0, 2000.0, 30.03235, 8.772972, -3.988133, 0.788313, -0.741599, -11.32468, 236.1663, 0.0},"
+pkg/thermo/shomate.go,134,(decl),,model/studio file,"{2000.0, 6000.0, 20.91111, 10.72071, -2.020498, 0.146449, 9.245722, 5.337651, 237.6185, 0.0},"
+pkg/thermo/shomate.go,137,(decl),,model/studio file,"{298.0, 1200.0, 32.12392, -13.45805, 19.86852, -6.853936, -0.049672, -101.6206, 228.6866, -92.31201},"
+pkg/thermo/shomate.go,138,(decl),,model/studio file,"{1200.0, 6000.0, 31.91923, 3.203184, -0.541539, 0.035925, -3.438525, -108.0150, 218.2768, -92.31201},"
+pkg/thermo/shomate.go,141,(decl),,model/studio file,"{298.0, 1200.0, 21.43049, 74.35094, -57.75217, 16.35534, 0.086731, -305.7688, 254.8872, -296.8422},"
+pkg/thermo/shomate.go,142,(decl),,model/studio file,"{1200.0, 6000.0, 57.48188, 1.009328, -0.076290, 0.005174, -4.045401, -324.4140, 302.7798, -296.8422},"
+pkg/thermo/shomate.go,213,LucasGasViscosity,yes,model/studio file,pcBar := float64(c.Pc) / 1e5
+pkg/thermo/shomate.go,219,LucasGasViscosity,yes,model/studio file,"xi := 0.176 * math.Pow(tc/(math.Pow(c.MW, 3.0)*math.Pow(pcBar, 4.0)), 1.0/6.0)"
+pkg/thermo/shomate.go,225,LucasGasViscosity,yes,model/studio file,if mur >= 0.022 && mur < 0.075 {
+pkg/thermo/shomate.go,226,LucasGasViscosity,yes,model/studio file,"fp0 = 1.0 + 30.55*math.Pow(0.292-c.Zc, 1.72)"
+pkg/thermo/shomate.go,227,LucasGasViscosity,yes,model/studio file,} else if mur >= 0.075 {
+pkg/thermo/shomate.go,228,LucasGasViscosity,yes,model/studio file,"fp0 = 1.0 + 30.55*math.Pow(0.292-c.Zc, 1.72)*math.Abs(0.96+0.1*(tr-0.7))"
+pkg/thermo/shomate.go,236,LucasGasViscosity,yes,model/studio file,qParam = 1.38
+pkg/thermo/shomate.go,238,LucasGasViscosity,yes,model/studio file,qParam = 0.76
+pkg/thermo/shomate.go,240,LucasGasViscosity,yes,model/studio file,qParam = 0.52
+pkg/thermo/shomate.go,242,LucasGasViscosity,yes,model/studio file,if qParam > 0 && tr < 12.0 {
+pkg/thermo/shomate.go,243,LucasGasViscosity,yes,model/studio file,"fq0 = 1.22 * math.Pow(qParam, 0.15) * (1.0 + 0.00385*math.Pow(math.Pow(tr-12.0, 2.0), 1.0/c.MW)*math.Copysign(1.0, tr-12.0))"
+pkg/thermo/shomate.go,246,LucasGasViscosity,yes,model/studio file,"etaXi := (0.807*math.Pow(tr, 0.618) - 0.357*math.Exp(-0.449*tr) + 0.340*math.Exp(-4.058*tr) + 0.018) * fp0 * fq0"
+pkg/thermo/shomate.go,247,LucasGasViscosity,yes,model/studio file,mu := (etaXi / xi) * 1e-7
+pkg/thermo/shomate.go,262,(decl),,model/studio file,waterTcK  = 647.096
+pkg/thermo/shomate.go,263,(decl),,model/studio file,waterPcPa = 22.064e6
+pkg/thermo/shomate.go,264,(decl),,model/studio file,waterTtK  = 273.16
+pkg/thermo/shomate.go,277,WaterPsat,yes,model/studio file,a1 = -7.85951783
+pkg/thermo/shomate.go,278,WaterPsat,yes,model/studio file,a2 = 1.84408259
+pkg/thermo/shomate.go,279,WaterPsat,yes,model/studio file,a3 = -11.7866497
+pkg/thermo/shomate.go,280,WaterPsat,yes,model/studio file,a4 = 22.6807411
+pkg/thermo/shomate.go,281,WaterPsat,yes,model/studio file,a5 = -15.9618719
+pkg/thermo/shomate.go,282,WaterPsat,yes,model/studio file,a6 = 1.80122502
+pkg/thermo/shomate.go,305,WaterPsat,yes,model/studio file,x*1.0550154836157263e-5))))
+pkg/thermo/shomate.go,307,WaterPsat,yes,model/studio file,if temp < 300.0 {
+pkg/thermo/shomate.go,308,WaterPsat,yes,model/studio file,u := (temp - 290.0) / 10.0
+pkg/thermo/shomate.go,310,WaterPsat,yes,model/studio file,} else if temp > 373.15 {
+pkg/thermo/shomate.go,311,WaterPsat,yes,model/studio file,u := (385.0 - temp) / (385.0 - 373.15)
+pkg/thermo/shomate.go,342,WaterDewPoint,,model/studio file,"}, waterTtK, waterTcK, 1e-10, 100)"
+pkg/thermo/shomate.go,448,MixtureViscosity,yes,model/studio file,"num := 1.0 + math.Sqrt(mu[i]/mu[j])*math.Pow(mw[j]/mw[i], 0.25)"
+pkg/thermo/shomate.go,449,MixtureViscosity,yes,model/studio file,phi = (num * num) / math.Sqrt(8.0*(1.0+mw[i]/mw[j]))
+pkg/thermo/shomate.go,514,LiquidWaterProperties,yes,model/studio file,tK = 293.15
+pkg/thermo/shomate.go,516,LiquidWaterProperties,yes,model/studio file,if tK < 273.15 {
+pkg/thermo/shomate.go,517,LiquidWaterProperties,yes,model/studio file,tK = 273.15
+pkg/thermo/shomate.go,518,LiquidWaterProperties,yes,model/studio file,} else if tK > 373.15 {
+pkg/thermo/shomate.go,519,LiquidWaterProperties,yes,model/studio file,tK = 373.15
+pkg/thermo/shomate.go,521,LiquidWaterProperties,yes,model/studio file,tC := tK - 273.15
+pkg/cad/bom.go,37,flangeRingWeightKg,,model/studio file,ringArea := 0.25 * math.Pi * (f.OD*f.OD - f.ID*f.ID)
+pkg/cad/bom.go,38,flangeRingWeightKg,,model/studio file,holeArea := float64(f.BoltCount) * 0.25 * math.Pi * f.BoltHoleD * f.BoltHoleD
+pkg/cad/bom.go,132,GenerateBOM,,model/studio file,if packingVolM3 < 0.001 {
+pkg/cad/bom.go,133,GenerateBOM,,model/studio file,"packingVolM3 = math.Max(0.001, g.packVol)"
+pkg/cad/dxf.go,74,ComputeFrustumDevelopment,,drawing/protocol file,thetaDeg := thetaRad * 180.0 / math.Pi
+pkg/cad/dxf.go,145,addArc,,drawing/protocol file,"for _, card := range []float64{0, 90, 180, 270, 360} {"
+pkg/cad/dxf.go,151,addArc,,drawing/protocol file,rad := deg * math.Pi / 180.0
+pkg/cad/dxf.go,161,addText,,drawing/protocol file,"b.trackPoint(x+float64(len(text))*height*0.65, y+height)"
+pkg/cad/dxf.go,187,addRolledCylinderWithPorts,,drawing/protocol file,"b.addLine(layerCenterlines, x+0.5*width, y-20.0, x+0.5*width, y+height+20.0)"
+pkg/cad/dxf.go,191,addRolledCylinderWithPorts,,drawing/protocol file,if ry > 5.0 && ry < height-5.0 {
+pkg/cad/dxf.go,201,addRolledCylinderWithPorts,,drawing/protocol file,"px := x + clamp(p.xFrac, 0.08, 0.92)*width"
+pkg/cad/dxf.go,202,addRolledCylinderWithPorts,,drawing/protocol file,"py := y + clamp(p.yMM, p.radiusMM+8.0, height-p.radiusMM-8.0)"
+pkg/cad/dxf.go,208,addRolledCylinderWithPorts,,drawing/protocol file,"textH := clamp(math.Min(width, height)*0.045, 16.0, 42.0)"
+pkg/cad/dxf.go,209,addRolledCylinderWithPorts,,drawing/protocol file,"b.addText(layerAnnotations, x, y+height+textH*1.6, textH, title)"
+pkg/cad/dxf.go,210,addRolledCylinderWithPorts,,drawing/protocol file,"b.addText(layerAnnotations, x, y+height+textH*0.3, textH*0.75, subtitle)"
+pkg/cad/dxf.go,220,sectorBounds,,drawing/protocol file,"for _, card := range []float64{0.5 * math.Pi, math.Pi, 1.5 * math.Pi} {"
+pkg/cad/dxf.go,280,addFrustumPattern,,drawing/protocol file,"textH := clamp(math.Min(w, h)*0.05, 16.0, 38.0)"
+pkg/cad/dxf.go,281,addFrustumPattern,,drawing/protocol file,"b.addText(layerAnnotations, originX, originY+h+textH*1.6, textH, title)"
+pkg/cad/dxf.go,284,addFrustumPattern,,drawing/protocol file,"b.addText(layerAnnotations, originX, originY+h+textH*0.3, textH*0.75, sub)"
+pkg/cad/dxf.go,304,addFlangePattern,,drawing/protocol file,"b.addLine(layerCenterlines, cx-0.55*od, cy, cx+0.55*od, cy)"
+pkg/cad/dxf.go,305,addFlangePattern,,drawing/protocol file,"b.addLine(layerCenterlines, cx, cy-0.55*od, cx, cy+0.55*od)"
+pkg/cad/dxf.go,315,addFlangePattern,,drawing/protocol file,"textH := clamp(od*0.045, 14.0, 32.0)"
+pkg/cad/dxf.go,316,addFlangePattern,,drawing/protocol file,"b.addText(layerAnnotations, originX, originY+od+textH*1.6, textH,"
+pkg/cad/dxf.go,322,addFlangePattern,,drawing/protocol file,"b.addText(layerAnnotations, originX, originY+od+textH*0.3, textH*0.72,"
+pkg/cad/dxf.go,336,addEndCapDisk,,drawing/protocol file,"b.addLine(layerCenterlines, cx-0.55*outerDiaMM, cy, cx+0.55*outerDiaMM, cy)"
+pkg/cad/dxf.go,337,addEndCapDisk,,drawing/protocol file,"b.addLine(layerCenterlines, cx, cy-0.55*outerDiaMM, cx, cy+0.55*outerDiaMM)"
+pkg/cad/dxf.go,339,addEndCapDisk,,drawing/protocol file,"textH := clamp(outerDiaMM*0.045, 14.0, 32.0)"
+pkg/cad/dxf.go,340,addEndCapDisk,,drawing/protocol file,"b.addText(layerAnnotations, originX, originY+outerDiaMM+textH*1.6, textH,"
+pkg/cad/dxf.go,346,addEndCapDisk,,drawing/protocol file,"b.addText(layerAnnotations, originX, originY+outerDiaMM+textH*0.3, textH*0.72, sub)"
+pkg/cad/dxf.go,411,ExportDXF,,drawing/protocol file,gapX = 250.0
+pkg/cad/dxf.go,412,ExportDXF,,drawing/protocol file,gapY = 350.0
+pkg/cad/dxf.go,439,ExportDXF,,drawing/protocol file,"{xFrac: 0.25, yMM: qH - math.Max(0.65*g.ductDia*toMM, 0.16*qH), radiusMM: 0.5 * g.ductDia * toMM},"
+pkg/cad/dxf.go,440,ExportDXF,,drawing/protocol file,"{xFrac: 0.75, yMM: math.Max(0.65*g.ventInDia*toMM, 0.14*qH), radiusMM: 0.5 * g.ventInDia * toMM},"
+pkg/cad/dxf.go,448,ExportDXF,,drawing/protocol file,"xFrac:    0.12 + 0.76*float64(i)/math.Max(1.0, float64(nozzN-1)),"
+pkg/cad/dxf.go,449,ExportDXF,,drawing/protocol file,"yMM:      0.75 * qH,"
+pkg/cad/dxf.go,450,ExportDXF,,drawing/protocol file,"radiusMM: 17.0, // 3/4"" NPT spray-lance coupling cutout"
+pkg/cad/dxf.go,468,ExportDXF,,drawing/protocol file,"{xFrac: 0.25, yMM: 0.5 * vThL, radiusMM: 13.5},"
+pkg/cad/dxf.go,469,ExportDXF,,drawing/protocol file,"{xFrac: 0.75, yMM: 0.5 * vThL, radiusMM: 13.5},"
+pkg/cad/dxf.go,485,ExportDXF,,drawing/protocol file,packBotMM := (g.sumpH + 0.30) * toMM
+pkg/cad/dxf.go,486,ExportDXF,,drawing/protocol file,packTopMM := (g.sumpH + 0.30 + g.packH) * toMM
+pkg/cad/dxf.go,487,ExportDXF,,drawing/protocol file,demBotMM := (g.colH - 0.25 - g.demisterH) * toMM
+pkg/cad/dxf.go,495,ExportDXF,,drawing/protocol file,"{xFrac: 0.25, yMM: g.sumpH*toMM + 0.65*g.ventOutDia*toMM, radiusMM: 0.5 * g.ventOutDia * toMM},"
+pkg/cad/dxf.go,496,ExportDXF,,drawing/protocol file,"{xFrac: 0.50, yMM: math.Min(colH-80.0, packTopMM+90.0), radiusMM: 24.5}, // 1-1/2"" spray header port"
+pkg/cad/dxf.go,497,ExportDXF,,drawing/protocol file,"{xFrac: 0.75, yMM: 75.0, radiusMM: 24.5},                                // 1-1/2"" sump suction/drain port"
+pkg/cad/dxf.go,587,ExportDXF,,drawing/protocol file,"_, ch2 := dxf.addEndCapDisk(curX, rowY, qCapODMM, 48.5, ""QUENCH BOTTOM DRAIN CAP"", quenchMat, 1)"
+pkg/cad/dxf.go,595,ExportDXF,,drawing/protocol file,"0, -140.0, 40.0,"
+pkg/cad/exporter.go,199,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 2"", 2.375, 6.00, 4.75, 4, 0.750},"
+pkg/cad/exporter.go,200,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 2-1/2"", 2.875, 7.00, 5.50, 4, 0.750},"
+pkg/cad/exporter.go,201,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 3"", 3.500, 7.50, 6.00, 4, 0.750},"
+pkg/cad/exporter.go,202,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 4"", 4.500, 9.00, 7.50, 8, 0.750},"
+pkg/cad/exporter.go,203,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 5"", 5.563, 10.00, 8.50, 8, 0.875},"
+pkg/cad/exporter.go,204,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 6"", 6.625, 11.00, 9.50, 8, 0.875},"
+pkg/cad/exporter.go,205,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 8"", 8.625, 13.50, 11.75, 8, 0.875},"
+pkg/cad/exporter.go,206,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 10"", 10.750, 16.00, 14.25, 12, 1.000},"
+pkg/cad/exporter.go,207,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 12"", 12.750, 19.00, 17.00, 12, 1.000},"
+pkg/cad/exporter.go,208,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 14"", 14.000, 21.00, 18.75, 12, 1.125},"
+pkg/cad/exporter.go,209,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 16"", 16.000, 23.50, 21.25, 16, 1.125},"
+pkg/cad/exporter.go,210,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 18"", 18.000, 25.00, 22.75, 16, 1.250},"
+pkg/cad/exporter.go,211,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 20"", 20.000, 27.50, 25.00, 20, 1.250},"
+pkg/cad/exporter.go,212,(decl),,drawing/protocol file,"{""ASME B16.5 CL150 NPS 24"", 24.000, 32.00, 29.50, 20, 1.375},"
+pkg/cad/exporter.go,216,makeFlangeSpec,,drawing/protocol file,const inToM = 0.0254
+pkg/cad/exporter.go,218,makeFlangeSpec,,drawing/protocol file,slipBoreID := shellOD + 0.002 // +2.0 mm slip-on weld fitup clearance
+pkg/cad/exporter.go,219,makeFlangeSpec,,drawing/protocol file,"thick := math.Max(0.010, 3.0*wallThickness)"
+pkg/cad/exporter.go,227,makeFlangeSpec,,drawing/protocol file,if shellOD <= pipeODM+0.002 && (bcdM-holeDM) >= slipBoreID+0.024 {
+pkg/cad/exporter.go,241,makeFlangeSpec,,drawing/protocol file,"lip := clamp(0.14*slipBoreID, 0.075, 0.110)"
+pkg/cad/exporter.go,243,makeFlangeSpec,,drawing/protocol file,bcd := slipBoreID + 1.15*lip
+pkg/cad/exporter.go,249,makeFlangeSpec,,drawing/protocol file,"Thickness: math.Max(0.0127, thick),"
+pkg/cad/exporter.go,251,makeFlangeSpec,,drawing/protocol file,"BoltHoleD: 1.375 * inToM,"
+pkg/cad/exporter.go,307,deriveGeometry,,drawing/protocol file,qWall = 0.0020 // 14 ga 316L SS (~2.0 mm)
+pkg/cad/exporter.go,311,deriveGeometry,,drawing/protocol file,vWall = 0.0027 // 12 ga 316L SS (~2.7 mm)
+pkg/cad/exporter.go,315,deriveGeometry,,drawing/protocol file,"cWall = 0.00635 // 1/4"" CPVC/PP"
+pkg/cad/exporter.go,329,deriveGeometry,,drawing/protocol file,"ductStubLen := clamp(ductTotalLen, 0.35, 1.0)"
+pkg/cad/exporter.go,337,deriveGeometry,,drawing/protocol file,colArea := 0.25 * math.Pi * colDia * colDia
+pkg/cad/exporter.go,347,deriveGeometry,,drawing/protocol file,"sumpH = clamp(sumpVol/colArea, 0.30, 0.90)"
+pkg/cad/exporter.go,349,deriveGeometry,,drawing/protocol file,"sumpH = clamp(0.65*colDia, 0.30, 0.70)"
+pkg/cad/exporter.go,355,deriveGeometry,,drawing/protocol file,demisterH = 0.15
+pkg/cad/exporter.go,359,deriveGeometry,,drawing/protocol file,"stackDia := clamp(0.55*wheelDia, 0.35*colDia, 0.80*colDia)"
+pkg/cad/exporter.go,360,deriveGeometry,,drawing/protocol file,if stackDia < 0.10 {
+pkg/cad/exporter.go,361,deriveGeometry,,drawing/protocol file,"stackDia = math.Min(0.10, 0.80*colDia)"
+pkg/cad/exporter.go,363,deriveGeometry,,drawing/protocol file,"reducerH := math.Max(0.15, 0.50*(colDia-stackDia))"
+pkg/cad/exporter.go,364,deriveGeometry,,drawing/protocol file,"stackRiserH := math.Max(0.25, 1.4*stackDia)"
+pkg/cad/exporter.go,365,deriveGeometry,,drawing/protocol file,"blowerWidth := math.Max(0.14, 0.38*wheelDia)"
+pkg/cad/stl.go,13,(decl),,drawing/protocol file,stlHeaderSize   = 80
+pkg/cad/stl.go,14,(decl),,drawing/protocol file,stlTriangleSize = 50
+pkg/cad/stl.go,15,(decl),,drawing/protocol file,stlSegments     = 36
+pkg/cad/stl.go,16,(decl),,drawing/protocol file,stlDegenerateSq = 1e-12 // minimum squared cross-product area in mm^4
+pkg/cad/stl.go,88,orthonormalBasis,,drawing/protocol file,if math.Abs(w.z) > 0.9 {
+pkg/cad/stl.go,245,addPipeElbow,,drawing/protocol file,if bendSegs < 2 || ringSegs < 6 || pipeR <= 1e-6 || bendR <= pipeR*1.02 {
+pkg/cad/stl.go,339,encodeBinarySTL,,drawing/protocol file,"binary.LittleEndian.PutUint32(rec[16:20], math.Float32bits(float32(t.v1.y)))"
+pkg/cad/stl.go,340,encodeBinarySTL,,drawing/protocol file,"binary.LittleEndian.PutUint32(rec[20:24], math.Float32bits(float32(t.v1.z)))"
+pkg/cad/stl.go,342,encodeBinarySTL,,drawing/protocol file,"binary.LittleEndian.PutUint32(rec[24:28], math.Float32bits(float32(t.v2.x)))"
+pkg/cad/stl.go,343,encodeBinarySTL,,drawing/protocol file,"binary.LittleEndian.PutUint32(rec[28:32], math.Float32bits(float32(t.v2.y)))"
+pkg/cad/stl.go,344,encodeBinarySTL,,drawing/protocol file,"binary.LittleEndian.PutUint32(rec[32:36], math.Float32bits(float32(t.v2.z)))"
+pkg/cad/stl.go,346,encodeBinarySTL,,drawing/protocol file,"binary.LittleEndian.PutUint32(rec[36:40], math.Float32bits(float32(t.v3.x)))"
+pkg/cad/stl.go,347,encodeBinarySTL,,drawing/protocol file,"binary.LittleEndian.PutUint32(rec[40:44], math.Float32bits(float32(t.v3.y)))"
+pkg/cad/stl.go,348,encodeBinarySTL,,drawing/protocol file,"binary.LittleEndian.PutUint32(rec[44:48], math.Float32bits(float32(t.v3.z)))"
+pkg/cad/stl.go,350,encodeBinarySTL,,drawing/protocol file,rec[48] = 0
+pkg/cad/stl.go,351,encodeBinarySTL,,drawing/protocol file,rec[49] = 0
+pkg/cad/stl.go,398,ExportSTL,,drawing/protocol file,zVenturi := sumpH + 0.65*(2.0*vOutR)
+pkg/cad/stl.go,399,ExportSTL,,drawing/protocol file,"zQuenchBase := math.Max(0.0, zVenturi-0.65*(2.0*vInR))"
+pkg/cad/stl.go,403,ExportSTL,,drawing/protocol file,stubGap := 50.0
+pkg/cad/stl.go,414,ExportSTL,,drawing/protocol file,"zInlet := zQuenchTop - math.Max(1.3*ductR, 0.16*qH)"
+pkg/cad/stl.go,429,ExportSTL,,drawing/protocol file,"bypassH := math.Max(180.0, 2.2*ductR)"
+pkg/cad/stl.go,430,ExportSTL,,drawing/protocol file,"mesh.addCylinder(vec3{xBypass, 0, zInlet}, vec3{xBypass, 0, zInlet + bypassH}, 0.85*ductR, stlSegments)"
+pkg/cad/stl.go,434,ExportSTL,,drawing/protocol file,"g.flangeDuct.OD*0.90*toMM,"
+pkg/cad/stl.go,441,ExportSTL,,drawing/protocol file,if zQuenchBase > 5.0 {
+pkg/cad/stl.go,442,ExportSTL,,drawing/protocol file,"mesh.addCylinder(vec3{xQuench, 0, 0}, vec3{xQuench, 0, zQuenchBase}, 0.82*qR, stlSegments)"
+pkg/cad/stl.go,457,ExportSTL,,drawing/protocol file,"mesh.addFrustum(vec3{xQuench, 0, zQuenchTop}, vec3{xQuench, 0, zQuenchTop + 0.12*qR}, qR, 0.72*qR, stlSegments, true, true)"
+pkg/cad/stl.go,464,ExportSTL,,drawing/protocol file,zSpray := zQuenchTop - 0.25*qH
+pkg/cad/stl.go,467,ExportSTL,,drawing/protocol file,"pInner := vec3{xQuench + 0.85*qR*math.Cos(ang), 0.85 * qR * math.Sin(ang), zSpray}"
+pkg/cad/stl.go,468,ExportSTL,,drawing/protocol file,"pOuter := vec3{xQuench + (qR+45.0)*math.Cos(ang), (qR + 45.0) * math.Sin(ang), zSpray}"
+pkg/cad/stl.go,469,ExportSTL,,drawing/protocol file,"mesh.addCylinder(pInner, pOuter, 16.0, 16)"
+pkg/cad/stl.go,482,ExportSTL,,drawing/protocol file,"mesh.addFlangeRing(vec3{xThMid, 0, zVenturi}, vec3{1, 0, 0}, 2.0*vThR+45.0, math.Min(35.0, 0.6*vThL), stlSegments)"
+pkg/cad/stl.go,507,ExportSTL,,drawing/protocol file,"zDemisterBase := clamp(zColTop-demisterH-0.15*colH, sumpH+0.4*packH, zColTop-2.0*colFlangeT)"
+pkg/cad/stl.go,521,ExportSTL,,drawing/protocol file,scrollRStart := 0.55 * wheelD
+pkg/cad/stl.go,522,ExportSTL,,drawing/protocol file,scrollREnd := 0.78 * wheelD
+pkg/cad/stl.go,523,ExportSTL,,drawing/protocol file,"zBlowerCenter := math.Max(scrollREnd+160.0, zVenturi)"
+pkg/cad/stl.go,524,ExportSTL,,drawing/protocol file,"bendR := math.Max(1.4*stackR, 120.0)"
+pkg/cad/stl.go,525,ExportSTL,,drawing/protocol file,xBlower := xPacked + colR + scrollREnd + 2.0*bendR + 120.0
+pkg/cad/stl.go,533,ExportSTL,,drawing/protocol file,if xHorizEnd > xHorizStart+5.0 {
+pkg/cad/stl.go,544,ExportSTL,,drawing/protocol file,"mesh.addFlangeRing(vec3{xBlower, -0.5*blowerW - 0.35*stackR, zBlowerCenter}, vec3{0, 1, 0}, g.flangeStack.OD*toMM, g.flangeStack.Thickness*toMM, stlSegments)"
+pkg/cad/stl.go,550,ExportSTL,,drawing/protocol file,"motorLen := math.Max(200.0, 0.65*wheelD)"
+pkg/cad/stl.go,551,ExportSTL,,drawing/protocol file,"motorR := math.Max(70.0, 0.28*wheelD)"
+pkg/cad/stl.go,560,ExportSTL,,drawing/protocol file,"pedH := math.Max(80.0, zBlowerCenter-0.60*scrollREnd)"
+pkg/cad/stl.go,562,ExportSTL,,drawing/protocol file,"vec3{xBlower, 0.20 * motorLen, 0.5 * pedH},"
+pkg/cad/stl.go,563,ExportSTL,,drawing/protocol file,"1.25*scrollREnd,"
+pkg/cad/stl.go,564,ExportSTL,,drawing/protocol file,"blowerW+0.9*motorLen,"
+pkg/cad/stl.go,569,ExportSTL,,drawing/protocol file,"outWidthX := math.Max(100.0, scrollREnd-scrollRStart+0.35*wheelD)"
+pkg/cad/stl.go,570,ExportSTL,,drawing/protocol file,outDepthY := 0.90 * blowerW
+pkg/cad/stl.go,571,ExportSTL,,drawing/protocol file,"outHeightZ := math.Max(220.0, 0.85*wheelD)"
+pkg/cad/stl.go,576,ExportSTL,,drawing/protocol file,"mesh.addBox(vec3{xOutlet, 0, zOutletBase + outHeightZ + 12.0}, outWidthX+60.0, outDepthY+60.0, 24.0)"
+pkg/cad/stl.go,578,ExportSTL,,drawing/protocol file,"outStackR := math.Max(0.85*stackR, 0.38*math.Min(outWidthX, outDepthY))"
+pkg/cad/stl.go,580,ExportSTL,,drawing/protocol file,"vec3{xOutlet, 0, zOutletBase + outHeightZ + 24.0},"
+pkg/cad/stl.go,581,ExportSTL,,drawing/protocol file,"vec3{xOutlet, 0, zOutletBase + outHeightZ + 24.0 + 0.5*outHeightZ},"
+pkg/cad/stl.go,582,ExportSTL,,drawing/protocol file,"1.15*outStackR,"
+pkg/model/types.go,183,(decl),,model/studio file,DefaultSaltToHClFraction          = 0.10
+pkg/model/types.go,184,(decl),,model/studio file,DefaultSaltToFumeFraction         = 0.90
+pkg/model/types.go,185,(decl),,model/studio file,HighFumeSaltToHClFraction         = 0.04
+pkg/model/types.go,186,(decl),,model/studio file,HighFumeSaltToFumeFraction        = 0.96
+pkg/model/types.go,187,(decl),,model/studio file,UnseasonedBrickSaltToHClFraction  = 0.25
+pkg/model/types.go,188,(decl),,model/studio file,UnseasonedBrickSaltToFumeFraction = 0.75
+pkg/model/types.go,243,Validate,,model/studio file,if !isFinite(float64(d.AmbientTempK)) || d.AmbientTempK <= 200.0 || d.AmbientTempK >= 400.0 {
+pkg/model/types.go,250,Validate,,model/studio file,if peakK <= d.AmbientTempK || peakK > 2500.0 {
+pkg/model/types.go,256,Validate,,model/studio file,if !isFinite(d.ExcessAirFraction) || d.ExcessAirFraction < 0 || d.ExcessAirFraction > 5.0 {
+pkg/model/types.go,267,Validate,,model/studio file,if !isFinite(d.FuelSulfurPct) || d.FuelSulfurPct < 0 || d.FuelSulfurPct > 8.0 {
+pkg/model/types.go,270,Validate,,model/studio file,if !isFinite(float64(d.VenturiThroatVelocity)) || d.VenturiThroatVelocity <= 0 || d.VenturiThroatVelocity > 200.0 {
+pkg/model/types.go,273,Validate,,model/studio file,if !isFinite(d.VenturiLGRatio) || d.VenturiLGRatio <= 0 || d.VenturiLGRatio > 0.05 {
+pkg/model/types.go,294,Validate,,model/studio file,if !isFinite(float64(d.AmbientPressurePa)) || d.AmbientPressurePa <= 50000.0 || d.AmbientPressurePa >= 150000.0 {
+pkg/model/types.go,297,Validate,,model/studio file,if !isFinite(float64(d.SprayWaterTempK)) || d.SprayWaterTempK <= 273.15 || d.SprayWaterTempK >= 373.15 {
+pkg/model/types.go,300,Validate,,model/studio file,if !isFinite(d.SumpPHTarget) || d.SumpPHTarget < 6.0 || d.SumpPHTarget > 11.0 {
+pkg/model/types.go,306,Validate,,model/studio file,if !isFinite(d.FiringDurationHours) || d.FiringDurationHours < 0 || d.FiringDurationHours > 168.0 {
+pkg/model/types.go,315,Validate,,model/studio file,if !isFinite(d.CustomHeatLoadWattsPerCuFt) || d.CustomHeatLoadWattsPerCuFt < 0 || d.CustomHeatLoadWattsPerCuFt > 25000.0 {
+pkg/model/types.go,330,Validate,,model/studio file,if !isFinite(d.VenturiWallFilmFraction) || d.VenturiWallFilmFraction < 0 || d.VenturiWallFilmFraction > 0.75 {
+pkg/model/types.go,333,Validate,,model/studio file,if !isFinite(d.NaClDryMedianMicrons) || d.NaClDryMedianMicrons < 0 || d.NaClDryMedianMicrons > 20.0 {
+pkg/model/types.go,339,Validate,,model/studio file,if !isFinite(d.WoodSmokeAerodynamicMedianMicrons) || d.WoodSmokeAerodynamicMedianMicrons < 0 || d.WoodSmokeAerodynamicMedianMicrons > 20.0 {
+pkg/model/types.go,357,Validate,,model/studio file,if !isFinite(d.PackingSpecificArea) || d.PackingSpecificArea < 0 || d.PackingSpecificArea > 2000.0 {
+pkg/model/types.go,370,Validate,,model/studio file,if math.Abs(splitSum-1.0) > 1e-4 {
+pkg/model/types.go,374,Validate,,model/studio file,} else if d.SaltToHClFraction+d.SaltToFumeFraction+d.SaltRetainedFraction > 1.0+1e-4 {
+pkg/model/types.go,381,Validate,,model/studio file,if !isFinite(d.SaltingWindowHours) || d.SaltingWindowHours < 0 || d.SaltingWindowHours > 48.0 {
+pkg/model/types.go,384,Validate,,model/studio file,if len(d.SaltingStartCone) > 48 {
+pkg/model/types.go,392,Validate,,model/studio file,"if math.Abs(derivedFromWindow-d.SaltRateLbsPerHr)/math.Max(derivedFromWindow, 1e-6) > 0.02 {"
+pkg/model/types.go,410,Validate,,model/studio file,"if refRate > 0 && math.Abs(derivedRate-refRate)/math.Max(derivedRate, 1e-6) > 0.02 {"
+pkg/model/types.go,432,EffectiveVenturiWallFilmFraction,yes,model/studio file,"return math.Min(0.75, d.VenturiWallFilmFraction)"
+pkg/model/types.go,452,EffectiveVenturiWallFilmFraction,yes,model/studio file,"return math.Min(0.75, math.Max(0.0, f))"
+pkg/model/types.go,620,(decl),,model/studio file,"MaxTempF:             225.0,"
+pkg/model/types.go,622,(decl),,model/studio file,"AccuracyFrac:         0.10,"
+pkg/model/types.go,623,(decl),,model/studio file,"MaxDifferentialFrac:  0.15,"
+pkg/model/types.go,625,(decl),,model/studio file,"FixedSettingsGPM:     []float64{0.10, 0.25, 0.50, 0.75, 1.00, 1.50},"
+pkg/model/types.go,632,(decl),,model/studio file,"MaxTempF:             275.0,"
+pkg/model/types.go,634,(decl),,model/studio file,"AccuracyFrac:         0.20,"
+pkg/model/types.go,635,(decl),,model/studio file,"MaxDifferentialFrac:  0.20,"
+pkg/model/types.go,637,(decl),,model/studio file,"FixedSettingsGPM:     []float64{0.15, 0.25, 0.50, 1.00, 1.50, 2.00},"
+pkg/model/types.go,643,(decl),,model/studio file,"MaxTempF:             275.0,"
+pkg/model/types.go,645,(decl),,model/studio file,"AccuracyFrac:         0.20,"
+pkg/model/types.go,646,(decl),,model/studio file,"MaxDifferentialFrac:  0.20,"
+pkg/model/types.go,648,(decl),,model/studio file,"FixedSettingsGPM:     []float64{0.50, 1.00, 1.50, 2.00, 3.00},"
+pkg/model/types.go,656,(decl),,model/studio file,"MaxTempF:             225.0,"
+pkg/model/types.go,658,(decl),,model/studio file,"AccuracyFrac:         0.10,"
+pkg/model/types.go,659,(decl),,model/studio file,"MaxDifferentialFrac:  0.15,"
+pkg/model/types.go,661,(decl),,model/studio file,"MinSettingGPM:        0.50,"
+pkg/model/types.go,662,(decl),,model/studio file,"MaxSettingGPM:        20.00,"
+pkg/model/types.go,746,ComputeQuenchSpraySpec,,model/studio file,evapGPM = 0.5776
+pkg/model/types.go,774,ComputeQuenchSpraySpec,,model/studio file,"nozz := int(math.Max(2, math.Ceil(header/0.75)))"
+pkg/model/types.go,786,ComputeQuenchSpraySpec,,model/studio file,"header := math.Max(0.35, round3(2.00*evapGPM))"
+pkg/model/types.go,787,ComputeQuenchSpraySpec,,model/studio file,"nozz := int(math.Max(2, math.Ceil(header/0.75)))"
+pkg/model/types.go,800,ComputeQuenchSpraySpec,,model/studio file,"primary := math.Max(0.30, round3(1.45*evapGPM))"
+pkg/model/types.go,801,ComputeQuenchSpraySpec,,model/studio file,"trim := math.Max(0.25, round3(1.05*evapGPM))"
+pkg/model/types.go,803,ComputeQuenchSpraySpec,,model/studio file,minOut := 0.18
+pkg/model/types.go,806,ComputeQuenchSpraySpec,,model/studio file,steady := round3(primary + 0.45*trim)
+pkg/model/types.go,807,ComputeQuenchSpraySpec,,model/studio file,"pNozz := int(math.Max(1, math.Ceil(primary/0.75)))"
+pkg/model/types.go,808,ComputeQuenchSpraySpec,,model/studio file,"tNozz := int(math.Max(1, math.Ceil(trim/0.75)))"
+pkg/model/types.go,822,ComputeQuenchSpraySpec,,model/studio file,"softTrip := math.Max(0.10, math.Ceil(LowWaterTripEvapMultiplier*evapGPM*100.0-1e-9)/100.0)"
+pkg/model/types.go,824,ComputeQuenchSpraySpec,,model/studio file,softTrip = round2(evapGPM + 0.02)
+pkg/model/types.go,849,ComputeQuenchSpraySpec,,model/studio file,"relMargin := (minRel - evapGPM) / math.Max(evapGPM, 0.01)"
+pkg/model/types.go,850,ComputeQuenchSpraySpec,,model/studio file,"actMargin := (spec.FloorSprayGPM - maxAct) / math.Max(spec.FloorSprayGPM, 0.01)"
+pkg/model/types.go,853,ComputeQuenchSpraySpec,,model/studio file,score += 0.02 // Slight tie-break preference for tamper-proof fixed-orifice switch when margins are comparable
+pkg/model/types.go,878,ComputeQuenchSpraySpec,,model/studio file,"for _, cand := range []float64{sMid, round2(lo + 0.01), round2(hi - 0.01), round3(0.5 * (lo + hi))} {"
+pkg/model/types.go,1320,Validate,,model/studio file,maxAllowedTempK := FahrenheitToKelvin(MaxEquipmentQuenchOutletTempF) + 1e-5 // +1e-5 K avoids 1-ULP IEEE-754 JSON rounding rejection
+pkg/model/types.go,1321,Validate,,model/studio file,if !isFinite(float64(s.MaxQuenchOutletTemp)) || s.MaxQuenchOutletTemp <= 273.15 || s.MaxQuenchOutletTemp > maxAllowedTempK {
+pkg/model/types.go,1325,Validate,,model/studio file,minAllowedFlow := GPMToCubicMetersPerSec(0.05)
+pkg/model/types.go,1329,Validate,,model/studio file,if !isFinite(s.MinSumpPH) || !isFinite(s.MaxSumpPH) || s.MinSumpPH < 0 || s.MaxSumpPH > 14.0 || s.MinSumpPH >= s.MaxSumpPH {
+pkg/model/types.go,1335,Validate,,model/studio file,maxAllowedDraftPa := InWCToPascal(5.0)
+pkg/model/types.go,1449,DefaultControlConfig,,model/studio file,"Kp:                        0.04,"
+pkg/model/types.go,1451,DefaultControlConfig,,model/studio file,"Kd:                        0.005,"
+pkg/model/types.go,1452,DefaultControlConfig,,model/studio file,"MinOutput:                 0.15,"
+pkg/model/types.go,1455,DefaultControlConfig,,model/studio file,"DerivativeFilterTimeConst: 200 * time.Millisecond,"
+pkg/model/types.go,1458,DefaultControlConfig,,model/studio file,"Kp:                        0.15,"
+pkg/model/types.go,1461,DefaultControlConfig,,model/studio file,"MinOutput:                 0.35,"
+pkg/model/types.go,1524,Validate,,model/studio file,if relErr > 0.01 {
+pkg/model/types.go,1532,Validate,,model/studio file,if !isFinite(float64(c.QuenchSetpoint)) || c.QuenchSetpoint <= 273.15 || c.QuenchSetpoint >= c.Safety.MaxQuenchOutletTemp {
+pkg/model/units.go,34,(decl),,model/studio file,MetersPerInch = 0.0254
+pkg/model/units.go,36,(decl),,model/studio file,MetersPerFoot = 0.3048
+pkg/model/units.go,38,(decl),,model/studio file,CubicMetersPerCuFt = 0.028316846592
+pkg/model/units.go,40,(decl),,model/studio file,SquareMetersPerSqFt = 0.09290304
+pkg/model/units.go,42,(decl),,model/studio file,SquareMetersPerSqIn = 0.00064516
+pkg/model/units.go,46,(decl),,model/studio file,CubicMetersPerUSGallon = 0.003785411784
+pkg/model/units.go,50,(decl),,model/studio file,KgPerLb = 0.45359237
+pkg/model/units.go,54,(decl),,model/studio file,WattsPerHP = 745.6998715822702
+pkg/model/units.go,78,FahrenheitToKelvin,,model/studio file,return Kelvin((f-32.0)*5.0/9.0 + 273.15)
+pkg/model/units.go,83,KelvinToFahrenheit,,model/studio file,return (float64(k)-273.15)*9.0/5.0 + 32.0
+pkg/model/units.go,88,CelsiusToKelvin,,model/studio file,return Kelvin(c + 273.15)
+pkg/model/units.go,93,KelvinToCelsius,,model/studio file,return float64(k) - 273.15
+internal/control/config.go,125,Validate,,model/studio file,if !isFinite(s.InitialSumpPH) || s.InitialSumpPH < 0 || s.InitialSumpPH > 14.0 {
+internal/control/modbus_hal.go,134,DefaultModbusConfig,,drawing/protocol file,"BaudRate:                   19200,"
+internal/control/modbus_hal.go,137,DefaultModbusConfig,,drawing/protocol file,"Timeout:                    500 * time.Millisecond,"
+internal/control/modbus_hal.go,145,DefaultModbusConfig,,drawing/protocol file,"Scale:   0.01, // -1245 -> -12.45 Pa (-0.05 inWC)"
+internal/control/modbus_hal.go,150,DefaultModbusConfig,,drawing/protocol file,"Scale:   0.1, // 18000 -> 1800.0 F"
+internal/control/modbus_hal.go,155,DefaultModbusConfig,,drawing/protocol file,"Scale:   0.1, // 1880 -> 188.0 F"
+internal/control/modbus_hal.go,160,DefaultModbusConfig,,drawing/protocol file,"Scale:   0.01, // 100 -> 1.00 GPM"
+internal/control/modbus_hal.go,165,DefaultModbusConfig,,drawing/protocol file,"Scale:   0.01, // 800 -> 8.00 pH"
+internal/control/modbus_hal.go,170,DefaultModbusConfig,,drawing/protocol file,"Scale:   0.0001, // 4200 -> 0.42 (42.0%)"
+internal/control/modbus_hal.go,174,DefaultModbusConfig,,drawing/protocol file,"QuenchSprayValveAddr: 101,"
+internal/control/modbus_hal.go,175,DefaultModbusConfig,,drawing/protocol file,"OutputScale:          10000, // 0..10000 -> 0..100%"
+internal/control/modbus_hal.go,308,isSupportedBaudRate,,drawing/protocol file,"case 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400:"
+internal/control/modbus_rtu.go,27,(decl),,drawing/protocol file,modbusMaxSlaveID      uint8  = 247
+internal/control/modbus_rtu.go,28,(decl),,drawing/protocol file,modbusMaxReadRegs     uint16 = 125
+internal/control/modbus_rtu.go,29,(decl),,drawing/protocol file,modbusMaxWriteRegs    uint16 = 123
+internal/control/modbus_rtu.go,148,NewModbusRTUClient,,drawing/protocol file,timeout = 500 * time.Millisecond
+internal/control/serial_linux.go,104,linuxBaudFlag,,drawing/protocol file,case 1200:
+internal/control/serial_linux.go,106,linuxBaudFlag,,drawing/protocol file,case 2400:
+internal/control/serial_linux.go,108,linuxBaudFlag,,drawing/protocol file,case 4800:
+internal/control/serial_linux.go,110,linuxBaudFlag,,drawing/protocol file,case 9600:
+internal/control/serial_linux.go,112,linuxBaudFlag,,drawing/protocol file,case 19200:
+internal/control/serial_linux.go,114,linuxBaudFlag,,drawing/protocol file,case 38400:
+internal/control/serial_linux.go,116,linuxBaudFlag,,drawing/protocol file,case 57600:
+internal/control/serial_linux.go,118,linuxBaudFlag,,drawing/protocol file,case 115200:
+internal/control/serial_linux.go,120,linuxBaudFlag,,drawing/protocol file,case 230400:
+cmd/kilnscrub/main.go,82,printUsage,,model/studio file,ui       Launch the interactive 4-tab web dashboard (default 127.0.0.1:8888)
+cmd/kilnscrub/main.go,1058,runPacket,,model/studio file,fileCount = 11

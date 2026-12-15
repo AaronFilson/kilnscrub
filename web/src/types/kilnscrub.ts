@@ -153,9 +153,9 @@ export interface InformativeCaseSpec {
   id: string;
   name: string;
   badge: string;
+  classification: string;
   audience: string;
   tagline: string;
-  recommended_preset: string;
   seed_project: StudioProject;
 }
 
@@ -960,6 +960,7 @@ export interface ControlStatus {
   state: string;
   warning_reason?: string;
   warning_reasons?: string[];
+  latch_persist_error?: string;
   filtered_draft_pa: number;
   filtered_draft_in_wc: number;
   interlock_active: boolean;
@@ -974,6 +975,8 @@ export interface ControlStatus {
     water_flow_gpm: number;
     sump_ph: number;
     blower_speed_fraction: number;
+    bypass_damper_open?: boolean;
+    heartbeat_counter?: number;
     timestamp: string;
   };
   commands: {

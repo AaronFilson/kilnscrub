@@ -687,7 +687,7 @@ export function StudioSidebar({
                 onChange={(e) => patch({ local_draft_mode: e.target.value })}
               >
                 <option value="natural_chimney">
-                  Natural Brick Chimney (0 psig · ~30% NaCl)
+                  Natural Brick Chimney (0 psig · &lt;20% NaCl)
                 </option>
                 <option value="steam_ejector_subsonic">
                   Quiet Steamer Jet (6 psig · ~52 dBA · ~55% NaCl)
@@ -1235,7 +1235,13 @@ export function StudioSidebar({
                         project.input.quench_spray_mode ||
                         "primary_plus_trim"
                   }
-                  onChange={(e) => patch({ quench_spray_mode: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    patch({
+                      quench_spray_mode: val,
+                      input: { ...project.input, quench_spray_mode: val },
+                    });
+                  }}
                 >
                   <option value="primary_plus_trim">
                     Primary Unvalved (≥60 PSI) + Fail-Open 4–20 mA Trim (2.5×)
@@ -1627,7 +1633,13 @@ export function StudioSidebar({
                     project.input.venturi_atomization_mode ||
                     ""
                   }
-                  onChange={(e) => patch({ venturi_atomization_mode: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    patch({
+                      venturi_atomization_mode: val,
+                      input: { ...project.input, venturi_atomization_mode: val },
+                    });
+                  }}
                 >
                   <option value="">
                     Auto / Passive Throat Gas-Shear (Nukiyama–Tanasawa Default)
@@ -1653,7 +1665,13 @@ export function StudioSidebar({
                     project.input.absorber_htu_basis ||
                     "onda_central"
                   }
-                  onChange={(e) => patch({ absorber_htu_basis: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    patch({
+                      absorber_htu_basis: val,
+                      input: { ...project.input, absorber_htu_basis: val },
+                    });
+                  }}
                 >
                   <option value="onda_central">
                     Onda (1968) Central HTU @ Hot Sump (iPP 30.5 mN/m)
@@ -1683,7 +1701,13 @@ export function StudioSidebar({
                         project.input.flooding_correlation ||
                         "leva_1992"
                   }
-                  onChange={(e) => patch({ flooding_correlation: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    patch({
+                      flooding_correlation: val,
+                      input: { ...project.input, flooding_correlation: val },
+                    });
+                  }}
                 >
                   <option value="leva_1992">Leva (1992) / Seider Eq. 19.15–19.18 Cubic Fit</option>
                   <option value="epa_eq_1_19">U.S. EPA Cost Manual Eq. 1.19</option>
@@ -1701,7 +1725,13 @@ export function StudioSidebar({
                     )
                   }
                   onChange={(e) =>
-                    patch({ credit_upstream_hcl_prescrub: e.target.checked })
+                    patch({
+                      credit_upstream_hcl_prescrub: e.target.checked,
+                      input: {
+                        ...project.input,
+                        credit_upstream_hcl_prescrub: e.target.checked,
+                      },
+                    })
                   }
                 />
                 <span>Credit Stage 1/2 Upstream HCl Pre-Scrubbing</span>

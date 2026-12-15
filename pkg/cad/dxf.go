@@ -354,10 +354,11 @@ func (b *dxfBuilder) build() []byte {
 		minX, minY, maxX, maxY = 0, 0, 0, 0
 	}
 
-	// HEADER section (strict AutoCAD R12 AC1009; millimeter units annotated in title block).
+	// HEADER section (AutoCAD R12 AC1009; $MEASUREMENT = 1 declares metric mm units).
 	fmt.Fprintf(&out,
 		"  0\nSECTION\n  2\nHEADER\n"+
 			"  9\n$ACADVER\n  1\nAC1009\n"+
+			"  9\n$MEASUREMENT\n 70\n1\n"+
 			"  9\n$EXTMIN\n 10\n%.4f\n 20\n%.4f\n 30\n0.0000\n"+
 			"  9\n$EXTMAX\n 10\n%.4f\n 20\n%.4f\n 30\n0.0000\n"+
 			"  0\nENDSEC\n",
@@ -433,11 +434,16 @@ func (e *Exporter) ExportDXF(design model.ScrubberDesign) ([]byte, error) {
 	rowMaxH := 0.0
 
 	// 1a. Quench Tower Shell (neutral-axis K=0.5 roll circumference pi*(ID+t), with inlet/outlet/spray ports)
+	// Outlet port elevation matches STL (0.65*ventInDia above quench base); spray lances evenly spaced around 360 deg.
 	qCirc := math.Pi * (g.quenchDia + g.quenchWall) * toMM
 	qH := g.quenchH * toMM
+	qInletDia := g.ductDia
+	if design.Input.PeakExitTempF > 1650.0 {
+		qInletDia = g.ductDia + 0.127 // +5.0" refractory casing OD allowance
+	}
 	qPorts := []cylinderPortCutout{
-		{xFrac: 0.25, yMM: qH - math.Max(0.65*g.ductDia*toMM, 0.16*qH), radiusMM: 0.5 * g.ductDia * toMM},
-		{xFrac: 0.75, yMM: math.Max(0.65*g.ventInDia*toMM, 0.14*qH), radiusMM: 0.5 * g.ventInDia * toMM},
+		{xFrac: 0.25, yMM: qH - math.Max(0.65*qInletDia*toMM, 0.16*qH), radiusMM: 0.5 * qInletDia * toMM},
+		{xFrac: 0.75, yMM: 0.65 * g.ventInDia * toMM, radiusMM: 0.5 * g.ventInDia * toMM},
 	}
 	nozzN := g.quenchNozz
 	if nozzN > 6 {
@@ -445,7 +451,7 @@ func (e *Exporter) ExportDXF(design model.ScrubberDesign) ([]byte, error) {
 	}
 	for i := 0; i < nozzN; i++ {
 		qPorts = append(qPorts, cylinderPortCutout{
-			xFrac:    0.12 + 0.76*float64(i)/math.Max(1.0, float64(nozzN-1)),
+			xFrac:    (float64(i) + 0.5) / float64(nozzN),
 			yMM:      0.75 * qH,
 			radiusMM: 17.0, // 3/4" NPT spray-lance coupling cutout
 		})
@@ -482,8 +488,10 @@ func (e *Exporter) ExportDXF(design model.ScrubberDesign) ([]byte, error) {
 	// 1c. Packed-Bed Column Shell (extruded pipe reference or hot-formed PP; DO NOT cold-roll rigid CPVC)
 	colCirc := math.Pi * (g.colDia + g.colWall) * toMM
 	colH := g.colH * toMM
-	packBotMM := (g.sumpH + 0.30) * toMM
-	packTopMM := (g.sumpH + 0.30 + g.packH) * toMM
+	// Keep packing support plate strictly above the top edge of the Stage 2 venturi entry cutout (+50 mm clearance).
+	ventPortYMM := g.sumpH*toMM + 0.65*g.ventOutDia*toMM
+	packBotMM := math.Max((g.sumpH+0.30)*toMM, ventPortYMM+0.5*g.ventOutDia*toMM+50.0)
+	packTopMM := packBotMM + g.packH*toMM
 	demBotMM := (g.colH - 0.25 - g.demisterH) * toMM
 	var colZoneLines []float64
 	for _, zLine := range []float64{g.sumpH * toMM, packBotMM, packTopMM, demBotMM} {
@@ -492,7 +500,7 @@ func (e *Exporter) ExportDXF(design model.ScrubberDesign) ([]byte, error) {
 		}
 	}
 	colPorts := []cylinderPortCutout{
-		{xFrac: 0.25, yMM: g.sumpH*toMM + 0.65*g.ventOutDia*toMM, radiusMM: 0.5 * g.ventOutDia * toMM},
+		{xFrac: 0.25, yMM: ventPortYMM, radiusMM: 0.5 * g.ventOutDia * toMM},
 		{xFrac: 0.50, yMM: math.Min(colH-80.0, packTopMM+90.0), radiusMM: 24.5}, // 1-1/2" spray header port
 		{xFrac: 0.75, yMM: 75.0, radiusMM: 24.5},                                // 1-1/2" sump suction/drain port
 	}
@@ -507,25 +515,29 @@ func (e *Exporter) ExportDXF(design model.ScrubberDesign) ([]byte, error) {
 	curX += colCirc + gapX
 	rowMaxH = math.Max(rowMaxH, colH)
 
-	// 1d. Inlet Flue Duct Shell (neutral-axis circumference)
-	ductCirc := math.Pi * (g.ductDia + g.ductWall) * toMM
+	// 1d. Inlet Flue Duct Shell (neutral-axis circumference; includes +127 mm refractory casing OD above 1,650 F)
+	ductShellDia := g.ductDia
+	if design.Input.PeakExitTempF > 1650.0 {
+		ductShellDia = g.ductDia + 0.127
+	}
+	ductCirc := math.Pi * (ductShellDia + g.ductWall) * toMM
 	ductL := g.ductStubLen * toMM
 	dxf.addRolledCylinder(
 		curX, rowY, ductCirc, ductL,
 		"INLET FLUE DUCT SHELL",
-		fmt.Sprintf("%s t=%.2fmm | ID=%.1fmm NEUTRAL_CIRC=%.1fmm (K=0.5) L=%.1fmm",
-			quenchMat, g.ductWall*toMM, g.ductDia*toMM, ductCirc, ductL),
+		fmt.Sprintf("%s t=%.2fmm | CASING_ID=%.1fmm (CLEAR_BORE=%.1fmm) NEUTRAL_CIRC=%.1fmm (K=0.5) L=%.1fmm",
+			quenchMat, g.ductWall*toMM, ductShellDia*toMM, g.ductDia*toMM, ductCirc, ductL),
 		nil,
 	)
 	rowMaxH = math.Max(rowMaxH, ductL)
 
-	// --- Row 2: Exact Frustum / Cone Developments ---
+	// --- Row 2: Exact Frustum / Cone Developments (K=0.5 neutral-axis ID+t diameters) ---
 	rowY += rowMaxH + gapY
 	curX = 0.0
 	rowMaxH = 0.0
 
 	// 2a. Venturi Converging Cone
-	convDev, err := ComputeFrustumDevelopment(g.ventInDia*toMM, g.ventThDia*toMM, g.ventConvLen*toMM)
+	convDev, err := ComputeFrustumDevelopment((g.ventInDia+g.ventWall)*toMM, (g.ventThDia+g.ventWall)*toMM, g.ventConvLen*toMM)
 	if err != nil {
 		return nil, fmt.Errorf("cad: venturi converging cone development: %w", err)
 	}
@@ -534,7 +546,7 @@ func (e *Exporter) ExportDXF(design model.ScrubberDesign) ([]byte, error) {
 	rowMaxH = math.Max(rowMaxH, h)
 
 	// 2b. Venturi Diverging Diffuser Cone
-	divDev, err := ComputeFrustumDevelopment(g.ventThDia*toMM, g.ventOutDia*toMM, g.ventDivLen*toMM)
+	divDev, err := ComputeFrustumDevelopment((g.ventThDia+g.ventWall)*toMM, (g.ventOutDia+g.ventWall)*toMM, g.ventDivLen*toMM)
 	if err != nil {
 		return nil, fmt.Errorf("cad: venturi diverging cone development: %w", err)
 	}
@@ -543,7 +555,7 @@ func (e *Exporter) ExportDXF(design model.ScrubberDesign) ([]byte, error) {
 	rowMaxH = math.Max(rowMaxH, h)
 
 	// 2c. Stage 3 Top Column-to-Stack Reducer Cone
-	redDev, err := ComputeFrustumDevelopment(g.colDia*toMM, g.stackDia*toMM, g.reducerH*toMM)
+	redDev, err := ComputeFrustumDevelopment((g.colDia+g.colWall)*toMM, (g.stackDia+g.colWall)*toMM, g.reducerH*toMM)
 	if err != nil {
 		return nil, fmt.Errorf("cad: column reducer cone development: %w", err)
 	}

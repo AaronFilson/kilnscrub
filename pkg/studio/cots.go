@@ -257,18 +257,24 @@ func selectSinglePackedColumn(project StudioProject, design model.ScrubberDesign
 			nomIn = spec.nominalIn
 			actualIDIn = spec.actualID
 			sku = "DLX-FRP-COL-" + spec.skuSuffix
-			cost = round2(spec.baseCost*math.Max(0.95, heightFt/8.0) + 460.0) // +structural gusset rings, bolted 12" packing manway & ANSI stub-end flanges
+			cost = round2(spec.baseCost*math.Max(0.95, heightFt/8.0) + 460.0) // +structural gusset rings, packing access port & ANSI stub-end flanges
 			weight = round2(spec.kgPerFt*heightFt + 9.5)
+		}
+		accessLabel := "removable top-flange packing access"
+		if nomIn >= 18.0 {
+			accessLabel = `bolted 12" packing access manway`
+		} else if nomIn >= 12.0 {
+			accessLabel = `bolted 8" packing access handhole`
 		}
 		part := COTSPart{
 			SKU:         sku,
-			Name:        fmt.Sprintf(`%.0f" Custom Filament-Wound Derakane Vinyl-Ester FRP Packed Column w/ Bolted Manway & Gusset Rings (%.1f ft)`, nomIn, heightFt),
+			Name:        fmt.Sprintf(`%.0f" Custom Filament-Wound Derakane Vinyl-Ester FRP Packed Column w/ Gusset Rings & Access Port (%.1f ft)`, nomIn, heightFt),
 			NominalIn:   nomIn,
 			Material:    "Filament-Wound Derakane Vinyl-Ester FRP (210 F Wet Acid Rated, ASTM E84 Class 1, Structural Gusset Rings, ANSI Class 150 Flanges)",
 			Source:      "Ershigs / Beetle Plastics / Custom Industrial FRP Fabricator",
 			UnitCostUSD: cost,
 			WeightKg:    weight,
-			Notes:       fmt.Sprintf("Custom Fab Deluxe absorber column (ID %.1f\", calc %.1f\") with structural gusset rings, bolted 12\" packing access manway, borosilicate bed sight-glass port, and removable demister cassette flange (alternative: heavy-wall welded PP/CPVC with structural gusset rings).", actualIDIn, reqIn),
+			Notes:       fmt.Sprintf("Custom Fab Deluxe absorber column (ID %.1f\", calc %.1f\") with structural gusset rings, %s, borosilicate bed sight-glass port, and removable demister cassette flange (alternative: heavy-wall welded PP/CPVC with structural gusset rings).", actualIDIn, reqIn, accessLabel),
 		}
 		if eductor.Enabled {
 			part.Notes += fmt.Sprintf(" Enlarged for dry-fan eductor mixed airflow (%.0f ACFM @ %.1f F, +%.2f inWC positive pressure, outdoor-only bolted ANSI PTFE flanges).",
@@ -597,8 +603,12 @@ func vfdSpecForHP(project StudioProject, hp float64) (voltageStr, vfdSKU string)
 		return "240V 1-Ph Input -> 3-Ph Motor VFD in NEMA 4X Enclosure", "GS21-22P0"
 	case hp <= 3.0:
 		return "240V 1-Ph Input -> 3-Ph Motor VFD in NEMA 4X Enclosure", "GS21-23P0"
-	default:
+	case hp <= 5.0:
 		return "240V 3-Ph / Derated 1-Ph VFD in NEMA 4X Enclosure", "GS21-25P0"
+	case hp <= 7.5:
+		return "240V/480V 3-Ph Heavy-Duty VFD in NEMA 4X Enclosure", "GS21-27P5"
+	default:
+		return "240V/480V 3-Ph Heavy-Duty VFD in NEMA 4X Enclosure", "GS21-2010"
 	}
 }
 
@@ -779,9 +789,11 @@ func selectSensorKitForTier(tier string, design model.ScrubberDesign) COTSPart {
 	if sh.HeaderCapacityGPM <= 0 {
 		sh = model.ComputeQuenchSpraySpec(design.Quench.EvaporatedWaterGPM, design.Input.QuenchSprayMode)
 	}
-	switchMat := "Brass-316SS Field-Calibrated Flow Switch"
+	switchMat := "Brass-316SS Dwyer Series V6 Flotect Field-Calibrated Flow Switch (0.04-0.75 GPM)"
+	switchVendor := "Dwyer"
 	if sh.CatalogSwitchFits {
 		switchMat = "Brass-316SS " + sh.HardwareSwitchModel + " Flow Switch"
+		switchVendor = "Gems Sensors"
 	}
 	byp := ComputeBypassChimneySpec(design)
 
@@ -792,7 +804,7 @@ func selectSensorKitForTier(tier string, design model.ScrubberDesign) COTSPart {
 			Name:        "Non-Listed Studio Electromechanical 200 F Safety Loop, Magnehelic Gauge & Potter Refractory/SiC Fail-Safe Bypass Kit",
 			NominalIn:   ductIn,
 			Material:    "316L SS Limit Thermostat / " + switchMat + " / NEMA 4X / 24VDC Latching Safety Relay / Dwyer Magnehelic / Hinged Refractory Stack Dump Cap or Nitride-Bonded SiC (2,642 F) Slide Slab + >=12\" Cool Belimo Linkage + Cold Isolation Damper",
-			Source:      "AutomationDirect / Dwyer / Gems Sensors / Belimo / Saint-Gobain SiC Kiln Supply",
+			Source:      "AutomationDirect / Dwyer / " + switchVendor + " / Belimo / Saint-Gobain SiC Kiln Supply",
 			UnitCostUSD: round2(analogGaugeAndDialCost + damperCost + hardwiredSafetyCost),
 			WeightKg:    11.0,
 			Notes:       fmt.Sprintf(`Zero-software non-listed studio electromechanical kit: includes independent hardwired 200 F manual-reset limit thermostat + brass/316SS %s + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Dwyer Magnehelic draft gauge, manual VFD knob, and %s (Note: formal NFPA 86 compliance requires a UL-listed excess-temp limit controller + listed fuel shutoff; connect to >=%.0f" clear-ID x >=%.0f ft %s).`, sh.FormatSwitchDevice(), byp.DamperArchitectureLabel, byp.ClearIDIn, byp.MinHeightFt, byp.ChimneyClassLabel),
@@ -805,7 +817,7 @@ func selectSensorKitForTier(tier string, design model.ScrubberDesign) COTSPart {
 		Name:        "Non-Listed Studio Raspberry Pi Modbus RTU Sensor, Fail-Open Proportional Quench Valve, Inline Flowmeter & Potter Refractory/SiC Bypass Kit",
 		NominalIn:   ductIn,
 		Material:    "316L SS Thermowells & Proportional Fail-Open Valve / Brass-316SS Flowmeter & " + switchMat + " / NEMA 4X / RPi Modbus RTU / 24VDC Latching Safety Relay / Hinged Refractory Stack Dump Cap or SiC (2,642 F) Guillotine Slab + >=12\" Cool Belimo NFB24-SR-S Linkage",
-		Source:      "AutomationDirect / Dwyer / Belimo / Gems Sensors / Atlas Scientific / Saint-Gobain SiC Kiln Supply",
+		Source:      "AutomationDirect / Dwyer / Belimo / " + switchVendor + " / Atlas Scientific / Saint-Gobain SiC Kiln Supply",
 		UnitCostUSD: round2(rpiModbusAutomationCost + damperCost + hardwiredSafetyCost),
 		WeightKg:    16.2,
 		Notes: fmt.Sprintf(`Non-listed studio control kit (Stage 1 %s: %.2f GPM max header, %.2f GPM floor): includes independent hardwired 200 F manual-reset limit thermostat + brass/316SS %s + 24VDC de-energize-to-trip latching safety relay + NEMA 4X E-Stop, Raspberry Pi + RS-485 Modbus RTU I/O, Type-K flue TC, Pt100 quench RTD (200 F software cutoff), Dwyer +/-2 inWC draft transmitter, inline Hall/vortex flow transmitter (%.2f GPM software trip), pH probe, 1/2" 316SS 4-20 mA spring-return fail-OPEN linear proportional spray valve (%s), and %s w/ auxiliary proof switch (Note: formal NFPA 86 / UL 508A compliance requires the Deluxe certified UL 508A panel + FM/UL-listed excess-temp controller; connect to >=%.0f" clear-ID x >=%.0f ft %s).`,
@@ -998,10 +1010,20 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 		diluterPtr = &d
 	}
 
-	nozzleQty := float64(design.Quench.NozzleCount + 2)
-	if nozzleQty < 3 {
-		nozzleQty = 4
+	quenchNozzleCount := design.Quench.NozzleCount
+	if shCnt := design.Quench.SprayHardware.PrimaryNozzleCount + design.Quench.SprayHardware.TrimNozzleCount; shCnt > quenchNozzleCount {
+		quenchNozzleCount = shCnt
 	}
+	if quenchNozzleCount < 2 {
+		quenchNozzleCount = 2
+	}
+	stage2NozzleCount := 2
+	stage2NozzleDesc := "2 venturi throat nozzles"
+	if eductor.Enabled {
+		stage2NozzleCount = 1
+		stage2NozzleDesc = "1 radial eductor throat wash nozzle"
+	}
+	nozzleQty := float64(quenchNozzleCount + stage2NozzleCount)
 
 	// Stage 2 Venturi / Eductor hardware selection.
 	ventMat := "316L Stainless Steel"
@@ -1049,7 +1071,8 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 	if recircGPM <= 0 {
 		recircGPM = math.Max(4.0, design.Quench.TotalSprayWaterGPM*3.0)
 	}
-	combinedPumpGPM := round1(recircGPM + math.Max(0.4, design.Quench.TotalSprayWaterGPM) + math.Max(0.2, design.Venturi.LiquidFlowGPM))
+	quenchCapGPM := math.Max(design.Quench.TotalSprayWaterGPM, design.Quench.SprayHardware.HeaderCapacityGPM)
+	combinedPumpGPM := round1(recircGPM + math.Max(0.4, quenchCapGPM) + math.Max(0.2, design.Venturi.LiquidFlowGPM))
 	pumpCost := round2(265.0 + 14.0*recircGPM)
 	pumpWeight := round2(7.5 + 0.30*recircGPM)
 	stage2BoosterLabel := "Stage 1 >=60 PSI + Stage 2 >=80 PSI Fine-Fog Booster"
@@ -1076,7 +1099,7 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 	demisterCost := round2(145.0 + 95.0*colAreaSqFt)
 	demisterWeight := round2(math.Max(2.0, 2.8*colAreaSqFt))
 	demisterName := "3-Pass Chevron Mist Eliminator Pad & Packing Support Grate"
-	demisterSpec := fmt.Sprintf(`Cut to %.1f" equivalent column bore; captures >99%% entrained mist droplets`, actualColIDIn)
+	demisterSpec := fmt.Sprintf(`Cut to %.1f" equivalent column bore; captures 90%%–99%% of >10–20 um entrained mist droplets (3-pass chevron)`, actualColIDIn)
 	if p.IsDeluxe() {
 		demisterCost = round2(demisterCost + 125.0)
 		demisterWeight = round2(demisterWeight + 3.2)
@@ -1166,7 +1189,7 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 			Material:    nozzlePart.Material,
 			Quantity:    nozzleQty,
 			Unit:        "ea",
-			Spec:        fmt.Sprintf("[%s] %d quench + 2 venturi throat nozzles; %s (%s)", nozzlePart.SKU, int(nozzleQty)-2, nozzlePart.Notes, nozzlePart.Source),
+			Spec:        fmt.Sprintf("[%s] %d quench + %s; %s (%s)", nozzlePart.SKU, quenchNozzleCount, stage2NozzleDesc, nozzlePart.Notes, nozzlePart.Source),
 			UnitCostUSD: nozzlePart.UnitCostUSD,
 			WeightKg:    round2(nozzleQty * nozzlePart.WeightKg),
 		},
@@ -1246,6 +1269,12 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 
 	if p.IsDeluxe() {
 		skidLenFt := math.Max(5.5, design.Envelope.Length.Feet())
+		if eductor.Enabled {
+			skidLenFt = math.Max(4.8, skidLenFt-1.2)
+		}
+		if p.CompactFootprint {
+			skidLenFt = round1(skidLenFt * 0.53)
+		}
 		items = append(items,
 			model.BOMItem{
 				Category:    "Stage 1: Quench Vessel",
@@ -1270,7 +1299,7 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 		)
 		// Phase 13/14: Optional Deluxe Energy & Water Saving Upgrades (duty-scaled via shared physics)
 		eco := computeDeluxeEcoPhysics(p, design)
-		if p.DeluxeCondensingReclaimer {
+		if p.DeluxeCondensingReclaimer && eco.condKW > 0 {
 			items = append(items, model.BOMItem{
 				Category:    "Deluxe Energy & Water Recovery",
 				Name:        "Ceramic-Coated / Sintered-SiC Condensing Plume Abater & Acid-Condensate Reclaimer + Outdoor Dry-Cooler",
@@ -1283,13 +1312,17 @@ func BuildCOTSSummary(project StudioProject, design model.ScrubberDesign) COTSSu
 			})
 		}
 		if p.DeluxeVariableThroatVFD {
+			vDesign := float64(design.Venturi.ThroatVelocity)
+			if vDesign <= 0 {
+				vDesign = 78.0
+			}
 			items = append(items, model.BOMItem{
 				Category:    "Deluxe Energy & Water Recovery",
 				Name:        "Auto-Actuated Variable-Throat Venturi Plug & VFD Turndown Interlock",
 				Material:    "Alloy C-276 / Ceramic-Coated Flooded-Disc Damper Plug + 24VDC Modulating Actuator",
 				Quantity:    1,
 				Unit:        "assy",
-				Spec:        fmt.Sprintf("[DLX-VAR-THROAT] Opens single-throat venturi during %.1f non-salting ramp/cooldown hrs (dP ~19 -> ~3.8 inWC), throttling VFD to an assumed ~48%% RPM turndown profile for ~%.0f%% firing blower kWh savings and -10 dBA off-peak noise while locking 70 m/s during salting", eco.nonSaltHrs, eco.vfdSaveFrac*100.0),
+				Spec:        fmt.Sprintf("[DLX-VAR-THROAT] Opens single-throat venturi during %.1f non-salting ramp/cooldown hrs (dP ~19 -> ~3.8 inWC), throttling VFD to an assumed ~48%% RPM turndown profile for ~%.0f%% firing blower kWh savings and -10 dBA off-peak noise while locking %.0f m/s during salting", eco.nonSaltHrs, eco.vfdSaveFrac*100.0, vDesign),
 				UnitCostUSD: eco.vtCostUSD,
 				WeightKg:    eco.vtWeightKg,
 			})

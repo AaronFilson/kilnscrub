@@ -184,10 +184,13 @@ func (f sizingFlags) applyExplicit(base model.DesignInput, setFlags map[string]b
 	}
 	if setFlags["fuel"] {
 		input.FuelType = *f.fuel
-		if !setFlags["salt-rate"] {
+		if !setFlags["salt-rate"] && !setFlags["total-salt-lbs"] && !setFlags["salt-charge-lbs"] {
 			if _, isSalted := fuelToSalted[*f.fuel]; isSalted {
 				input.SaltRateLbsPerHr = 0.0
-			} else if _, isUnsalted := fuelToUnsalted[*f.fuel]; isUnsalted && input.SaltRateLbsPerHr <= 0 {
+				input.TotalSaltLbs = 0.0
+				input.SaltChargeMassLbs = 0.0
+				input.SaltChargeIntervalMin = 0.0
+			} else if _, isUnsalted := fuelToUnsalted[*f.fuel]; isUnsalted && input.EffectiveSaltRateLbsPerHr() <= 0 {
 				input.SaltRateLbsPerHr = model.DefaultSaltKilnInput().SaltRateLbsPerHr
 			}
 		}
@@ -269,6 +272,17 @@ func (f sizingFlags) applyExplicit(base model.DesignInput, setFlags map[string]b
 		}
 		if !setFlags["salt-rate"] {
 			input.SaltRateLbsPerHr = 0
+		}
+		if !setFlags["fuel"] {
+			if *f.totalSaltLbs > 0 {
+				if salted, ok := fuelToSalted[input.FuelType]; ok {
+					input.FuelType = salted
+				}
+			} else if input.SaltRateLbsPerHr == 0 && input.SaltChargeMassLbs == 0 {
+				if unsalted, ok := fuelToUnsalted[input.FuelType]; ok {
+					input.FuelType = unsalted
+				}
+			}
 		}
 	}
 	if setFlags["salting-start-cone"] {
@@ -531,14 +545,26 @@ func runExport(args []string, stdout, stderr io.Writer) error {
 		}
 		bom = eval.COTS.BOM
 	} else {
-		input := sf.applyExplicit(base, setFlags)
-		if err := input.Validate(); err != nil {
-			return err
+		var design model.ScrubberDesign
+		if hasStudioProj {
+			studioProj = applySizingToProject(studioProj, sf, setFlags)
+			eval, err := studio.NewEvaluator(scrubber.NewDesigner(), exporter).Evaluate(studioProj)
+			if err != nil {
+				return err
+			}
+			design = eval.Design
+		} else {
+			input := sf.applyExplicit(base, setFlags)
+			if err := input.Validate(); err != nil {
+				return err
+			}
+			var err error
+			design, err = scrubber.NewDesigner().Design(input)
+			if err != nil {
+				return err
+			}
 		}
-		design, err := scrubber.NewDesigner().Design(input)
-		if err != nil {
-			return err
-		}
+		var err error
 		bom, err = exporter.GenerateBOM(design)
 		if err != nil {
 			return fmt.Errorf("generate bom: %w", err)
@@ -761,6 +787,7 @@ func (f studioOptionFlags) applyExplicit(base studio.StudioProject, setFlags map
 				proj.BuildPath = studio.BuildPathLocalCeramic
 			}
 			proj.IncludePlumeDiluter = false
+			proj.IncludeSilencer = false
 			proj.AvailableVoltage = 0
 		}
 	}
@@ -955,15 +982,17 @@ func printStudioSummary(w io.Writer, eval studio.StudioEvaluation) {
 		fmt.Fprintf(w, "  Honest Capture  : HCl %.1f%% | Coarse Ash %.1f%% | Wood Smoke PM2.5 %.1f%% | Submicron NaCl %.1f%%\n",
 			f.HClRemovalPct, f.CoarseAshCapturePct, f.WoodSmokePM25CapturePct, f.SubmicronNaClCapturePct)
 	}
-	fmt.Fprintf(w, "Stage Options   : alignment=%s | bed=%s (%.0f\" pipe) | venturi=%s | compact=%v | controls=%s | delta=%+.2f USD\n",
-		a.StageAlignment, a.PackedBedLayout, a.ParallelBed.PipeNominalIn, a.VenturiLayout, a.CompactFootprint, a.ControlTier, a.CostDeltaUSD)
-	fmt.Fprintf(w, "Blower Drive    : %s (%s) | %.1f inWC | $%.2f (%+.2f USD) | feasible=%v [%s]\n",
-		a.BlowerDrive.Option, a.BlowerDrive.Label, a.BlowerDrive.RequiredStaticInWC, a.BlowerDrive.FanCostUSD, a.BlowerDrive.CostDeltaUSD, a.BlowerDrive.Feasible, a.BlowerDrive.ValidationBadge)
-	fmt.Fprintf(w, "Packing Media   : %s (%s) | %.0f%% voidage | %.2f inWC bed dP | $%.2f (%+.2f USD)\n",
-		a.PackingMedia.Option, a.PackingMedia.Label, a.PackingMedia.Voidage*100.0, a.PackingMedia.BedDPInWC, a.PackingMedia.MediaCostUSD, a.PackingMedia.CostDeltaUSD)
-	fmt.Fprintf(w, "Shop Compressor (Eductor vs Air-Atomize) : %.1f SCFM avail | Eductor: %.1f SCFM (~%.1f HP, feasible=%v) | Air-Atomize: %.1f SCFM @ 40 PSI (%.0f um, -%.1f inWC, saves $%.0f, feasible=%v)\n",
-		a.Compressor.AvailableSCFM, a.Compressor.EductorSCFMNeeded, a.Compressor.EductorHPNeeded, a.Compressor.EductorFeasible,
-		a.Compressor.AtomizeSCFMNeeded, a.Compressor.AtomizeDropletUm, a.Compressor.AtomizeDPSavedInWC, a.Compressor.AtomizeCostSavedUSD, a.Compressor.AtomizeFeasible)
+	if !p.IsLocalCeramic() {
+		fmt.Fprintf(w, "Stage Options   : alignment=%s | bed=%s (%.0f\" pipe) | venturi=%s | compact=%v | controls=%s | delta=%+.2f USD\n",
+			a.StageAlignment, a.PackedBedLayout, a.ParallelBed.PipeNominalIn, a.VenturiLayout, a.CompactFootprint, a.ControlTier, a.CostDeltaUSD)
+		fmt.Fprintf(w, "Blower Drive    : %s (%s) | %.1f inWC | $%.2f (%+.2f USD) | feasible=%v [%s]\n",
+			a.BlowerDrive.Option, a.BlowerDrive.Label, a.BlowerDrive.RequiredStaticInWC, a.BlowerDrive.FanCostUSD, a.BlowerDrive.CostDeltaUSD, a.BlowerDrive.Feasible, a.BlowerDrive.ValidationBadge)
+		fmt.Fprintf(w, "Packing Media   : %s (%s) | %.0f%% voidage | %.2f inWC bed dP | $%.2f (%+.2f USD)\n",
+			a.PackingMedia.Option, a.PackingMedia.Label, a.PackingMedia.Voidage*100.0, a.PackingMedia.BedDPInWC, a.PackingMedia.MediaCostUSD, a.PackingMedia.CostDeltaUSD)
+		fmt.Fprintf(w, "Shop Compressor (Eductor vs Air-Atomize) : %.1f SCFM avail | Eductor: %.1f SCFM (~%.1f HP, feasible=%v) | Air-Atomize: %.1f SCFM @ 40 PSI (%.0f um, -%.1f inWC, saves $%.0f, feasible=%v)\n",
+			a.Compressor.AvailableSCFM, a.Compressor.EductorSCFMNeeded, a.Compressor.EductorHPNeeded, a.Compressor.EductorFeasible,
+			a.Compressor.AtomizeSCFMNeeded, a.Compressor.AtomizeDropletUm, a.Compressor.AtomizeDPSavedInWC, a.Compressor.AtomizeCostSavedUSD, a.Compressor.AtomizeFeasible)
+	}
 	fmt.Fprintf(w, "COTS Hardware   : $%.2f est. USD | Quench %.1f\" | Column %.1f\" (%.1f%% of flood) | %s\n",
 		c.EstimatedTotalUSD, c.QuenchVessel.NominalIn, c.PackedColumn.NominalIn, c.ActualPercentOfFlood, c.BlowerVFD.Name)
 	drumStatus := "fits single 200L drum (0 mid-firing refills)"
@@ -983,8 +1012,10 @@ func printStudioSummary(w io.Writer, eval studio.StudioEvaluation) {
 	fmt.Fprintf(w, "  Water         : [%s] %.2f GPM peak (~%.0f gal/firing)\n", u.Water.Status, u.Water.RequiredGPM, u.Water.TotalFiringGallons)
 	fmt.Fprintf(w, "  Noise         : [%s] %.1f dBA @ %.0f ft property line (limit %.0f dBA)\n",
 		u.Noise.Status, u.Noise.PropertyLineDBA, u.Noise.PropertyLineFt, u.Noise.UrbanLimitDBA)
-	fmt.Fprintf(w, "  Winter Plume  : [%s] %.0f ft bare -> %.0f ft w/ %.0f CFM HV squirrel-cage (vs %.0f ft fence; 0-ft reheat %.1f kW)\n",
-		u.Plume.Status, u.Plume.BarePlumeLengthFt, u.Plume.DilutedPlumeLengthFt, u.Plume.DilutionCFMNeeded, p.PropertyLineFt, u.Plume.DilutionReheatKW)
+	if !p.IsLocalCeramic() {
+		fmt.Fprintf(w, "  Winter Plume  : [%s] %.0f ft bare -> %.0f ft w/ %.0f CFM HV squirrel-cage (vs %.0f ft fence; 0-ft reheat %.1f kW)\n",
+			u.Plume.Status, u.Plume.BarePlumeLengthFt, u.Plume.DilutedPlumeLengthFt, u.Plume.DilutionCFMNeeded, p.PropertyLineFt, u.Plume.DilutionReheatKW)
+	}
 	fmt.Fprintf(w, "  Drain / Soda  : [%s] %s | target pH %s\n",
 		u.Drain.Status, u.Drain.BulkPackagingLabel, u.Drain.TargetDrainPH)
 	fmt.Fprintf(w, "  Corrosion     : [%s] %s\n", u.Corrosion.Status, u.Corrosion.InspectionInterval)

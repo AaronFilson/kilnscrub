@@ -51,6 +51,28 @@ func ParseDaemonConfig(data []byte) (DaemonConfig, error) {
 	if err := dec.Decode(&trailing); err != io.EOF {
 		return DaemonConfig{}, fmt.Errorf("parse daemon config JSON: unexpected trailing tokens")
 	}
+	// Inspect explicit JSON keys inside "control" so specifying target_draft_pa alone,
+	// draft_filter_time_const_ns alone, or explicit target_draft_in_wc: 0 is never
+	// silently clobbered by seeded DefaultDaemonConfig() values during Control.Sync().
+	var raw struct {
+		Control map[string]json.RawMessage `json:"control"`
+	}
+	if err := json.Unmarshal(data, &raw); err == nil && raw.Control != nil {
+		_, hasInWC := raw.Control["target_draft_in_wc"]
+		_, hasPa := raw.Control["target_draft_pa"]
+		if hasPa && !hasInWC {
+			cfg.Control.TargetDraftInWC = cfg.Control.TargetDraftPa.InWC()
+		} else if hasInWC && !hasPa {
+			cfg.Control.TargetDraftPa = model.InWCToPascal(cfg.Control.TargetDraftInWC)
+		}
+		_, hasHz := raw.Control["draft_filter_cutoff_hz"]
+		_, hasTC := raw.Control["draft_filter_time_const_ns"]
+		if hasTC && !hasHz && cfg.Control.DraftFilterTimeConst > 0 {
+			cfg.Control.DraftFilterCutoffHz = model.TimeConstToCutoffHz(cfg.Control.DraftFilterTimeConst)
+		} else if hasHz && !hasTC && cfg.Control.DraftFilterCutoffHz > 0 {
+			cfg.Control.DraftFilterTimeConst = model.CutoffHzToTimeConst(cfg.Control.DraftFilterCutoffHz)
+		}
+	}
 	cfg.HALMode = strings.ToLower(strings.TrimSpace(cfg.HALMode))
 	if cfg.HALMode == "" {
 		cfg.HALMode = HALModeSim

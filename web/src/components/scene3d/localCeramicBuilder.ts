@@ -148,9 +148,12 @@ export function buildLocalCeramicAssembly(
   flueCollar.position.set(qX - qW * 0.5 - 0.03, qInY, qZ);
   assemblyGroup.add(flueCollar);
 
+  const hasAfterburner = !!(project.local_afterburner || fr?.afterburner_enabled);
+  const hasFlueCoil = steamEnabled && boilerSource === "kiln_exhaust_coil";
+
   // Phase 16: Stage 0 Passive Secondary-Air Masonry Tar Afterburner & Checkerwork Throat (>750 C, 0 W)
-  if (project.local_afterburner || fr?.afterburner_enabled) {
-    const abX = qX - qW * 0.5 - flueLen * 0.48;
+  if (hasAfterburner) {
+    const abX = qX - qW * 0.5 - flueLen * (hasFlueCoil ? 0.72 : 0.48);
     const abHousing = new THREE.Mesh(
       new THREE.BoxGeometry(0.38, 0.46, 0.46),
       mats.brickSolid
@@ -308,8 +311,8 @@ export function buildLocalCeramicAssembly(
     assemblyGroup.add(prvCap);
     addPressureGauge(assemblyGroup, qX + 0.18, domeY + 0.04, qZ + 0.03, -0.55, mats.brass, mats.dialWhite, mats.safetyRed);
     integratedSteamOut = new THREE.Vector3(qX + 0.18, domeY + 0.18, qZ - 0.16);
-  } else if (steamEnabled && boilerSource === "kiln_exhaust_coil") {
-    const muffleX = qX - qW * 0.5 - flueLen * 0.52;
+  } else if (hasFlueCoil) {
+    const muffleX = qX - qW * 0.5 - flueLen * (hasAfterburner ? 0.24 : 0.52);
     const muffleBox = new THREE.Mesh(
       new THREE.BoxGeometry(0.46, 0.50, 0.50),
       mats.mortar
@@ -644,12 +647,14 @@ export function buildLocalCeramicAssembly(
 
     // Insulated Copper Steam Header (S1) routed cleanly from whichever boiler source is active -> Ejector Axis
     const steamDropX = ejStart + 0.08;
+    const valveY = ejY + 0.44;
     const steamPts = integratedSteamOut
       ? [
           integratedSteamOut,
           new THREE.Vector3(integratedSteamOut.x, integratedSteamOut.y + 0.28, integratedSteamOut.z),
-          new THREE.Vector3(steamDropX, integratedSteamOut.y + 0.22, qZ),
-          new THREE.Vector3(steamDropX, ejY + 0.26, qZ),
+          new THREE.Vector3(steamDropX, Math.max(integratedSteamOut.y + 0.22, valveY + 0.24), qZ),
+          new THREE.Vector3(steamDropX, valveY + 0.18, qZ),
+          new THREE.Vector3(steamDropX, ejY + 0.24, qZ),
           new THREE.Vector3(steamDropX + 0.08, ejY, qZ),
         ]
       : [
@@ -663,8 +668,9 @@ export function buildLocalCeramicAssembly(
             boZ
           ),
           new THREE.Vector3(boX + 0.02, vesselBaseY + boH + 0.56, boZ),
-          new THREE.Vector3(steamDropX, vesselBaseY + boH + 0.56, boZ * 0.45),
-          new THREE.Vector3(steamDropX, ejY + 0.26, qZ),
+          new THREE.Vector3(steamDropX, vesselBaseY + boH + 0.56, boZ * 0.35),
+          new THREE.Vector3(steamDropX, valveY + 0.22, qZ),
+          new THREE.Vector3(steamDropX, ejY + 0.24, qZ),
           new THREE.Vector3(steamDropX + 0.08, ejY, qZ),
         ];
     steamHdrCurve = new THREE.CatmullRomCurve3(steamPts);
@@ -674,17 +680,25 @@ export function buildLocalCeramicAssembly(
         mats.steamHeader
       )
     );
+    // Center bronze steam isolation valve directly on the vertical drop segment at (steamDropX, valveY, qZ).
     const isoValve = new THREE.Mesh(
       new THREE.CylinderGeometry(0.036, 0.036, 0.075, 14),
       mats.brass
     );
-    isoValve.position.set(steamDropX, ejY + 0.44, qZ + 0.02);
+    isoValve.position.set(steamDropX, valveY, qZ);
     assemblyGroup.add(isoValve);
+    const isoStem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.008, 0.008, 0.07, 8),
+      mats.brass
+    );
+    isoStem.rotation.x = Math.PI / 2;
+    isoStem.position.set(steamDropX, valveY, qZ + 0.04);
+    assemblyGroup.add(isoStem);
     const isoWheel = new THREE.Mesh(
       new THREE.TorusGeometry(0.060, 0.011, 8, 18),
       isSubsonic ? mats.valveGreen : mats.safetyRed
     );
-    isoWheel.position.set(steamDropX, ejY + 0.44, qZ + 0.08);
+    isoWheel.position.set(steamDropX, valveY, qZ + 0.075);
     assemblyGroup.add(isoWheel);
 
     // Stage 2 Mixing Tube:
@@ -811,14 +825,14 @@ export function buildLocalCeramicAssembly(
   pShell.position.set(pX, plinthY + pH * 0.5, pZ);
   assemblyGroup.add(pShell);
 
-  // Iron tension hoop bands with bolted turnbuckle lugs
+  // Iron tension hoop bands with bolted turnbuckle lugs (keep horizontal back-semicircle in cutaway!)
   for (const hf of [0.22, 0.50, 0.78, 0.96]) {
     const hoop = new THREE.Mesh(
       new THREE.TorusGeometry(pR * 1.035, 0.014, 8, 32, cut ? Math.PI : Math.PI * 2),
       mats.iron
     );
     hoop.rotation.x = Math.PI / 2;
-    if (cut) hoop.rotation.z = Math.PI * 0.5;
+    if (cut) hoop.rotation.y = Math.PI;
     hoop.position.set(pX, plinthY + pH * hf, pZ);
     assemblyGroup.add(hoop);
   }
@@ -921,7 +935,8 @@ export function buildLocalCeramicAssembly(
   // =========================================================================
   // 4. STAGE 4: SWG CERAMIC OVERHEAD DUCT (SMOOTH CURVED ELBOWS) + CHIMNEY
   // =========================================================================
-  const chX = steamEnabled ? 1.32 : 1.18;
+  // Ensure chimney clears Stage 3 tower cleanly in sump-pool mode (pX = 0.42 + pR <= 0.94 -> chX >= 1.86)
+  const chX = Math.max(steamEnabled ? 1.32 : 1.18, pX + pR + 0.92);
   const chZ = -0.05;
   const chBaseW = 0.68;
   const chH = steamEnabled
@@ -1114,19 +1129,19 @@ export function buildLocalCeramicAssembly(
     );
   };
 
-  // Gravity drains from Quench & Stoneware Tower -> Baffled Brick Sump
+  // Gravity drains from Quench & Stoneware Tower -> Baffled Brick Sump (strictly downhill slope!)
   addCPipe(
     [
-      new THREE.Vector3(qX + 0.10, plinthY + 0.12, qZ + qD * 0.48),
-      new THREE.Vector3(sumpX - 0.38, plinthY + 0.22, sumpZ - 0.28),
+      new THREE.Vector3(qX + 0.10, plinthY + 0.34, qZ + qD * 0.48),
+      new THREE.Vector3(sumpX - 0.38, plinthY + 0.26, sumpZ - 0.28),
     ],
     0.026,
     mats.hoseReturn
   );
   addCPipe(
     [
-      new THREE.Vector3(pX - 0.12, plinthY + 0.14, pZ + pR * 0.92),
-      new THREE.Vector3(sumpX + 0.42, plinthY + 0.24, sumpZ - 0.28),
+      new THREE.Vector3(pX - 0.12, plinthY + 0.36, pZ + pR * 0.92),
+      new THREE.Vector3(sumpX + 0.42, plinthY + 0.26, sumpZ - 0.28),
     ],
     0.026,
     mats.hoseReturn

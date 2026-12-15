@@ -49,6 +49,7 @@ type EductorAnalysis struct {
 	CyclonicSweepElbowIn       float64  `json:"cyclonic_sweep_elbow_in"`
 	Summary                    string   `json:"summary"`
 	Warnings                   []string `json:"warnings"`
+	mixedInletGas              model.GasComposition
 	mixedOutletGas             model.GasComposition
 	stage2Venturi              model.VenturiResult
 	stage3BedDPPa              float64
@@ -56,6 +57,14 @@ type EductorAnalysis struct {
 	stage3FloodVelMS           float64
 	stage3SuperficialVelMS     float64
 	stage3WettedFrac           float64
+	stage3PackVolM3            float64
+	stage3HTUCentral           float64
+	stage3HTUPlus30            float64
+	stage3NaHCO3HClKgHr        float64
+	stage3SO2InletPPM          float64
+	stage3SO2OutletPPM         float64
+	stage3SO2RemovalEff        float64
+	dryFanDPPa                 float64
 }
 
 // ParallelBedAnalysis quantifies replacing a single large industrial packed column
@@ -294,8 +303,8 @@ func solveMixedAirStateDetailed(quenched model.GasComposition, qMotiveM3S float6
 	}
 
 	const (
-		mwAir = 0.028966
-		mwH2O = 0.01801528
+		mwAir = model.DryAirMWKgPerMol
+		mwH2O = model.WaterMWKgPerMol
 		cpAir = 1006.0    // J/(kg*K)
 		cpVap = 1900.0    // J/(kg*K)
 		hfg   = 2360000.0 // latent heat of condensation ~130-150 F [J/kg]
@@ -351,6 +360,10 @@ func solveMixedAirStateDetailed(quenched model.GasComposition, qMotiveM3S float6
 }
 
 func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorAnalysis {
+	return analyzeEductorWithBedDP(project, design, 0)
+}
+
+func analyzeEductorWithBedDP(project StudioProject, design model.ScrubberDesign, overrideBedDPPa float64) EductorAnalysis {
 	enabled := project.StageAlignment == StageAlignmentEductorDryFan
 	baseDesign := resolveBaselineDesign(project, design)
 	quenchedQ := float64(design.QuenchedGas.VolumetricFlow)
@@ -568,14 +581,40 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 	hclOutPlus30PPMMix := hclInPPMMix * math.Exp(-packHeightM/math.Max(ondaPlus30HTUMix, 1e-6))
 
 	nHClOut := nHCl * (1.0 - hclEffMix)
-	nOutSum := math.Max(1e-6, nN2+nO2+nCO2+nH2OFinalMolS+nHClOut+nSO2)
+	nHClCaptured := nHCl * hclEffMix
+	naHCO3HClKgHrMix := nHClCaptured * 3600.0 * model.NaHCO3MWKgPerMol
+
+	so2InPPMMix := mixedInletGas.SO2 * 1e6
+	so2RemovalMix := 0.0
+	so2OutPPMMix := 0.0
+	nSO2Out := nSO2
+	if so2InPPMMix > 0 {
+		so2Base := math.Min(0.999, 1.0-math.Exp(-packHeightM/math.Max(htuMix*1.45, 1e-6)))
+		sumpLiters := math.Max(150.0, float64(design.PackedBed.SumpVolume)*1000.0)
+		estSIV := (nSO2 * so2Base * math.Max(1.0, design.Input.FiringDurationHours) * 3600.0 * 0.5) / sumpLiters
+		sumpPH := design.Input.SumpPHTarget
+		if sumpPH <= 0 {
+			sumpPH = 7.8
+		}
+		eqSO2PPM := scrubber.ComputeSO2EquilibriumBackPressurePPM(float64(tMixK), pAmb, sumpPH, estSIV)
+		if eqSO2PPM > 0 {
+			vleCeil := math.Max(0.0, 1.0-eqSO2PPM/so2InPPMMix)
+			if so2Base > vleCeil {
+				so2Base = vleCeil
+			}
+		}
+		so2RemovalMix = so2Base
+		so2OutPPMMix = so2InPPMMix * (1.0 - so2RemovalMix)
+		nSO2Out = nSO2 * (1.0 - so2RemovalMix)
+	}
+	nOutSum := math.Max(1e-6, nN2+nO2+nCO2+nH2OFinalMolS+nHClOut+nSO2Out)
 	mixedOutletGas := model.GasComposition{
 		N2:                 nN2 / nOutSum,
 		O2:                 nO2 / nOutSum,
 		CO2:                nCO2 / nOutSum,
 		H2O:                nH2OFinalMolS / nOutSum,
 		HCl:                nHClOut / nOutSum,
-		SO2:                nSO2 / nOutSum,
+		SO2:                nSO2Out / nOutSum,
 		MolarFlowMolPerSec: nOutSum,
 		Temperature:        tMixK,
 		Pressure:           model.Pascal(pAmb),
@@ -584,7 +623,9 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 
 	// Recompute Robbins (1991) irrigated bed dP + chevron demister dP + 90-deg sweep elbow + stack exit for positive pressure.
 	bedDPPa := 200.0
-	if robDP, err := scrubber.RobbinsIrrigatedPressureDrop(fp, vSupMix, rhoMix, qRecircMix/math.Max(enlargedArea, 1e-6), rhoLMix, muLMix, packHeightM); err == nil {
+	if overrideBedDPPa > 0 {
+		bedDPPa = overrideBedDPPa
+	} else if robDP, err := scrubber.RobbinsIrrigatedPressureDrop(fp, vSupMix, rhoMix, qRecircMix/math.Max(enlargedArea, 1e-6), rhoLMix, muLMix, packHeightM); err == nil {
 		bedDPPa = float64(robDP)
 	}
 	demisterDPPa := float64(scrubber.ChevronDemisterPressureDrop(vSupMix, rhoMix))
@@ -601,8 +642,11 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 	// with suction entry P_1 = P_amb - dP_suction - 0.5*rho_s*v_s^2/C_s^2,
 	// diffuser recovery P_out - P_2 = C_p,diff * 0.5 * rho_mix * v_t^2 (P_out = P_amb + dP_pos),
 	// and motive fan total pressure dP_fan = (P_1 - P_amb) + 0.5*rho_m*v_n^2/C_d^2.
-	tAmbMotiveK := float64(model.FahrenheitToKelvin(70.0))
-	rhoMotive := (pAmb * 0.028966) / (model.UniversalGasConst * tAmbMotiveK)
+	tAmbMotiveK := float64(design.Input.AmbientTempK)
+	if tAmbMotiveK <= 200.0 {
+		tAmbMotiveK = float64(model.FahrenheitToKelvin(70.0))
+	}
+	rhoMotive := (pAmb * model.DryAirMWKgPerMol) / (model.UniversalGasConst * tAmbMotiveK)
 	mMotive := qMotiveM3S * rhoMotive
 	rhoSuction := float64(design.QuenchedGas.Density)
 	if rhoSuction <= 0 {
@@ -671,7 +715,7 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 	jetShearDPInWC := round1(model.Pascal(0.5 * rhoMix * vThroat * vThroat * (1.0 - cpDiffuser)).InWC())
 
 	const dryFanEff = 0.65
-	dryFanShaftHP := round2((motiveCFM * dryFanStaticInWC) / (6356.0 * dryFanEff))
+	dryFanShaftHP := round2((dpFanPa * qMotiveM3S) / (model.WattsPerHP * dryFanEff))
 	dryFanMotorHP := pickNemaMotorHP(dryFanShaftHP)
 
 	fanCost, vfdCost, _ := dryFanUnitCost(dryFanMotorHP)
@@ -770,6 +814,7 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 		CyclonicSweepElbowIn:       sweepElbowIn,
 		Summary:                    summary,
 		Warnings:                   warnings,
+		mixedInletGas:              mixedInletGas,
 		mixedOutletGas:             mixedOutletGas,
 		stage2Venturi:              stage2Venturi,
 		stage3BedDPPa:              bedDPPa,
@@ -777,6 +822,14 @@ func analyzeEductor(project StudioProject, design model.ScrubberDesign) EductorA
 		stage3FloodVelMS:           vFloodMix,
 		stage3SuperficialVelMS:     vSupMix,
 		stage3WettedFrac:           wettedFracMix,
+		stage3PackVolM3:            enlargedArea * packHeightM,
+		stage3HTUCentral:           ondaCentralHTUMix,
+		stage3HTUPlus30:            ondaPlus30HTUMix,
+		stage3NaHCO3HClKgHr:        naHCO3HClKgHrMix,
+		stage3SO2InletPPM:          so2InPPMMix,
+		stage3SO2OutletPPM:         so2OutPPMMix,
+		stage3SO2RemovalEff:        so2RemovalMix,
+		dryFanDPPa:                 dpFanPa,
 	}
 }
 
@@ -854,14 +907,14 @@ func resolveParallelPipeGeom(project StudioProject, _ EductorAnalysis) parallelP
 			baseMediaSKU:   "PACK-PP-PALL-1IN",
 			isLabCeramic:   false,
 		}
-	default: // 4.0" stock plumbing riser with minimum commercial 5/8" (16 mm) PP Pall ring (EPA Table B-1: F_p = 97 ft^-1 = 318 m^-1)
+	default: // 4.0" stock plumbing riser with minimum commercial 5/8" (16 mm) PP Pall ring (EPA Table B-1: F_p = 97 ft^-1 = 318 m^-1, a_p = 110 ft^2/ft^3 = 360.9 m^-1)
 		return parallelPipeGeom{
 			nominalIn:      4.0,
 			actualIDIn:     3.826,
 			packingDiamIn:  0.625, // 5/8" (16 mm) minimum commercial PP Pall ring -> D/d_p = 6.12
 			fpSmall:        318.0, // EPA Cost Manual (2021) Table B-1: 5/8" PP Pall F_p = 97 ft^-1 (318 m^-1)
 			epsSmall:       0.87,
-			specAreaM2M3:   341.0,
+			specAreaM2M3:   360.9, // EPA Cost Manual (2021) Table B-1: 110 ft^2/ft^3 = 360.9 m^2/m^3
 			costPerFt:      8.50,
 			packUnitCost:   98.0,
 			pipeMaterial:   "Schedule 80 CPVC (ASTM F441, 200 F max)",
@@ -906,7 +959,7 @@ func analyzeParallelBed(project StudioProject, design model.ScrubberDesign, educ
 
 	geom := resolveParallelPipeGeom(p, eductor)
 	// Size pipe count strictly from published commercial/textbook packing factors (D11 / G9):
-	//   - 4" + pp_pall_rings:     5/8" PP Pall ring, F_p = 318 m^-1, eps = 0.87, a_p = 341 m^-1 (EPA Table B-1)
+	//   - 4" + pp_pall_rings:     5/8" PP Pall ring, F_p = 318 m^-1, eps = 0.87, a_p = 360.9 m^-1 (EPA Table B-1)
 	//   - 4" + diy_ceramic_rings: 1/2" ceramic Raschig, F_p = 1900 m^-1, eps = 0.64, a_p = 370 m^-1 (Perry's Table 14-13)
 	//   - 8" + diy_ceramic_rings: 1" ceramic Raschig, F_p = 587 m^-1, eps = 0.74, a_p = 190 m^-1 (Perry's Table 14-13)
 	activeFp := geom.fpSmall
@@ -918,7 +971,7 @@ func analyzeParallelBed(project StudioProject, design model.ScrubberDesign, educ
 		if !geom.isLabCeramic {
 			activeFp = round1(geom.fpSmall * (210.0 / 170.0))
 			activeEps = 0.85
-			activeSpecArea = round1(geom.specAreaM2M3 * 0.88)
+			activeSpecArea = round1(geom.specAreaM2M3 * (165.0 / 207.0))
 		}
 	case PackingMediaDIYCeramicRings:
 		switch geom.nominalIn {
@@ -1114,7 +1167,7 @@ func analyzeParallelVenturi(project StudioProject, design model.ScrubberDesign) 
 	}
 	dDropM := float64(design.Venturi.DropletDiameter)
 	if dDropM <= 0 {
-		dDropM = float64(scrubber.NukiyamaTanasawaDropletDiameter(vThroat, lg))
+		dDropM = float64(scrubber.NukiyamaTanasawaDropletDiameterAtTemp(vThroat, lg, design.QuenchedGas.Temperature))
 	}
 	rhoG := float64(design.QuenchedGas.Density)
 	if rhoG <= 0 {
@@ -1124,7 +1177,10 @@ func analyzeParallelVenturi(project StudioProject, design model.ScrubberDesign) 
 	if muG <= 0 {
 		muG = 1.85e-5
 	}
-	rhoL := float64(model.WaterDensity)
+	rhoL, _, _ := thermo.LiquidWaterProperties(design.QuenchedGas.Temperature)
+	if rhoL <= 0 {
+		rhoL = float64(model.WaterDensity)
+	}
 	throatLenM := math.Max(0.05, 1.5*float64(model.InchesToMeters(throatDiamIn)))
 	beta := scrubber.VenturiDropletAccelFactor(throatLenM, dDropM, vThroat, rhoG, rhoL, muG)
 	dpAccel := beta * rhoL * vThroat * vThroat * lg
@@ -1200,13 +1256,21 @@ const (
 	CatalogTwinFluidDropletMicrons  = 80.0 // Realistic twin-fluid water SMD [um] at ALR ~ 0.08 (Lorenzetto & Lefebvre 1977; 25 um requires ALR >= 0.50)
 )
 
-// activeTwinFluidD50Microns computes the Calvert NaCl fume cut diameter d_50 [um]
-// under co-current 40 PSI twin-fluid air-atomizing nozzle injection (relative jet-to-gas
-// shear velocity v_rel = max(75 m/s, v_throat + 27 m/s) at CatalogTwinFluidDropletMicrons).
+// activeTwinFluidD50Microns computes the Yung-Calvert finite-throat NaCl fume cut diameter d_50 [um]
+// under co-current 40 PSI twin-fluid air-atomizing nozzle injection. Because the nozzle
+// is aimed strictly co-currently (matching SizeVenturi — never counter-current), the
+// effective gas-to-droplet impaction velocity is v_rel = v_throat (NOT v_throat + 27 m/s).
 func activeTwinFluidD50Microns(atomizeDesign model.ScrubberDesign) float64 {
+	if atomizeDesign.Venturi.CutDiameterD50Microns > 0 {
+		return round2(atomizeDesign.Venturi.CutDiameterD50Microns)
+	}
 	muG := float64(atomizeDesign.QuenchedGas.Viscosity)
 	if muG <= 0 {
 		muG = 1.85e-5
+	}
+	rhoG := float64(atomizeDesign.QuenchedGas.Density)
+	if rhoG <= 0 {
+		rhoG = 0.85
 	}
 	dDropM := float64(atomizeDesign.Venturi.DropletDiameter)
 	if dDropM <= 0 {
@@ -1216,8 +1280,21 @@ func activeTwinFluidD50Microns(atomizeDesign model.ScrubberDesign) float64 {
 	if lg <= 0 {
 		lg = 0.0012
 	}
-	vRel := math.Max(75.0, float64(atomizeDesign.Venturi.ThroatVelocity)+27.0)
-	if d50M, err := scrubber.CalvertCutDiameter(muG, dDropM, vRel, float64(model.NaClParticleDensity), lg, float64(model.WaterDensity), scrubber.DefaultCalvertFactor, scrubber.DefaultMeanFreePathM); err == nil && d50M > 0 {
+	vRel := float64(atomizeDesign.Venturi.ThroatVelocity)
+	if vRel <= 0 {
+		vRel = 48.0
+	}
+	rhoL, _, _ := thermo.LiquidWaterProperties(atomizeDesign.QuenchedGas.Temperature)
+	if rhoL <= 0 {
+		rhoL = float64(model.WaterDensity)
+	}
+	mfp := scrubber.GasMeanFreePathM(atomizeDesign.QuenchedGas)
+	if tl := float64(atomizeDesign.Venturi.ThroatLength); tl > 0 {
+		if d50M, err := scrubber.YungCalvertFiniteThroatCutDiameter(tl, muG, rhoG, dDropM, vRel, float64(model.NaClParticleDensity), lg, rhoL, mfp); err == nil && d50M > 0 {
+			return round2(model.Meters(d50M).Microns())
+		}
+	}
+	if d50M, err := scrubber.CalvertCutDiameter(muG, dDropM, vRel, float64(model.NaClParticleDensity), lg, rhoL, scrubber.DefaultCalvertFactor, mfp); err == nil && d50M > 0 {
 		return round2(model.Meters(d50M).Microns())
 	}
 	return round2(atomizeDesign.Venturi.CutDiameterD50Microns)
@@ -1421,7 +1498,7 @@ func analyzeBlowerDrive(
 		default:
 			cost, hp = 460.0, 2.5
 		}
-		feasible := qCFM <= 285.0 && reqStatic <= 35.0
+		feasible := qCFM <= 170.0 && reqStatic <= 35.0
 		voltage := 120
 		if p.AvailableVoltage >= 230 {
 			voltage = 240
@@ -1542,7 +1619,7 @@ func analyzeBlowerDrive(
 		caveats := []string{
 			comp.EductorVerdict,
 			"Compressed-air amplification has only ~15–20% overall wire-to-air thermodynamic efficiency (vs ~62% for a direct radial blower), consuming 3–4× more electricity per firing.",
-			"Only viable for tiny <= 6 cu.ft. low-dP test kilns; for 14–48 cu.ft. studio kilns, use your shop compressor for a 25 um twin-fluid air-atomizing nozzle instead (4–6 SCFM).",
+			"Only viable for tiny <= 6 cu.ft. low-dP test kilns; for 14–48 cu.ft. studio kilns, use a direct-drive radial blower (or evaluate an ~80 um co-current twin-fluid air-atomizing nozzle if you own a 100%-duty industrial compressor at ~8.9 SCFM/GPM).",
 		}
 		summary := fmt.Sprintf(
 			"Shop compressor main-airflow eductor needs %.1f SCFM (~%.1f HP) vs %.1f SCFM available (feasible=%v). Hardware nozzle is $%.0f, but backpressure entrainment collapse makes main airflow impractical above tiny <= 6 cu.ft. low-dP test kilns.",
@@ -1678,7 +1755,7 @@ func resolvePackingMediaSpec(option string, parallelBed ParallelBedAnalysis, des
 				diameterIn:   0.625,
 				voidage:      0.87,
 				fpM1:         318.0,
-				specAreaM2M3: 341.0,
+				specAreaM2M3: 360.9,
 				unitCostUSD:  98.0,
 				weightKgCuFt: 2.8,
 				material:     fmt.Sprintf("Polypropylene (PP), 87%% Voidage, Fp=318 m^-1, D/d_p=%.2f", parallelBed.WallRatioDToDp),
@@ -1698,7 +1775,7 @@ func resolvePackingMediaSpec(option string, parallelBed ParallelBedAnalysis, des
 					diameterIn:   parallelBed.PackingDiameterIn,
 					voidage:      0.85,
 					fpM1:         round1(base.fpM1 * (210.0 / 170.0)),
-					specAreaM2M3: 290.0,
+					specAreaM2M3: round1(base.specAreaM2M3 * (165.0 / 207.0)),
 					unitCostUSD:  38.0,
 					weightKgCuFt: 2.9,
 					material:     fmt.Sprintf("Bulk Aquaculture Polypropylene Bio-Media, 85%% Voidage, D/d_p=%.2f", parallelBed.WallRatioDToDp),
@@ -1899,8 +1976,8 @@ func analyzePackingMedia(
 	switch sel.option {
 	case PackingMediaAquacultureBioballs:
 		summary = fmt.Sprintf(
-			"%.0f cu.ft. bulk aquaculture PP bio-media ($38/cu.ft., %.0f%% voidage, %.2f inWC irrigated Robbins bed dP, ~%.0f lbs): $%.0f vs $%.0f commercial PP Pall rings (%+.0f USD savings).",
-			packCuFt, sel.voidage*100.0, bedDPInWC, totalWeightLbs, mediaCost, baseCost, costDelta,
+			"%.0f cu.ft. %s ($%.0f/cu.ft., %.0f%% voidage, %.2f inWC irrigated Robbins bed dP, ~%.0f lbs): $%.0f vs $%.0f baseline (%+.0f USD delta).",
+			packCuFt, sel.label, sel.unitCostUSD, sel.voidage*100.0, bedDPInWC, totalWeightLbs, mediaCost, baseCost, costDelta,
 		)
 	case PackingMediaDIYCeramicRings:
 		summary = fmt.Sprintf(
@@ -1938,6 +2015,9 @@ func EvaluateArchitectureOptions(project StudioProject, design model.ScrubberDes
 	baseCOTS := BuildCOTSSummary(baseProj, baseDesign)
 	eductor := analyzeEductor(p, design)
 	parallelBed := analyzeParallelBed(p, design, eductor)
+	if eductor.Enabled && parallelBed.Enabled && parallelBed.BedDPInWC > 0 {
+		eductor = analyzeEductorWithBedDP(p, design, float64(model.InWCToPascal(parallelBed.BedDPInWC)))
+	}
 	parallelVenturi := analyzeParallelVenturi(p, design)
 	compressor, atomizeDesign := analyzeCompressor(p, design, baseDesign)
 	blowerDrive := analyzeBlowerDrive(p, design, baseDesign, eductor, compressor, atomizeDesign)

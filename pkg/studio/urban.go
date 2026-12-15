@@ -219,24 +219,30 @@ func assessElectrical(project StudioProject, design model.ScrubberDesign) Electr
 			reqV = 120
 		}
 		if project.IsSteamEjector() {
-			reqAmps := round1(370.0 / float64(reqV) * 1.25)
-			label := fmt.Sprintf("%dV 10A domestic circuit (0.5 HP water pump only, ~370 W; steam ejector replaces electric fan)", reqV)
+			// NEC Table 430.248 0.5 HP 1-ph motor FLC: 4.9 A @ 230V, 9.8 A @ 115V (*1.25 branch = 6.1 A / 12.3 A).
+			reqAmps := 6.1
+			if reqV == 120 {
+				reqAmps = 12.3
+			}
+			label := fmt.Sprintf("%dV 15A domestic circuit (0.5 HP water pump only, ~370 W shaft / %.1f A NEC FLC*1.25; steam ejector replaces electric fan)", reqV, reqAmps)
 			if reqV == 230 {
-				label = "230V 50Hz 10A domestic circuit (0.5 HP water pump only, ~370 W; steam ejector replaces electric fan)"
+				label = fmt.Sprintf("230V 50Hz 10A domestic circuit (0.5 HP water pump only, ~370 W shaft / %.1f A NEC FLC*1.25; steam ejector replaces electric fan)", reqAmps)
 			}
 			return ElectricalAssessment{
 				Status:               StatusOK,
 				RequiredVoltage:      reqV,
 				RequiredAmps:         reqAmps,
 				CircuitLabel:         label,
-				Summary:              fmt.Sprintf("Hybrid steam-ejector ceramic mode draws ~370 W (%.1f A @ %dV): local 0.5 HP domestic monoblock water pump automates tower & atmospheric 0 psig boiler feed refill while the zero-electricity steam-jet ejector provides draft (no electric blower).", reqAmps, reqV),
+				Summary:              fmt.Sprintf("Hybrid steam-ejector ceramic mode draws ~370 W shaft (%.1f A @ %dV NEC motor sizing): local 0.5 HP domestic monoblock water pump automates tower & atmospheric 0 psig boiler feed refill while the zero-electricity steam-jet ejector provides draft (no electric blower).", reqAmps, reqV),
 				FitsAvailableVoltage: true,
 			}
 		}
-		reqAmps := round1(520.0 / float64(reqV) * 1.25)
-		label := "230V 50Hz 10A domestic circuit (0.5 HP pump + 12V/230V fan, ~520 W)"
+		// Hybrid 0.5 HP pump + ~150 W draft fan (~1.0 A @ 230V / ~2.0 A @ 120V).
+		reqAmps := 7.1
+		label := "230V 50Hz 10A domestic circuit (0.5 HP pump + 12V/230V fan, ~520 W shaft)"
 		if reqV == 120 {
-			label = "120V 15A domestic circuit (0.5 HP pump + 12V/120V fan, ~520 W)"
+			reqAmps = 14.3
+			label = "120V 20A domestic circuit (0.5 HP pump + 12V/120V fan, ~520 W shaft)"
 		}
 		return ElectricalAssessment{
 			Status:               StatusOK,
@@ -294,22 +300,61 @@ func assessElectrical(project StudioProject, design model.ScrubberDesign) Electr
 		diluterNote += fmt.Sprintf(" Includes +%.1f A (%.2f kW @ 240V) outdoor dry-cooler & hydronic reclaimer pump load.", reclaimerA240, eco.condParasiticKW)
 	}
 
+	// Compressor-eductor-only mode has NO electric scrubber blower or VFD (uses existing shop air compressor);
+	// size scrubber branch solely for 120V recirc pump, controls, and optional plume diluter / reclaimer.
+	if project.BlowerDriveOption == BlowerDriveCompressorEductor {
+		dilA := 0.0
+		if project.IncludePlumeDiluter {
+			dilA = diluterAmps120V(design)
+		}
+		reqAmps := round1(3.0 + dilA)
+		reqV := 120
+		if project.IsDeluxe() && project.DeluxeCondensingReclaimer {
+			eco := computeDeluxeEcoPhysics(project, design)
+			if eco.condAmps240V > 0 {
+				reqV = 240
+				reqAmps = round1(3.0 + dilA + eco.condAmps240V)
+			}
+		}
+		circuit := "120V 15A GFCI circuit (recirc pump + controls only; NO scrubber VFD)"
+		if reqAmps > 12.0 && reqV == 120 {
+			circuit = "120V 20A GFCI circuit (recirc pump + plume diluter; NO scrubber VFD)"
+		} else if reqV == 240 {
+			circuit = fmt.Sprintf("240V 20A subpanel + 120V neutral leg (reclaimer + recirc pump; NO scrubber VFD)")
+		}
+		return ElectricalAssessment{
+			Status:               StatusOK,
+			RequiredVoltage:      reqV,
+			RequiredAmps:         reqAmps,
+			CircuitLabel:         circuit,
+			Summary:              fmt.Sprintf("Passive compressed-air eductor mode eliminates the Stage 4 electric blower and VFD; scrubber draws only %.1f A @ %dV for recirc pump & controls (shop air compressor circuit is separate).", reqAmps, reqV),
+			FitsAvailableVoltage: reqV == 120 || project.AvailableVoltage >= 230,
+		}
+	}
+
 	// NEC 430.122(A): VFD line-side conductors must be sized >= 125% of VFD rated 1-phase
-	// input current (not motor FLC), plus auxiliary recirc pump & control loads.
+	// input current (not motor FLC), plus auxiliary recirc pump & control loads on their actual hot leg.
+	// When DeluxeCondensingReclaimer forces 240V service, pick the 240V VFD input rating upfront
+	// so 120V and 240V currents are never summed on the wrong voltage base.
+	force240 := reclaimerA240 > 0
+	auxAmps = 3.0 // ~250W mag-drive recirc pump + ~50W instrumentation on 120V leg (never halved onto 2-wire 240V)
 	switch {
 	case hp <= 0.5:
-		reqV = 120
-		if hp <= 0.25 {
-			vfdRatedInputA = 7.2 // GS21-10P5 (1/4 HP load class @ 120V 1-ph)
+		if force240 {
+			reqV = 240
+			vfdRatedInputA = 5.6 // GS21-20P5 rated 1-ph VT input @ 230-240V
 		} else {
-			vfdRatedInputA = 11.1 // GS21-10P5 rated 1-ph VT input @ 120V
+			reqV = 120
+			if hp <= 0.25 {
+				vfdRatedInputA = 7.2 // GS21-10P5 (1/4 HP load class @ 120V 1-ph)
+			} else {
+				vfdRatedInputA = 11.1 // GS21-10P5 rated 1-ph VT input @ 120V
+			}
 		}
-		auxAmps = 3.0 // ~250W mag-drive recirc pump + ~50W instrumentation @ 120V
 	case hp <= 1.0:
-		if project.AvailableVoltage >= 230 {
+		if project.AvailableVoltage >= 230 || force240 {
 			reqV = 240
 			vfdRatedInputA = 9.7 // GS21-21P0 rated 1-ph VT input @ 230-240V
-			auxAmps = 1.5
 		} else {
 			reqV = 120
 			if hp <= 0.75 {
@@ -317,33 +362,23 @@ func assessElectrical(project StudioProject, design model.ScrubberDesign) Electr
 			} else {
 				vfdRatedInputA = 20.6 // GS21-11P0 rated 1-ph VT input @ 120V
 			}
-			auxAmps = 3.0
 		}
 	case hp <= 1.5:
 		reqV = 240
 		vfdRatedInputA = 15.5 // GS21-22P0 @ 1.5 HP 240V 1-ph
-		auxAmps = 1.5
 	case hp <= 2.0:
 		reqV = 240
 		vfdRatedInputA = 18.5 // GS21-22P0 rated 1-ph VT input @ 240V
-		auxAmps = 1.5
 	case hp <= 3.0:
 		reqV = 240
 		vfdRatedInputA = 27.5 // GS21-23P0 rated 1-ph VT input @ 240V
-		auxAmps = 1.5
 	default:
 		reqV = 240
-		vfdRatedInputA = 27.5 + 7.25*(hp-3.0) // >=5 HP requires 50-60A 1-ph derated or 3-phase service
-		auxAmps = 1.5
+		vfdRatedInputA = 27.5 + 7.25*(hp-3.0) // >=5 HP requires 50-60A+ 1-ph derated or 3-phase service
 	}
 
-	// Single-leg ampacity: a 120V plume diluter draws full diluterA120 on its 120V hot leg
-	// (never halve it onto a 240V 2-wire VFD branch circuit); feed via a dedicated 120V leg/breaker.
-	// When DeluxeCondensingReclaimer is active, the 240V outdoor fin-fan dry cooler + glycol pump
-	// forces 240V service and adds reclaimerA240 directly to total panel feeder ampacity.
-	if reclaimerA240 > 0 && reqV < 240 {
-		reqV = 240
-	}
+	// Single-leg ampacity: 120V recirc pump (auxAmps) & plume diluter (diluterA120) draw their full
+	// 120V leg current via a 240/120V 4-wire feeder with neutral (never halved onto a 2-wire 240V VFD circuit).
 	diluterCircuitA := diluterA120
 	reqAmps := round1(1.25*vfdRatedInputA + auxAmps + diluterCircuitA + reclaimerA240)
 
@@ -582,10 +617,9 @@ func assessNoise(project StudioProject, design model.ScrubberDesign) NoiseAssess
 		atten := 20.0 * math.Log10(d2/refDistFt)
 		const bareHybrid = 64.0
 		const silHybrid = 56.0
+		// Local ceramic BOM omits an industrial inline silencer (frugal.go:Silencer=nil), so do not
+		// credit an unbilled -8 dBA drop in PropertyLineDBA unless a silencer is actually provisioned.
 		src := bareHybrid
-		if project.IncludeSilencer {
-			src = silHybrid
-		}
 		propDBA := round1(math.Max(25.0, src-atten))
 		status := StatusOK
 		note := fmt.Sprintf("comfortably under %.0f dBA limit", urbanLimitDBA)
@@ -745,10 +779,12 @@ func HannaEq11VisiblePlumeReach(
 	if rhoAmbKgM3 > rhoExitKgM3 {
 		f0 = 9.80665 * ((rhoAmbKgM3 - rhoExitKgM3) / rhoAmbKgM3) * w0MS * r0M * r0M
 	}
-	momentumDominated = f0 <= 1e-6 || fm > 5.0*f0
+	// Dimensionless Morton-Briggs momentum-to-buoyancy transition length L_M = F_m^(3/4) / F_0^(1/2) [m].
+	// Comparing zReachM < L_M is dimensionally consistent (meters vs meters), unlike comparing F_m [m^4/s^2] vs F_0 [m^4/s^3].
+	momentumDominated = f0 <= 1e-6 || (zReachM > 0 && math.Pow(fm, 0.75)/math.Sqrt(f0) > zReachM)
 	if f0 <= 1e-9 {
-		// Non-buoyant limit: fall back to pure momentum-jet trajectory z^3 = (3/beta_j^2)*(F_m/u^2)*x.
-		betaJ := (1.0 / 3.0) + (windSpeedMS / w0MS)
+		// Non-buoyant limit: Hanna, Briggs & Hosker (1982, DOE/TIC-11223 Eq. 2.14, S10) beta_j = 0.4 + 1.2*(u/w_0).
+		betaJ := 0.4 + 1.2*(windSpeedMS/w0MS)
 		bLin := (3.0 / (betaJ * betaJ)) * (fm / (windSpeedMS * windSpeedMS))
 		if bLin > 1e-9 {
 			xReachM = (zReachM * zReachM * zReachM) / bLin
@@ -814,10 +850,18 @@ func CondensingMomentumJetVisibleReach(
 	rhoAmb := (pAmbPa / (model.UniversalGasConst * tAmbK)) * ((1.0 + wAmb) / (1.0/0.028966 + wAmb/0.01801528))
 	_, wl0, rho0 := solveState(hMoist0JPerKgDry, wTot0)
 	if wl0 <= 1e-6 {
-		// Check whether initial mixing with ambient air crosses into supersaturation before clearing.
-		wProbe := (wTot0 + 2.0*wAmb) / 3.0
-		hProbe := (hMoist0JPerKgDry + 2.0*hAmbJ) / 3.0
-		if _, wlP, _ := solveState(hProbe, wProbe); wlP <= 1e-6 {
+		// Probe multiple mixing fractions along the mixing line to catch unsaturated exits
+		// that cross into supersaturation at high or low f before clearing.
+		crossed := false
+		for _, fProbe := range []float64{0.15, 0.33, 0.55, 0.78} {
+			wProbe := fProbe*wTot0 + (1.0-fProbe)*wAmb
+			hProbe := fProbe*hMoist0JPerKgDry + (1.0-fProbe)*hAmbJ
+			if _, wlP, _ := solveState(hProbe, wProbe); wlP > 1e-6 {
+				crossed = true
+				break
+			}
+		}
+		if !crossed {
 			return 0, 0
 		}
 	}
@@ -1113,16 +1157,18 @@ func assessPlume(project StudioProject, design model.ScrubberDesign) PlumeAssess
 			minStackFt, bareLenFt, project.AmbientWinterF, project.PropertyLineFt,
 		)
 	} else {
+		limitCmp := "<"
 		limitNote := ""
 		if exceeds100m {
+			limitCmp = ">"
 			limitNote = " [WARNING: visible height z_l exceeds Hanna Eq. 11.7's 100 m validity ceiling]"
 		}
 		squirrelVerdict = fmt.Sprintf(
 			"A 120V squirrel-cage blower CANNOT replace the main Stage 4 radial ID blower (%.1f inWC static pressure exceeds the ~1.5-2.5 inWC squirrel-cage stall limit), "+
 				"but it DOES hold up downstream at ~0.7-1.2 inWC in a stack mixing tee + %.0f\" high-velocity exit cone (~3,400 FPM). "+
-				"Unheated cold air alone stays supersaturated at the stack exit (cold_dilution_works=false), yet a %.0f CFM 120V squirrel-cage HV jet cuts horizontal winter plume drift from ~%.0f ft (%.1f m, Hanna Eq. 11.8 buoyant plume, z_l=%.1f m < 100 m limit%s) down to ~%.0f ft downwind × ~%.0f ft vertical rise (%.1f m × %.1f m, ~%.0f ft visible trajectory, Lee-Chu JETLAG-PAE / Schatzmann condensing momentum jet in 5 mph crosswind; vs your %.0f ft property line). "+
+				"Unheated cold air alone stays supersaturated at the stack exit (cold_dilution_works=false), yet a %.0f CFM 120V squirrel-cage HV jet cuts horizontal winter plume drift from ~%.0f ft (%.1f m, Hanna Eq. 11.8 buoyant plume, z_l=%.1f m %s 100 m limit%s) down to ~%.0f ft downwind × ~%.0f ft vertical rise (%.1f m × %.1f m, ~%.0f ft visible trajectory, Lee-Chu JETLAG-PAE / Schatzmann condensing momentum jet in 5 mph crosswind; vs your %.0f ft property line). "+
 				"For 0 ft tangent-clear winter invisibility (%.1f kW equivalent), pull ~250 F waste heat from a kiln-jacket/flue shroud (~%.0f CFM, blower mounted on the cool intake side) — avoid electric duct heaters.",
-			design.Blower.TotalStaticPressureInWC, coneIn, dilutionCFM, bareLenFt, bareLenM, bareHeightM, limitNote,
+			design.Blower.TotalStaticPressureInWC, coneIn, dilutionCFM, bareLenFt, bareLenM, bareHeightM, limitCmp, limitNote,
 			dilutedLenFt, dilutedHeightFt, dilutedLenM, dilutedHeightM, dilutedArcFt,
 			project.PropertyLineFt, qReheatKW, shroudCFM250,
 		)

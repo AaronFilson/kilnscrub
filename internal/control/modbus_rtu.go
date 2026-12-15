@@ -173,6 +173,32 @@ func (c *ModbusRTUClient) SetMaxRetries(n int) {
 	c.maxRetries = n
 }
 
+// SetInterFrameDelayForBaud configures the Modbus Serial Line V1.02 §2.5.1.1 t3.5 silent
+// interval for physical serial ports: max(1.75 ms, 3.5 * 11 / baudRate) so 1200-4800 baud
+// links never violate RTU frame silence (e.g., 32.1 ms @ 1200, 16.0 ms @ 2400, 8.0 ms @ 4800).
+// Non-serial mock transports remain instantaneous (0 delay).
+func (c *ModbusRTUClient) SetInterFrameDelayForBaud(baudRate int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, isSerial := c.transport.(modbusFlusher); !isSerial {
+		return
+	}
+	if baudRate <= 0 {
+		c.interFrameDelay = 4 * time.Millisecond
+		return
+	}
+	if baudRate > 19200 {
+		c.interFrameDelay = 1750 * time.Microsecond
+		return
+	}
+	// 3.5 characters * 11 bits/character (1 start + 8 data + parity/stop + 1 stop) = 38.5 bits.
+	usec := int64((38.5 / float64(baudRate)) * 1e6)
+	if usec < 1750 {
+		usec = 1750
+	}
+	c.interFrameDelay = time.Duration(usec+250) * time.Microsecond
+}
+
 // Close closes the underlying ModbusTransport.
 func (c *ModbusRTUClient) Close() error {
 	c.mu.Lock()

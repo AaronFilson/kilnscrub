@@ -118,17 +118,18 @@ type FrugalAssessment struct {
 
 // Minimum wetting rate (MWR), passive draft margin, and off-grid assumed capture constants.
 // Primary sources:
-//   - G. A. Morris & J. Jackson, Absorption Towers (Butterworths, 1953), Table 1 (0.08 m^2/hr =
-//     0.85 ft^2/hr for <75 mm unglazed chemical stoneware rings; 0.12 m^2/hr = 1.3 ft^2/hr for
-//     >75 mm rings, grids, plastics, and glazed porcelain; Coulson & Richardson's Chemical Engineering,
-//     Vol. 6 — Chemical Engineering Design, Sinnott & Towler, Ch. 11; Perry's 8th ed. Table 14-16).
-//   - U.S. EPA Air Pollution Control Cost Manual (EPA/452/B-02-001), Sec. 5.2 Ch. 1, Eq. 1.24.
+//   - G. A. Morris & J. Jackson, Absorption Towers (Butterworths, 1953), Table 1 (0.08 m^2/hr ≈
+//     0.85 ft^2/hr for <75 mm unglazed ceramic/stoneware rings; 0.12 m^2/hr ≈ 1.3 ft^2/hr for
+//     larger/less-wettable packings; Perry's 8th Ed. Table 14-16 & Coulson & Richardson Vol. 6 Ch. 11).
+//   - U.S. EPA Air Pollution Control Cost Manual (EPA/452/B-02-001 Sec. 5.2 Ch. 1 Eq. 1.24; 7th Ed.
+//     Sec. 5 Ch. 1 Eq. 1.80): recommends MWR = 0.85 ft^2/hr for ring packings >3 in and structured
+//     grids, and MWR = 1.3 ft^2/hr for other packings (including <=3 in random rings).
 //   - ASHRAE Handbook — HVAC Systems and Equipment, Ch. 31 (0.040 inWC / ~10 Pa draft margin).
 //   - S. Calvert & N. C. Jhaveri (1974), JAPCA 24(10):946-951; B. W. Lancaster & W. Strauss (1971),
 //     Ind. Eng. Chem. Fundam. 10(3):362-369; EPA-650/2-74-028 (assumed steam condensation targets).
 const (
-	MorrisJacksonStonewareMWRFt2Hr = 0.85  // [ft^2/hr] (<3 in unglazed stoneware rings, Morris & Jackson 1953)
-	EPAStandardRandomMWRFt2Hr      = 1.3   // [ft^2/hr] (EPA Sec. 5.2 Ch. 1 Eq. 1.24 constant)
+	MorrisJacksonStonewareMWRFt2Hr = 0.85  // [ft^2/hr] (Morris & Jackson 1953 <75 mm stoneware; EPA Eq. 1.80 >3" rings/grids)
+	EPAStandardRandomMWRFt2Hr      = 1.3   // [ft^2/hr] (EPA Cost Manual Eq. 1.24/1.80 <=3" random rings)
 	StandardWaterDensityLbFt3      = 62.4  // [lb/ft^3] liquid water reference density in EPA Eq. 1.24
 	PassiveDraftTargetMarginInWC   = 0.040 // [inWC] (~10 Pa wind/barometric chimney draft stability margin)
 	StandardJerrycanLiters         = 20.0  // [L] standard 20-liter water jerrycan volume
@@ -171,7 +172,7 @@ type localRegionProfile struct {
 	label           string
 	currencyCode    string
 	fxPerUSD        float64
-	ambientPa       float64 // barometric pressure [Pa] accounting for elevation (e.g., Nairobi 1,795 m)
+	ambientPa       float64 // barometric pressure [Pa] accounting for elevation (e.g., Nairobi ~1,600 m -> 83.5 kPa)
 	ambientTempK    float64 // representative daytime ambient temperature [K]
 	elevationNote   string
 	tankBrand       string
@@ -384,9 +385,9 @@ func resolveLocalRegionProfile(region string) localRegionProfile {
 			label:           "Nairobi / East Africa (KES)",
 			currencyCode:    "KES",
 			fxPerUSD:        130.0,
-			ambientPa:       83500.0, // 1,660 m highland elevation (~0.824 atm)
+			ambientPa:       83500.0, // ~1,600 m Nairobi Industrial Area highland elevation (~0.824 atm; U.S. Std Atm 1976)
 			ambientTempK:    295.15,  // 22 C / 72 F highland ambient
-			elevationNote:   "1,660 m highland elevation (83.5 kPa, 22 C / 72 F)",
+			elevationNote:   "~1,600 m highland elevation (83.5 kPa, 22 C / 72 F)",
 			tankBrand:       "Kentank / Roto HDPE Overhead Tank",
 			pumpBrand:       "Davis & Shirtliff",
 			treadleLabel:    "MoneyMaker Treadle / Semi-Rotary Cast-Iron Hand Pump",
@@ -649,12 +650,12 @@ type steamEjectorPhysics struct {
 }
 
 // satSteamProps returns accurate IAPWS-95 saturated water/steam enthalpy [kJ/kg]
-// and entropy [kJ/(kg*K)] across 0.5-10 bar (80-180 C, <0.25% error).
+// and entropy [kJ/(kg*K)] across 0.2-10 bar (60-180 C, <0.01% max error vs IAPWS-95 S25).
 func satSteamProps(tK float64) (hfKJ, hgKJ, sfKJK, sfgKJK float64) {
 	tC := tK - 273.15
-	hfKJ = 4.180*tC + 0.00022*tC*tC
-	hgKJ = 2504.0 + 1.84*tC - 0.00124*tC*tC
-	sfKJK = 4.190 * math.Log(tK/273.15)
+	hfKJ = -1.1649501563 + 4.2381707938*tC - 0.0008377295*tC*tC + 4.8833e-6*tC*tC*tC
+	hgKJ = 2503.5355418178 + 1.7260871834*tC + 0.0013009349*tC*tC - 1.35728e-5*tC*tC*tC
+	sfKJK = 0.0090297714 + 0.0149766237*tC - 2.3056e-5*tC*tC + 3.11e-8*tC*tC*tC
 	sfgKJK = (hgKJ - hfKJ) / tK
 	return
 }
@@ -666,6 +667,8 @@ func computeSteamEjectorPhysics(
 	draftMode string,
 	design model.ScrubberDesign,
 	prof localRegionProfile,
+	pAmb float64,
+	tAmbK float64,
 	qLocal float64,
 	rhoLocal float64,
 ) steamEjectorPhysics {
@@ -751,7 +754,12 @@ func computeSteamEjectorPhysics(
 		barG = round3(psig * barPerPSI) // 0.414 barg exact
 	}
 
-	pAmb := prof.ambientPa
+	if pAmb <= 0 {
+		pAmb = prof.ambientPa
+	}
+	if tAmbK <= 200.0 {
+		tAmbK = prof.ambientTempK
+	}
 	p0Pa := pAmb + psig*paPerPSI
 
 	tSat0K := 399.15
@@ -819,16 +827,16 @@ func computeSteamEjectorPhysics(
 	dpMomPa := etaJet * (mSteamKgS*(vExit-vMix)/aMix - (1.0-etaDiffuser+kFriction)*0.5*rhoMix*vMix*vMix)
 	// Two-phase liquid-loaded mixing-throat check: if ~5 L/min (0.083 kg/s) liquid water were injected
 	// directly into the ejector throat (instead of dry-gas draft placement downstream of the bed),
-	// accelerating liquid water steals m_L * v_mix / A_mix of jet momentum!
+	// accelerating liquid water from rest to v_mix steals m_L * v_mix / A_mix of jet momentum
+	// (without double-counting liquid inertia inside the gas-phase diffuser friction term).
 	const mLiqCheckKgS = 0.0833 // 5.0 L/min scrub water
-	dpTwoPhasePa := etaJet * ((mSteamKgS*(vExit-vMix)-mLiqCheckKgS*vMix)/aMix - (1.0-etaDiffuser+kFriction)*0.5*(rhoMix+mLiqCheckKgS/qMix)*vMix*vMix)
+	dpTwoPhasePa := etaJet * ((mSteamKgS*(vExit-vMix)-mLiqCheckKgS*vMix)/aMix - (1.0-etaDiffuser+kFriction)*0.5*rhoMix*vMix*vMix)
 	twoPhaseDraftInWC := round3(dpTwoPhasePa / model.PaPerInWC)
 
 	ejectorDraftInWC := round3(math.Max(0.0, dpMomPa/model.PaPerInWC))
-	_ = twoPhaseDraftInWC
 
 	// Steam generation thermal load (sensible heating from ambient feedwater + latent + superheat).
-	hFeedKJ := cpFeedWater * math.Max(5.0, prof.ambientTempK-273.15)
+	hFeedKJ := cpFeedWater * math.Max(5.0, tAmbK-273.15)
 	steamThermalKW := round1(mSteamKgS * (h0KJ - hFeedKJ))
 	wasteSufficient := kilnWasteKW >= steamThermalKW
 
@@ -1082,7 +1090,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		muG = 1.85e-5
 	}
 
-	// Scale gas volume to local ambient pressure (e.g., Nairobi 81.5 kPa vs sea-level 101.3 kPa)
+	// Scale gas volume to local ambient pressure (e.g., Nairobi 83.5 kPa vs sea-level 101.3 kPa)
 	// while conserving molar flow so local column velocity and buoyancy density are consistent.
 	pDesign := float64(design.QuenchedGas.Pressure)
 	if pDesign <= 0 {
@@ -1092,6 +1100,10 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	if p.IsLocalCeramic() && design.Input.AmbientPressurePa > 0 &&
 		math.Abs(float64(design.Input.AmbientPressurePa-model.StandardPressurePa)) >= 1.0 {
 		pAmb = float64(design.Input.AmbientPressurePa)
+	}
+	tAmbK := prof.ambientTempK
+	if design.Input.AmbientTempK > 200.0 && math.Abs(float64(design.Input.AmbientTempK)-293.15) >= 0.5 {
+		tAmbK = float64(design.Input.AmbientTempK)
 	}
 	qLocal := qGas * (pDesign / pAmb)
 	rhoLocal := rhoG * (pAmb / pDesign)
@@ -1161,10 +1173,10 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	if mwStack <= 0.015 || mwStack > 0.045 {
 		mwStack = 0.0268 // wet scrubbed wood/salt flue gas (~26-28% H2O vapor lowers MW, aiding buoyancy)
 	}
-	rhoAmb := (pAmb * mwDryAir) / (model.UniversalGasConst * prof.ambientTempK)
+	rhoAmb := (pAmb * mwDryAir) / (model.UniversalGasConst * tAmbK)
 
 	draftMode := p.EffectiveLocalDraftMode()
-	steam := computeSteamEjectorPhysics(draftMode, design, prof, qLocal, rhoLocal)
+	steam := computeSteamEjectorPhysics(draftMode, design, prof, pAmb, tAmbK, qLocal, rhoLocal)
 
 	// Phase 13/14: Resolve Boiler Heat Source & Pump Mode early so overhead gravity assist
 	// and electric power accurately reflect steam-driven pumps and zero-pump sump-pool mode.
@@ -1313,17 +1325,26 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	chimneyFt := round1(model.Meters(chimneyM).Feet())
 	const litersPerUSGal = model.CubicMetersPerUSGallon * 1000.0 // exact 3.785411784 L / US gal
 
-	// Phase 13/14: Energy-conserved Boiler Heat Source calculations (both Stage 1 options + 20 psig LP coil)
+	// Phase 13/14: Energy-conserved Boiler Heat Source calculations (both Stage 1 options + 20 psig LP coil).
+	// Helper is invoked before pump sizing and re-evaluated after steam-driven pumps add pumpSteamKgHr so
+	// boiler savings and steam thermal notes reflect the exact total steam load (ejector + pump).
 	qEvapKW := math.Max(15.0, design.Quench.EvaporatedWaterGPM*litersPerUSGal/60.0*2260.0)
 	boilerSourceLabel := "Dedicated Firebox / Separate Wood or LPG Burner"
 	boilerWaterSavedPct := 0.0
 	boilerFuelSavedNote := ""
 	boilerCorrosionNote := ""
-	if steam.steamEnabled {
+	evalBoilerSource := func() {
+		boilerSourceLabel = "Dedicated Firebox / Separate Wood or LPG Burner"
+		boilerWaterSavedPct = 0.0
+		boilerFuelSavedNote = ""
+		boilerCorrosionNote = ""
+		if !steam.steamEnabled {
+			return
+		}
 		switch boilerSource {
 		case LocalBoilerStage1FeedwaterPreheater:
 			boilerSourceLabel = "0 psig Vented Stage 1 Feedwater Preheater / Economizer (Safe on 6/20/60 psig)"
-			qPreKW := (steam.steamFlowKgHr / 3600.0) * 4.186 * 63.0 // 22 C -> 85 C atmospheric feedwater preheat
+			qPreKW := (steam.steamFlowKgHr / 3600.0) * 4.186 * math.Max(10.0, 85.0-(tAmbK-273.15)) // ambient -> 85 C atmospheric feedwater preheat
 			boilerWaterSavedPct = round1(math.Min(12.0, math.Max(6.0, 100.0*qPreKW/qEvapKW)))
 			boilerFuelSavedNote = fmt.Sprintf("Unpressurized 0 psig vented atmospheric copper/316L economizer coil on Stage 1 preheats boiler feedwater to ~85 C (%.1f kW recovered, ~13%% boiler fuel saved & ~%.0f%% less Stage 1 evaporative water) with ZERO pressure-vessel code risk!", qPreKW, boilerWaterSavedPct)
 			boilerCorrosionNote = "ZERO-PRESSURE ATMOSPHERIC SAFETY (0 psig): Because the Stage 1 feedwater preheater vents freely to the open atmospheric feed tank (0 psig), it works safely on 6, 20, and 60 psig certified boilers with zero pressurized-vessel collapse or over-pressure explosion risk."
@@ -1347,6 +1368,7 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 			boilerFuelSavedNote = fmt.Sprintf("External certified firebox/burner isolated from corrosive kiln flue gases (requires %.1f kW fuel or indirect masonry waste-heat tap).", steam.steamThermalKW)
 		}
 	}
+	evalBoilerSource()
 
 	// 4. Gravity overhead tank (Kentank/Sintex 210-490 L on 3.5 m / 11.5 ft braced stand) & pumping budget.
 	tankLiters := 300.0
@@ -1386,9 +1408,10 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 			tSat0K = float64(tSat)
 		}
 		_, hg0KJ, _, _ := satSteamProps(tSat0K)
-		hFeedKJ := 4.186 * math.Max(5.0, prof.ambientTempK-273.15)
+		hFeedKJ := 4.186 * math.Max(5.0, tAmbK-273.15)
 		steam.steamThermalKW = round1((steam.steamFlowKgHr / 3600.0) * (hg0KJ - hFeedKJ))
 		steam.wasteHeatSufficient = steam.kilnWasteHeatKW >= steam.steamThermalKW
+		evalBoilerSource()
 	}
 
 	if steam.steamEnabled && pumpMode == LocalPumpSteamPPCP {
@@ -1421,6 +1444,8 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		tankGal = 0.0
 		tankElevFt = 0.0
 		gravityHeadPSI = 0.0
+		sprayFlowGPM = 0.0
+		sprayFlowLPM = 0.0
 		// Phase 14 High-Capture Sump-Pool Draft Budget (60 psig HP only, ~4.3 inWC avail):
 		//   kilnDraft (~0.05) + surge-damped 0.5" S-vane skimmer (0.65) + 1.4m co-current drenched stoneware trough (0.15)
 		//   + 2-stage 0.5"+0.5" perforated ceramic sieve tray (1.15) + terracotta demister (0.02) = ~2.02 inWC total!
@@ -1459,11 +1484,31 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	sulfurAcidDewF := round1(design.PackedBed.SulfurAcidDewPointF)
 	so2RemovalPct := 0.0
 	if so2InletPPM > 0 {
-		// Alkaline wide stoneware bed SO2 absorption (HTU_SO2 ~ 1.45 * HTU_HCl), unclamped.
-		so2RemovalPct = round1((1.0 - math.Exp(-ntu/1.45)) * 100.0)
+		// Alkaline wide stoneware bed SO2 absorption (HTU_SO2 ~ 1.45 * HTU_HCl), capped by
+		// Goldberg & Parker (1985, S04) bisulfite VLE back-pressure at local sump temperature & pressure.
+		so2Base := (1.0 - math.Exp(-ntu/1.45)) * 100.0
 		if draftMode == LocalDraftSteamEjectorHP {
-			so2RemovalPct = round1(math.Min(95.0, so2RemovalPct+3.5))
+			so2Base = math.Min(95.0, so2Base+3.5)
 		}
+		nSO2MolS := design.QuenchedGas.MolarFlowMolPerSec * design.QuenchedGas.SO2
+		sumpLiters := math.Max(180.0, tankLiters)
+		estSIV := (nSO2MolS * (so2Base / 100.0) * math.Max(1.0, p.FiringDurationHours) * 3600.0 * 0.5) / sumpLiters
+		sumpPH := design.Input.SumpPHTarget
+		if sumpPH <= 0 {
+			sumpPH = 7.8
+		}
+		tBedSO2K := float64(design.QuenchedGas.Temperature)
+		if tBedSO2K <= 273.15 {
+			tBedSO2K = 355.0
+		}
+		eqSO2PPM := scrubber.ComputeSO2EquilibriumBackPressurePPM(tBedSO2K, pAmb, sumpPH, estSIV)
+		if eqSO2PPM > 0 {
+			vleCeilingPct := math.Max(0.0, (1.0-eqSO2PPM/so2InletPPM)*100.0)
+			if so2Base > vleCeilingPct {
+				so2Base = vleCeilingPct
+			}
+		}
+		so2RemovalPct = round1(so2Base)
 	}
 	afterburnerNote := ""
 	tarMitigationNote := ""
@@ -1489,24 +1534,27 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	if !zeroElec {
 		wettedBedFrac = 0.65 // higher pump spray coverage vs low-flow gravity trickle
 	}
+	// Physical superficial velocity across the masonry bed (no phantom velocity multiplier in hybrid mode).
 	vBedEff := math.Max(vSup, 0.25)
-	if !zeroElec {
-		vBedEff = math.Max(vSup*1.35, 0.45) // local 1.8 inWC fan operates at higher superficial velocity
-	}
+	bedGasLocal := design.QuenchedGas
+	bedGasLocal.Pressure = model.Pascal(pAmb)
+	bedGasLocal.Temperature = model.Kelvin(bedGasTempK)
+	bedGasLocal.Viscosity = model.PaSec(bedMuG)
+	bedMFP := scrubber.GasMeanFreePathM(bedGasLocal)
 
 	// Coarse wood fly ash & char entering Stage 3 (d_g ~ 3.2 um, sigma_g = 2.2) + Stage 1 terracotta baffle pre-knockout (~45%).
 	bedAshEff := scrubber.LogNormalCaptureEfficiency(3.2e-6, 2.2, func(dp float64) float64 {
-		return scrubber.PackedBedParticleEfficiency(dp, bedDepthM, ringDiamM, bedRingVoidage, wettedBedFrac, vBedEff, bedGasTempK, bedMuG, float64(model.WoodAshParticleDensity), scrubber.DefaultMeanFreePathM)
+		return scrubber.PackedBedParticleEfficiency(dp, bedDepthM, ringDiamM, bedRingVoidage, wettedBedFrac, vBedEff, bedGasTempK, bedMuG, float64(model.WoodAshParticleDensity), bedMFP)
 	})
 	coarseAshPct := round1((1.0 - (1.0-0.45)*(1.0-bedAshEff)) * 100.0)
 
 	// Hydrophilic NaCl fume deliquesces rapidly in 100% RH saturated Stage 1-3 vapor (~1.85x wet droplet growth
 	// to ~1.0 um at ~1350 kg/m^3 solution density), while hydrophobic wood-smoke soot (0.30 um, 1800 kg/m^3) does not.
 	physBedNaCl := scrubber.LogNormalCaptureEfficiency(0.55e-6*1.85, 1.8, func(dp float64) float64 {
-		return scrubber.PackedBedParticleEfficiency(dp, bedDepthM, ringDiamM, bedRingVoidage, wettedBedFrac, vBedEff, bedGasTempK, bedMuG, 1350.0, scrubber.DefaultMeanFreePathM)
+		return scrubber.PackedBedParticleEfficiency(dp, bedDepthM, ringDiamM, bedRingVoidage, wettedBedFrac, vBedEff, bedGasTempK, bedMuG, 1350.0, bedMFP)
 	})
 	physBedSmoke := scrubber.LogNormalCaptureEfficiency(0.30e-6, 1.75, func(dp float64) float64 {
-		return scrubber.PackedBedParticleEfficiency(dp, bedDepthM, ringDiamM, bedRingVoidage, wettedBedFrac, vBedEff, bedGasTempK, bedMuG, scrubber.WoodSmokeSootDensityKgM3, scrubber.DefaultMeanFreePathM)
+		return scrubber.PackedBedParticleEfficiency(dp, bedDepthM, ringDiamM, bedRingVoidage, wettedBedFrac, vBedEff, bedGasTempK, bedMuG, scrubber.WoodSmokeSootDensityKgM3, bedMFP)
 	})
 	submicronPct := round1(physBedNaCl * 100.0)
 	submicronNote := fmt.Sprintf(
@@ -1751,8 +1799,8 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 		totalSprayLbHrFt2 := (sprayFlowGPM * 60.0 * (StandardWaterDensityLbFt3 / usGalPerFt3)) / math.Max(bedAreaFt2, 0.01)
 		netBedLbHrFt2 := (math.Max(0.0, sprayFlowGPM-evapGPM) * 60.0 * (StandardWaterDensityLbFt3 / usGalPerFt3)) / math.Max(bedAreaFt2, 0.01)
 		if totalSprayLbHrFt2 < minWetLbHrFt2 {
-			warnings = append(warnings, fmt.Sprintf("MASONRY BED MINIMUM WETTING WARNING: Gravity trickle %.2f L/min over the %.0f\" stoneware bed provides only %.0f lb/hr·ft² total liquid flux (%.0f lb/hr·ft² net post-quench), well below the %.0f lb/hr·ft² minimum wetting rate for 1\" stoneware rings (Morris & Jackson 1953 MWR=0.85 ft²/hr per Coulson & Richardson Vol. 6 Ch. 11 & Perry's Table 14-16 [0.08 m²/hr]; EPA Eq. 1.24 @ 1.3 ft²/hr = %.0f lb/hr·ft²) — expect partial dry-spotting/channeling and lower actual HCl removal unless high-flow sump recirculation or periodic trickle redistribution is added.",
-				sprayFlowLPM, bedDiaIn, totalSprayLbHrFt2, netBedLbHrFt2, minWetLbHrFt2, MinWettingMassFluxLbHrFt2(EPAStandardRandomMWRFt2Hr, StandardWaterDensityLbFt3, 58.0)))
+			warnings = append(warnings, fmt.Sprintf("MASONRY BED MINIMUM WETTING WARNING: Gravity trickle %.2f L/min over the %.0f\" stoneware bed (a_p=%.0f m^-1 = %.1f ft^2/ft^3) provides only %.0f lb/hr·ft² total liquid flux (%.0f lb/hr·ft² net post-quench) — above the Perry's hydrophilic-ceramic trickle floor (~1.0 m^3/(m^2*h) ≈ 215 lb/hr·ft²) but well below full-film wetting for 1\" stoneware rings (Morris & Jackson 1953 MWR=0.85 ft²/hr = %.0f lb/hr·ft²; EPA Eq. 1.80 <=3\" random packing MWR=1.3 ft²/hr = %.0f lb/hr·ft²) — expect partial dry-spotting/channeling and lower actual HCl removal unless high-flow sump recirculation or periodic trickle redistribution is added.",
+				sprayFlowLPM, bedDiaIn, ringSpecAreaM1, stonewareAreaFt2Ft3, totalSprayLbHrFt2, netBedLbHrFt2, minWetLbHrFt2, MinWettingMassFluxLbHrFt2(EPAStandardRandomMWRFt2Hr, StandardWaterDensityLbFt3, stonewareAreaFt2Ft3)))
 		}
 	}
 	if boilerCorrosionNote != "" {
@@ -1785,8 +1833,8 @@ func EvaluateFrugal(project StudioProject, design model.ScrubberDesign) *FrugalA
 	_, _, hotSigmaL := thermo.LiquidWaterProperties(design.QuenchedGas.Temperature)
 	bedAreaM2 = math.Pi * math.Pow(bedDiaIn*0.0254, 2) / 4.0
 	frugalFluxM3M2Hr := round2((sprayFlowLPM * 0.060) / math.Max(bedAreaM2, 0.01))
-	frugalPerrysMWR := round2(scrubber.ComputePerrysMinimumWettingRateM3M2Hr(190.0, true, hotSigmaL))
-	waterSupplyClause := fmt.Sprintf("Overhead %.0f L tank @ %.1f ft (%.2f PSI, %.2f L/min -> %.2f vs %.2f m3/(m2*h) Perry's stoneware MWR) + %s.", tankLiters, tankElevFt, gravityHeadPSI, sprayFlowLPM, frugalFluxM3M2Hr, frugalPerrysMWR, manualPumpType)
+	frugalPerrysMWR := round2(scrubber.ComputePerrysMinimumWettingRateM3M2Hr(ringSpecAreaM1, true, hotSigmaL))
+	waterSupplyClause := fmt.Sprintf("Overhead %.0f L tank @ %.1f ft (%.2f PSI, %.2f L/min -> %.2f vs %.2f m3/(m2*h) Perry's ceramic trickle floor; full-film EPA MWR ~14.6-22.3) + %s.", tankLiters, tankElevFt, gravityHeadPSI, sprayFlowLPM, frugalFluxM3M2Hr, frugalPerrysMWR, manualPumpType)
 	if !hasOverheadTank {
 		waterSupplyClause = fmt.Sprintf("Dual ground-level brick sump pools (~360 L, 0 tower, 0 pumps) + 0.5\" surge-damped S-vane + flooded sump-level 60 psig ejector + 1.4 m co-current drenched trough + 2-stage ceramic sieve tray (~%d × 20L ground makeup buckets/hr).", jerrycansPerHr)
 	}
@@ -1935,9 +1983,10 @@ func buildLocalCeramicCOTSSummary(project StudioProject, design model.ScrubberDe
 		qLocal := float64(design.QuenchedGas.VolumetricFlow) * (pDesign / pAmb)
 		rhoLocal := float64(design.QuenchedGas.Density) * (pAmb / pDesign)
 		gMass := float64(design.QuenchedGas.MassFlow)
-		lMass := frugal.SprayFlowLPM / 60.0 // ~kg/s water
+		rhoLHot, muLHot, _ := thermo.LiquidWaterProperties(design.QuenchedGas.Temperature)
+		lMass := math.Max(0.05, (frugal.SprayFlowLPM/60.0)*(rhoLHot/1000.0))
 		vFlood := float64(design.PackedBed.FloodingVelocity)
-		if vf, err := scrubber.EckertFloodingVelocity(lMass, gMass, rhoLocal, float64(model.WaterDensity), 587.0, 0.001); err == nil && vf > 0 {
+		if vf, err := scrubber.FloodingVelocityWithBasis(lMass, gMass, rhoLocal, rhoLHot, 587.0, muLHot, design.Input.FloodingCorrelation); err == nil && vf > 0 {
 			vFlood = float64(vf)
 		}
 		if vFlood > 0 {

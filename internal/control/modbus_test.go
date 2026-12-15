@@ -312,8 +312,8 @@ func TestModbusHALReadSensorsAndApplyCommands(t *testing.T) {
 	slave := newMockModbusSlave(cfg.SlaveID)
 
 	// Populate nominal kiln scrubber sensor registers:
-	// DraftPa = -12.45 Pa -> signed int16(-1245) = 0xFB23
-	negDraft := int16(-1245)
+	// DraftPa = -12.5 Pa -> signed int16(-125) at default Scale 0.1 Pa/LSB
+	negDraft := int16(-125)
 	slave.inputRegs[0] = uint16(negDraft)
 	slave.inputRegs[1] = 18000 // 1800.0 F inlet
 	slave.inputRegs[2] = 1650  // 165.0 F outlet
@@ -336,10 +336,10 @@ func TestModbusHALReadSensorsAndApplyCommands(t *testing.T) {
 		t.Fatalf("ReadSensors: %v", err)
 	}
 
-	if math.Abs(float64(readings.DraftPa)-(-12.45)) > 1e-6 {
-		t.Fatalf("DraftPa = %.4f, want -12.45", readings.DraftPa)
+	if math.Abs(float64(readings.DraftPa)-(-12.5)) > 1e-6 {
+		t.Fatalf("DraftPa = %.4f, want -12.5", readings.DraftPa)
 	}
-	if math.Abs(readings.DraftInWC-model.Pascal(-12.45).InWC()) > 1e-6 {
+	if math.Abs(readings.DraftInWC-model.Pascal(-12.5).InWC()) > 1e-6 {
 		t.Fatalf("DraftInWC mismatch: got %.6f", readings.DraftInWC)
 	}
 	if math.Abs(readings.QuenchInletTemp.Fahrenheit()-1800.0) > 1e-4 {
@@ -539,7 +539,7 @@ func TestModbusHALFaultsLatchTripSensorFault(t *testing.T) {
 
 			slave := newMockModbusSlave(mbCfg.SlaveID)
 			// Nominal valid sensor registers (used once fault clears).
-			negDraft := int16(-1245)
+			negDraft := int16(-125)
 			slave.inputRegs[0] = uint16(negDraft)
 			slave.inputRegs[1] = 18000
 			slave.inputRegs[2] = 1650
@@ -615,7 +615,7 @@ func TestModbusHALDeenergizeToTripPolarity(t *testing.T) {
 	cfg := DefaultModbusConfig()
 	cfg.BypassCoilDeenergizeToTrip = true
 	slave := newMockModbusSlave(cfg.SlaveID)
-	negDraft := int16(-1245)
+	negDraft := int16(-125)
 	slave.inputRegs[0] = uint16(negDraft)
 	slave.inputRegs[1] = 18000
 	slave.inputRegs[2] = 1650
@@ -759,7 +759,7 @@ func (b *mockMultiModbusBus) Read(p []byte) (int, error) {
 func TestModbusMultiSlaveMixedTempUnitsParityAndTransientRetry(t *testing.T) {
 	bus := newMockMultiModbusBus(1, 2, 3)
 	// Slave 1: PLC analog I/O (Draft, WaterFlow, Valve, Coils) + °F Pt100 quench outlet
-	negDraft := int16(-1245)
+	negDraft := int16(-125)
 	bus.slaves[1].inputRegs[0] = uint16(negDraft)
 	bus.slaves[1].inputRegs[2] = 1840 // 184.0 F
 	bus.slaves[1].inputRegs[3] = 150  // 1.50 GPM
@@ -824,7 +824,7 @@ func TestModbusMultiSlaveMixedTempUnitsParityAndTransientRetry(t *testing.T) {
 
 func TestModbusFrozenDeviceTrips(t *testing.T) {
 	slave := newMockModbusSlave(1)
-	negDraft := int16(-1245)
+	negDraft := int16(-125)
 	slave.inputRegs[0] = uint16(negDraft)
 	slave.inputRegs[1] = 22000 // 2200.0 F
 	slave.inputRegs[2] = 1840  // 184.0 F

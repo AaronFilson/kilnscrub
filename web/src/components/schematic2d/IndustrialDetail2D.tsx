@@ -73,11 +73,21 @@ export function IndustrialDetail2D({
   const quenchOutF = kToF(design.quench.outlet_temp_k);
   const sealLegIn = isEductor
     ? Math.max(8, Math.ceil(arch.eductor.positive_pressure_inwc + 4))
-    : Math.max(26, Math.ceil(design.blower.total_static_pressure_in_wc + 6));
+    : Math.max(36, Math.ceil(design.blower.total_static_pressure_in_wc + 16));
+  const quenchHeaderGPM = Math.max(
+    design.quench.total_spray_water_gpm,
+    design.quench.spray_hardware?.header_capacity_gpm || 0
+  );
   const totalPumpGPM =
-    design.quench.total_spray_water_gpm +
+    quenchHeaderGPM +
     design.venturi.liquid_flow_gpm +
     design.packed_bed.recirculation_flow_gpm;
+  const hwSwitchGPM = design.quench.spray_hardware?.hardware_switch_gpm || 0;
+  const flowTripGPM =
+    hwSwitchGPM > 0
+      ? hwSwitchGPM
+      : design.quench.spray_hardware?.software_trip_gpm ||
+        Math.max(0.5, design.quench.evaporated_water_gpm * 1.15);
 
   // Reusable P&ID valve bow-tie symbol
   const Valve = ({
@@ -294,16 +304,18 @@ export function IndustrialDetail2D({
           strokeWidth="1.8"
           strokeDasharray="5 3"
         />
-        {/* Spring-return bypass damper blade (angled closed during normal run, springs OPEN on fault) */}
-        <line x1="100" y1="156" x2="126" y2="140" stroke="#fca5a5" strokeWidth="3" />
-        <circle cx="113" cy="148" r="3.5" fill="#ef4444" />
-        {/* Belimo spring-return actuator box */}
-        <rect x="134" y="138" width="22" height="18" rx="2" fill="#450a0a" stroke="#f87171" strokeWidth="1.3" />
-        <text x="145" y="150" textAnchor="middle" fill="#fecaca" fontSize="7" fontWeight="700" fontFamily="monospace">M</text>
-        <line x1="126" y1="148" x2="134" y2="148" stroke="#f87171" strokeWidth="1.5" />
+        {/* Hinged Refractory Top Dump Cap (NO HVAC butterfly blade inside 2,400°F flue!) + Cool Standoff Belimo Actuator */}
+        <line x1="94" y1="64" x2="132" y2="58" stroke="#fca5a5" strokeWidth="3.2" />
+        <circle cx="96" cy="64" r="3" fill="#ef4444" />
+        {/* Belimo spring-return actuator box mounted on >=12" cool thermal standoff */}
+        <rect x="142" y="138" width="22" height="18" rx="2" fill="#450a0a" stroke="#f87171" strokeWidth="1.3" />
+        <text x="153" y="150" textAnchor="middle" fill="#fecaca" fontSize="7" fontWeight="700" fontFamily="monospace">M</text>
+        <line x1="130" y1="147" x2="142" y2="147" stroke="#94a3b8" strokeWidth="1.4" strokeDasharray="3 2" />
+        <line x1="153" y1="138" x2="153" y2="62" stroke="#f87171" strokeWidth="1.2" strokeDasharray="3 2" />
+        <line x1="153" y1="62" x2="130" y2="60" stroke="#f87171" strokeWidth="1.2" />
 
-        <text x="113" y="56" textAnchor="middle" fill="#fca5a5" fontSize="8.5" fontWeight="700" fontFamily="monospace">
-          NFPA 211 AUX BYPASS
+        <text x="113" y="51" textAnchor="middle" fill="#fca5a5" fontSize="8.5" fontWeight="700" fontFamily="monospace">
+          NFPA 211 DUMP CAP
         </text>
         <text x="113" y="79" textAnchor="middle" fill="#fecaca" fontSize="7.5" fontFamily="monospace">
           FAIL-OPEN
@@ -337,7 +349,7 @@ export function IndustrialDetail2D({
               strokeWidth="2"
             />
             <text x="247" y="220" textAnchor="middle" fill="#7dd3fc" fontSize="7.5" fontWeight="700" fontFamily="monospace">
-              S1 WATER JACKET (P8)
+              S1 WATER JACKET ({hasCondHX ? "P10" : "P8"})
             </text>
             {/* ASME PRV symbol on left of jacket */}
             <polygon points="184,218 175,213 175,223" fill="#ef4444" />
@@ -617,14 +629,14 @@ export function IndustrialDetail2D({
       {/* STAGE 4: OVERHEAD DUCT -> BLOWER / DRIVE -> SILENCER -> COND HX   */}
       {/* ================================================================= */}
       {isEductor ? (
-        /* Eductor mode: clean vertical stack directly atop Stage 3 (NO downstream wet blower!) */
+        /* Eductor mode: clean vertical stack fed at base from Stage 3 top outlet (NO downstream wet blower!) */
         <g>
           <rect x="748" y="84" width="224" height="288" rx="6" fill="rgba(16, 33, 54, 0.55)" stroke="#1e3a5f" strokeDasharray="5 4" />
-          <path d="M 635 94 L 635 62 L 856 62 L 856 320" fill="none" stroke="#34d399" strokeWidth="16" opacity="0.16" />
-          <path d="M 635 94 L 635 62 L 856 62" fill="none" stroke="#34d399" strokeWidth="2.2" markerEnd="url(#arrClean)" />
+          <path d="M 635 94 L 635 66 L 788 66 L 788 338 L 838 338" fill="none" stroke="#34d399" strokeWidth="16" opacity="0.16" />
+          <path d="M 635 94 L 635 66 L 788 66 L 788 338 L 834 338" fill="none" stroke="#34d399" strokeWidth="2.2" markerEnd="url(#arrClean)" />
           {/* Vertical Outdoor Exhaust Stack */}
           <rect x="838" y="62" width="36" height="296" fill="#0f253c" stroke={hi("blower", "#38bdf8")} strokeWidth={hiW("blower", 2)} />
-          <line x1="856" y1="330" x2="856" y2="74" stroke="#34d399" strokeWidth="2.2" markerEnd="url(#arrClean)" />
+          <line x1="856" y1="340" x2="856" y2="74" stroke="#34d399" strokeWidth="2.2" markerEnd="url(#arrClean)" />
           <text x="856" y="384" textAnchor="middle" fill="#7dd3fc" fontSize="9.5" fontWeight="700" fontFamily="monospace">
             OUTDOOR STACK (NO WET FAN)
           </text>
@@ -793,8 +805,8 @@ export function IndustrialDetail2D({
           <text x="74" y="473" textAnchor="middle" fill="#bae6fd" fontSize="8" fontWeight="700" fontFamily="monospace">
             P1: POTABLE H₂O
           </text>
-          <text x="74" y="485" textAnchor="middle" fill="#7dd3fc" fontSize="7.2" fontFamily="monospace">
-            IPC 608 RPZ / 1&quot; GAP
+          <text x="74" y="485" textAnchor="middle" fill="#7dd3fc" fontSize="7.0" fontFamily="monospace">
+            ASME ≥1.5&quot; GAP / RPZ
           </text>
           <path d="M 122 475 L 256 475 L 256 490" fill="none" stroke="#38bdf8" strokeWidth="2.2" markerEnd="url(#arrGas)" />
           <Valve x={168} y={475} color="#38bdf8" label="P1" />
@@ -852,7 +864,7 @@ export function IndustrialDetail2D({
             P6: ≥{sealLegIn}&quot; BAROMETRIC SEAL LEG
           </text>
 
-          {/* P9: Ceramic/SiC Condenser Acidic Condensate Return (CPVC -> Alkaline Sump!) */}
+          {/* P8: Ceramic/SiC Condenser Acidic Condensate Return (CPVC -> Alkaline Sump!) */}
           {hasCondHX && (
             <g>
               <path
@@ -864,7 +876,7 @@ export function IndustrialDetail2D({
                 markerEnd="url(#arrClean)"
               />
               <text x="760" y="452" fill="#6ee7b7" fontSize="7.6" fontWeight="700" fontFamily="monospace">
-                P9: CPVC ACID CONDENSATE (pH 2.5–3.5 → NEUTRALIZE IN SUMP)
+                P8: CPVC ACID CONDENSATE (pH 2.5–3.5 → NEUTRALIZE IN SUMP)
               </text>
             </g>
           )}
@@ -894,7 +906,7 @@ export function IndustrialDetail2D({
           {/* Pressurized Discharge Header splitting cleanly into P3 (Quench), P4 (Venturi), P5 (Packed Bed) */}
           <path d="M 584 518 L 584 494 L 732 494" fill="none" stroke="#22d3ee" strokeWidth="2.6" />
 
-          {/* P3: Pressurized Quench Spray Supply -> Flow Switch (FS-103) -> Stage 1 Top Nozzles */}
+          {/* P3: Dedicated 60-80 PSI Quench Booster -> Flow Switch (FS-103) -> Stage 1 Top Nozzles */}
           <path
             d="M 584 494 L 584 422 L 174 422 L 174 142 L 214 142"
             fill="none"
@@ -902,9 +914,13 @@ export function IndustrialDetail2D({
             strokeWidth="2.2"
             markerEnd="url(#arrLiq)"
           />
+          <rect x="196" y="413" width="66" height="16" rx="3" fill="#0d2b3e" stroke="#22d3ee" strokeWidth="1.2" />
+          <text x="229" y="424" textAnchor="middle" fill="#bae6fd" fontSize="6.8" fontWeight="700" fontFamily="monospace">
+            65PSI BOOST
+          </text>
           <Valve x={174} y={294} vertical color="#22d3ee" label="P3" />
           <text x="170" y="138" textAnchor="end" fill="#7dd3fc" fontSize="7.5" fontWeight="700" fontFamily="monospace">
-            P3: {fmt(design.quench.total_spray_water_gpm, 2)} GPM
+            P3: {fmt(quenchHeaderGPM, 2)} GPM
           </text>
 
           {/* P4: Venturi Throat Opposed Spray Injection */}
@@ -966,7 +982,7 @@ export function IndustrialDetail2D({
             x={144}
             y={356}
             tag="FS-103"
-            sub={`${(design.quench.spray_hardware?.hardware_switch_gpm ?? Math.max(0.5, design.quench.evaporated_water_gpm * 1.15)).toFixed(2)}GPM`}
+            sub={`${flowTripGPM.toFixed(2)}GPM`}
             color="#f87171"
             tx={174}
             ty={356}
@@ -975,7 +991,7 @@ export function IndustrialDetail2D({
 
           {/* Dashed Red Hardwired Safety Signal Bus (TSH 200°F + FS-103 -> E3 Panel -> Belimo Bypass) */}
           <path
-            d="M 145 138 L 145 48 L 1094 48 L 1094 454"
+            d="M 153 138 L 153 48 L 1094 48 L 1094 454"
             fill="none"
             stroke="#ef4444"
             strokeWidth="1.4"
@@ -983,8 +999,7 @@ export function IndustrialDetail2D({
             markerStart="url(#arrSafe)"
           />
           <text x="530" y="45" textAnchor="middle" fill="#fca5a5" fontSize="7.5" fontWeight="700" fontFamily="monospace">
-            E3 HARDWIRED 24VDC NFPA 86 SAFETY LOOP (≥200°F OR &lt;
-            {(design.quench.spray_hardware?.hardware_switch_gpm ?? Math.max(0.5, design.quench.evaporated_water_gpm * 1.15)).toFixed(2)} GPM OR POWER LOSS → SPRING BYPASS OPEN + VFD STO)
+            E3 HARDWIRED 24VDC NFPA 86 SAFETY LOOP (≥200°F OR &lt;{flowTripGPM.toFixed(2)} GPM OR POWER LOSS → SPRING BYPASS OPEN + VFD STO)
           </text>
         </g>
       )}

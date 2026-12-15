@@ -104,14 +104,20 @@ func RadialBlowerStaticEfficiency(qOpM3S, totalSPPa, rhoOp, muOp, wheelDiamM, ra
 	}
 	omega := 2.0 * math.Pi * rpm / 60.0
 	uTip := omega * rActual
-	reR := math.Max(1.0e4, rhoOp*omega*rActual*rActual/muOp)
-	cmIV := 0.102 * math.Pow(blowerDiskGapRatioG, 0.1) * math.Pow(reR, -0.2)
-	cmIII := 0.080 * math.Pow(blowerDiskGapRatioG, -1.0/6.0) * math.Pow(reR, -0.25)
-	cm := math.Max(cmIII, cmIV)
+	reActual := math.Max(1.0e4, rhoOp*omega*rActual*rActual/muOp)
+	cmActual := math.Max(
+		0.080*math.Pow(blowerDiskGapRatioG, -1.0/6.0)*math.Pow(reActual, -0.25),
+		0.102*math.Pow(blowerDiskGapRatioG, 0.1)*math.Pow(reActual, -0.2),
+	)
+	reBEP := math.Max(1.0e4, rhoOp*omega*rBEP*rBEP/muOp)
+	cmBEP := math.Max(
+		0.080*math.Pow(blowerDiskGapRatioG, -1.0/6.0)*math.Pow(reBEP, -0.25),
+		0.102*math.Pow(blowerDiskGapRatioG, 0.1)*math.Pow(reBEP, -0.2),
+	)
 
-	// Two-face smooth enclosed disk friction P_df = 0.5 * C_M * rho * omega^3 * R^5 = 0.5 * C_M * rho * u_tip^3 * R^2.
-	pDiskActual := 0.5 * cm * rhoOp * uTip * uTip * uTip * rActual * rActual
-	pDiskBEP := 0.5 * cm * rhoOp * uTip * uTip * uTip * rBEP * rBEP
+	// Two-face smooth enclosed disk friction P_df = 0.5 * C_M(Re) * rho * omega^3 * R^5 = 0.5 * C_M(Re) * rho * u_tip^3 * R^2.
+	pDiskActual := 0.5 * cmActual * rhoOp * uTip * uTip * uTip * rActual * rActual
+	pDiskBEP := 0.5 * cmBEP * rhoOp * uTip * uTip * uTip * rBEP * rBEP
 	pHyd := pAir / blowerStaticEfficiency
 	pShaft := pHyd + blowerShroudWindageFac*math.Max(0.0, pDiskActual-pDiskBEP)
 	eta := pAir / pShaft
@@ -252,7 +258,7 @@ func SizeBlower(
 	if tAmb <= 200.0 {
 		tAmb = 293.15
 	}
-	rhoCold := ((pAmb * 0.028964) / (model.UniversalGasConst * tAmb)) * densityRatio
+	rhoCold := ((pAmb * model.DryAirMWKgPerMol) / (model.UniversalGasConst * tAmb)) * densityRatio
 	coldShaftHP := shaftHP * math.Max(1.0, rhoCold/math.Max(rhoOp, 0.20))
 	motorHP := selectStandardMotorHP(shaftHP)
 

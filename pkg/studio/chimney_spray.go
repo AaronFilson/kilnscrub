@@ -213,21 +213,23 @@ func dropletTerminalVelocityMS(dDropM, rhoG, muG float64) float64 {
 // tau_evap [s] of a water droplet of initial diameter dDropM [m] injected into hot flue gas at
 // temperature tGasK [K] (wet-bulb surface near tSatK [K]) with convective slip uRelMS [m/s]:
 //
-//	tau_evap = (rho_L * c_p,g * d_0^2) / (8 * k_g * Nu * ln(1 + B_T)) * (1 / convFactor)
-//	where B_T = c_p,g * (T_gas - T_sat) / h_fg,  Nu = 2 + 0.6 * Re_d^(1/2) * Pr^(1/3)
+//	d(d^2)/dt = - [4 * k_g * Nu / (rho_L * c_p,v)] * ln(1 + B_T)
+//	where B_T = c_p,v * (T_gas - T_sat) / h_fg,  Nu = 2 + 0.6 * Re_d^(1/2) * Pr^(1/3)
 func dropletD2EvapLifetimeSec(dDropM, tGasK, tSatK, uRelMS, rhoG, muG float64) float64 {
 	if dDropM <= 0 {
 		return 0
 	}
-	deltaT := math.Max(15.0, tGasK-tSatK)
+	deltaT := math.Max(2.0, tGasK-tSatK)
+	tFilmK := 0.5 * (tGasK + tSatK)
+	// Scale film thermal conductivity linearly between ~85 C humid quench (0.029 W/(m*K)) and ~450 C flue (0.052 W/(m*K)).
+	kG := 0.029 + 0.023*math.Max(0.0, math.Min(1.2, (tFilmK-358.0)/365.0))
 	const (
-		rhoL = 1000.0
-		cpG  = 1140.0    // J/(kg*K) film-average humid flue gas heat capacity
-		kG   = 0.052     // W/(m*K) film-average thermal conductivity (~350-550 C film)
+		rhoL = 969.0     // kg/m^3 hot liquid water at ~84 C saturation
+		cpV  = 2050.0    // J/(kg*K) water-vapor specific heat in Spalding B_T (S17/S25)
 		hfg  = 2310000.0 // J/kg latent heat of vaporization at ~78-84 C
 		prG  = 0.72
 	)
-	bT := (cpG * deltaT) / hfg
+	bT := (cpV * deltaT) / hfg
 	ln1pB := math.Log1p(bT)
 	if ln1pB <= 1e-6 {
 		ln1pB = 1e-6
@@ -237,9 +239,7 @@ func dropletD2EvapLifetimeSec(dDropM, tGasK, tSatK, uRelMS, rhoG, muG float64) f
 		reD = (rhoG * uRelMS * dDropM) / muG
 	}
 	nu := 2.0 + 0.6*math.Sqrt(reD)*math.Cbrt(prG)
-	// Classic d^2-law with Nu=2 stagnant limit scaled by Ranz-Marshall (Nu/2):
-	// d(d^2)/dt = - [4 * k_g * Nu / (rho_L * c_p,g)] * ln(1 + B_T)
-	kEvap := (4.0 * kG * nu / (rhoL * cpG)) * ln1pB
+	kEvap := (4.0 * kG * nu / (rhoL * cpV)) * ln1pB
 	return (dDropM * dDropM) / math.Max(kEvap, 1e-12)
 }
 
@@ -663,16 +663,15 @@ func evaluateChimneyTopSprayWithFlow(project StudioProject, design model.Scrubbe
 	// Exact first-principles spray momentum drag vs. down-flue overspray buoyancy collapse & brick spalling (ZERO magic constants!):
 	// 1. Direct aerodynamic droplet momentum flux in the 0.50x0.50 m box: dP_mom = m_dot_L * u_rel / A_box (~1-2 Pa = ~0.005 inWC, minor!).
 	// 2. Real kiln-yard draft & masonry killer: when ~20% of wide hollow-cone spray misses the rooftop catch pan and runs down
-	//    inside the 1550 F 9"x9" brick chimney liner, evaporating water chills the 4.8 m buoyant gas column by ~300 F,
-	//    destroying ~0.045-0.065 inWC of natural chimney buoyancy while thermally shocking & spalling hot firebrick/mortar!
+	//    inside the 1550 F 9"x9" brick chimney liner, evaporating water chills the 4.8 m buoyant gas column by ~300 F (166.67 K),
+	//    reducing natural chimney buoyancy (~0.007-0.012 inWC per 300 F chill, and much more on full wet quench) while thermally shocking & spalling hot firebrick/mortar!
 	natChimneyDraftInWC := round3(math.Max(0.055, math.Abs(design.Input.TargetKilnDraftInWC)+0.020))
 	sprayMomPa := (qLiqM3S * 1000.0 * uRelMS) / boxAreaM2
 	counterDragInWC := round3(sprayMomPa / model.PaPerInWC)
-	rhoAmb := (float64(pAmb) * 0.028964) / (model.UniversalGasConst * 283.15)
+	// 300 F column chill = 300 * 5/9 = 166.67 K (NOT 420 K!).
 	rhoHotCol := (float64(pAmb) * 0.0288) / (model.UniversalGasConst * chimneyInletK)
-	rhoChilledCol := (float64(pAmb) * 0.0278) / (model.UniversalGasConst * math.Max(450.0, chimneyInletK-420.0))
+	rhoChilledCol := (float64(pAmb) * 0.0278) / (model.UniversalGasConst * math.Max(450.0, chimneyInletK-166.67))
 	downFlueBuoyLossPa := model.StandardGravity * chimneyLiftM * math.Max(0.0, rhoChilledCol-rhoHotCol)
-	_ = rhoAmb
 	downFlueLossInWC := round3(downFlueBuoyLossPa / model.PaPerInWC)
 	draftNote := fmt.Sprintf(
 		"DOWN-FLUE SPILLOVER DRAFT COLLAPSE & BRICK SPALLING: Direct droplet aerodynamic drag in the wide 500×500 mm box is small (%.3f inWC = %.1f Pa), BUT overspray running down inside the %.0f F brick chimney chills the 4.8 m buoyant column (losing ~%.3f inWC of %.3f inWC natural draft -> firebox sluggishness/puff-backs) and thermally shocks/spalls hot firebrick & mortar joints!",
@@ -703,7 +702,8 @@ func evaluateChimneyTopSprayWithFlow(project StudioProject, design model.Scrubbe
 			// Twin-fluid air-atomized (25 um @ 40 PSI) or high-energy 100 m/s Venturi required to break hydrophobic f=0.25 Greenfield Gap!
 			// (Note: passive 70 m/s hydraulic Venturi generates ~109 um Nukiyama-Tanasawa drops -> ~22% on 0.3 um hydrophobic soot,
 			// whereas 25 um twin-fluid / 100 m/s high-energy throat + f=0.25 breaks >55-68% single-stage, or >82% w/ Stage 0 >750 C oxidation!)
-			mfpQ := gasMeanFreePathM(tSatK, float64(pAmb), muGQuenched)
+			// Use actual quenched-gas mean free path (accounts for ~55% H2O MW and site altitude).
+			mfpQ := scrubber.GasMeanFreePathM(design.QuenchedGas)
 			c03 := round1(scrubber.CalvertEfficiency(0.30e-6, muGQuenched, dUm*1e-6, vNozVert, rhoSmokeSoot, lg, 1000.0, scrubber.HydrophobicCalvertFactor, mfpQ) * 100.0)
 			c10 := round1(scrubber.CalvertEfficiency(1.0e-6, muGQuenched, dUm*1e-6, vNozVert, rhoSmokeSoot, lg, 1000.0, scrubber.HydrophobicCalvertFactor, mfpQ) * 100.0)
 			c25 := round1(scrubber.CalvertEfficiency(2.5e-6, muGQuenched, dUm*1e-6, vNozVert, rhoFlyAsh, lg, 1000.0, scrubber.DefaultCalvertFactor, mfpQ) * 100.0)

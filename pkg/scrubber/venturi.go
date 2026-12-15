@@ -45,7 +45,7 @@ func GasMeanFreePathM(gas model.GasComposition) float64 {
 	if mu <= 0 || rho <= 0 || p <= 0 || math.IsNaN(mu) || math.IsNaN(rho) || math.IsNaN(p) {
 		return DefaultMeanFreePathM
 	}
-	const jenningsCoeff = 1.2564716455196557 // sqrt(pi / 8) / 0.4987445
+	const jenningsCoeff = 1.2564691313042051 // sqrt(pi / 8) / 0.4987445
 	lam := jenningsCoeff * mu / math.Sqrt(rho*p)
 	if lam <= 1e-10 || lam > 1e-4 || math.IsNaN(lam) || math.IsInf(lam, 0) {
 		return DefaultMeanFreePathM
@@ -626,14 +626,17 @@ func SizeVenturi(
 	// wood-smoke mass peak is ~0.20-0.30 um aerodynamic diameter (~0.14-0.21 um physical Stokes diameter
 	// at 1800 kg/m^3); default central physical median is 0.30 um (aged/coagulated flue soot) while
 	// WoodSmokeCaptureKleemanLowEfficiency reports the aerodynamic-converted 0.25 um MOUDI lower bound.
+	// Invert MOUDI cascade-impactor aerodynamic diameters using standard ambient air MFP (66.4 nm)
+	// so the intrinsic physical soot diameter does not vary with kiln site altitude.
+	const ambientMOUDIMeanFreePathM = 66.4e-9
 	smokePhysDgM := 0.30e-6
 	if input.WoodSmokeAerodynamicMedianMicrons > 0 {
 		smokePhysDgM = AerodynamicToPhysicalDiameter(
 			float64(model.MicronsToMeters(input.WoodSmokeAerodynamicMedianMicrons)),
-			WoodSmokeSootDensityKgM3, mfp,
+			WoodSmokeSootDensityKgM3, ambientMOUDIMeanFreePathM,
 		)
 	}
-	kleemanLowPhysM := AerodynamicToPhysicalDiameter(0.25e-6, WoodSmokeSootDensityKgM3, mfp)
+	kleemanLowPhysM := AerodynamicToPhysicalDiameter(0.25e-6, WoodSmokeSootDensityKgM3, ambientMOUDIMeanFreePathM)
 
 	naclEffFn := func(dp float64) float64 {
 		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.NaClParticleDensity), coreLGRatio, rhoL, mfp)
@@ -649,8 +652,14 @@ func SizeVenturi(
 		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, float64(model.WoodAshParticleDensity), coreLGRatio, rhoL, mfp)
 	})
 	overallNaCl := logNormalOverallEfficiency(naclDgM, naclSigmaG, naclEffFn)
-	naclLow := logNormalOverallEfficiency(0.35e-6, naclSigmaG, naclEffFn)  // uncoagulated dry condensation nuclei
-	naclHigh := logNormalOverallEfficiency(0.85e-6, naclSigmaG, naclEffFn) // deliquesced / coagulated wet salt fume
+	// Deliquesced wet NaCl droplet (0.55 um dry crystal grown to 0.85 um by water uptake:
+	// volume ratio (0.85/0.55)^3 = 3.69x -> ~73% water -> composite density ~1290 kg/m^3).
+	volFracDry := math.Pow(0.55/0.85, 3.0)
+	rhoWetNaCl := volFracDry*float64(model.NaClParticleDensity) + (1.0-volFracDry)*rhoL
+	naclLow := logNormalOverallEfficiency(0.35e-6, naclSigmaG, naclEffFn) // uncoagulated dry condensation nuclei
+	naclHigh := logNormalOverallEfficiency(0.85e-6, naclSigmaG, func(dp float64) float64 {
+		return YungCalvertFiniteThroatEfficiency(dp, throatLen, muG, rhoG, dDropM, vThroat, rhoWetNaCl, coreLGRatio, rhoL, mfp)
+	}) // deliquesced wet salt-brine droplet bound
 	overallWoodSmoke := logNormalOverallEfficiency(smokePhysDgM, smokeSigmaG, smokeEffFn)
 	woodSmokeKleemanLow := logNormalOverallEfficiency(kleemanLowPhysM, smokeSigmaG, smokeEffFn)
 

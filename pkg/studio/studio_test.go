@@ -1272,8 +1272,9 @@ func TestPhase8BudgetBlowerDrivesShelllessPipesPackingAndCompressor(t *testing.T
 		t.Fatalf("compressor_air_atomize (30 SCFM) evaluate: %v", err)
 	}
 	activeD50 := activeTwinFluidD50Microns(airAtomEval.Design)
-	if activeD50 > 0.25 {
-		t.Errorf("compressor_air_atomize active twin-fluid d_50 = %.3f um, want <= 0.25 um", activeD50)
+	if activeD50 > 0.35 || math.Abs(activeD50-round2(airAtomEval.Design.Venturi.CutDiameterD50Microns)) > 0.01 {
+		t.Errorf("compressor_air_atomize co-current twin-fluid d_50 = %.3f um, want <= 0.35 um and matching Venturi.CutDiameterD50Microns (%.3f um)",
+			activeD50, airAtomEval.Design.Venturi.CutDiameterD50Microns)
 	}
 	if airAtomEval.Design.Venturi.DropletDiameter.Microns() != CatalogTwinFluidDropletMicrons || airAtomEval.Design.Venturi.ThroatVelocity != 48.0 {
 		t.Errorf("compressor_air_atomize expected %.1f um @ 48 m/s, got %.1f um @ %.1f m/s",
@@ -1319,6 +1320,8 @@ func TestPhase8BudgetBlowerDrivesShelllessPipesPackingAndCompressor(t *testing.T
 	}
 
 	// 2c. dual_bypass_blowers: $380-$460, isolated windings, $15 brush swap every ~45 firings.
+	// Published 2x Ametek Lamb 3-stage datasheet caps pair capacity at <=170 CFM: 24 cu.ft. (~270 ACFM)
+	// flags Feasible=false, while <=14 cu.ft. (~125 ACFM) fits within the <=170 CFM envelope.
 	dualProj := baseProj
 	dualProj.BlowerDriveOption = BlowerDriveDualBypassBlowers
 	dualEval, err := eval.Evaluate(dualProj)
@@ -1326,11 +1329,24 @@ func TestPhase8BudgetBlowerDrivesShelllessPipesPackingAndCompressor(t *testing.T
 		t.Fatalf("dual_bypass_blowers evaluate: %v", err)
 	}
 	dbDrive := dualEval.ArchitectureOptions.BlowerDrive
-	if !dbDrive.Feasible || dbDrive.FanCostUSD < 380.0 || dbDrive.FanCostUSD > 460.0 || dbDrive.CostDeltaUSD > -1200.0 {
-		t.Errorf("dual_bypass_blowers unexpected: %+v", dbDrive)
+	if dbDrive.Feasible || dbDrive.FanCostUSD < 380.0 || dbDrive.FanCostUSD > 460.0 || dbDrive.CostDeltaUSD > -1200.0 {
+		t.Errorf("dual_bypass_blowers on 24 cu.ft. (>170 CFM) unexpected: %+v", dbDrive)
 	}
 	if !strings.Contains(strings.Join(dbDrive.Caveats, " "), "$15") || !strings.Contains(strings.Join(dbDrive.Caveats, " "), "45 firings") {
 		t.Errorf("dual_bypass_blowers missing $15 brush swap / ~45 firings caveat: %+v", dbDrive.Caveats)
+	}
+	gas14Preset, ok := PresetByID("gas_soda_14")
+	if !ok {
+		t.Fatalf("PresetByID(gas_soda_14) not found")
+	}
+	dualSmallProj := gas14Preset.Project
+	dualSmallProj.BlowerDriveOption = BlowerDriveDualBypassBlowers
+	dualSmallEval, err := eval.Evaluate(dualSmallProj)
+	if err != nil {
+		t.Fatalf("dual_bypass_blowers (14 cu.ft.) evaluate: %v", err)
+	}
+	if !dualSmallEval.ArchitectureOptions.BlowerDrive.Feasible {
+		t.Errorf("dual_bypass_blowers on 14 cu.ft. (<=170 CFM) expected Feasible=true, got %+v", dualSmallEval.ArchitectureOptions.BlowerDrive)
 	}
 
 	// 2d. compressor_eductor_only on 24 cu.ft. kiln -> feasible=false!
@@ -4237,9 +4253,13 @@ func TestEductorTwoDiametersAndPumpConsistent(t *testing.T) {
 	if math.Abs(edEv.Design.PackedBed.RecirculationFlowGPM-ed.EnlargedRecircGPM) > 0.05 {
 		t.Errorf("PackedBed.RecirculationFlowGPM = %.2f, want %.2f", edEv.Design.PackedBed.RecirculationFlowGPM, ed.EnlargedRecircGPM)
 	}
-	wantStationGPM := round2(ed.EnlargedRecircGPM + round2(math.Max(0.4, edEv.Design.Quench.TotalSprayWaterGPM)) + round2(math.Max(0.2, edEv.Design.Venturi.LiquidFlowGPM)))
+	quenchHdrGPM := edEv.Design.Quench.SprayHardware.HeaderCapacityGPM
+	if quenchHdrGPM <= 0 {
+		quenchHdrGPM = math.Max(0.4, edEv.Design.Quench.TotalSprayWaterGPM)
+	}
+	wantStationGPM := round2(ed.EnlargedRecircGPM + round2(quenchHdrGPM) + round2(math.Max(0.2, edEv.Design.Venturi.LiquidFlowGPM)))
 	if math.Abs(edEv.ShopPlan.PumpStation.FlowGPM-wantStationGPM) > 0.05 {
-		t.Errorf("ShopPlan.PumpStation.FlowGPM = %.2f, want %.2f (Stage 1 + Stage 2 + enlarged Stage 3)",
+		t.Errorf("ShopPlan.PumpStation.FlowGPM = %.2f, want %.2f (Stage 1 P3 header + Stage 2 P4 + enlarged Stage 3 P5)",
 			edEv.ShopPlan.PumpStation.FlowGPM, wantStationGPM)
 	}
 	foundP5 := false

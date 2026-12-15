@@ -355,17 +355,19 @@ func TestExportDXF_StructureAndExactConeEntities(t *testing.T) {
 		t.Fatalf("expected at least 6 ARC entities for 3 cone developments, got %d", len(arcs))
 	}
 
+	// Frustum patterns unfold along the K=0.5 neutral axis (ID + t) matching rolled cylinders.
+	ventWallMM := float64(design.Venturi.WallThickness) * 1000.0
 	wantConv, err := cad.ComputeFrustumDevelopment(
-		float64(design.Venturi.InletDiameter)*1000.0,
-		float64(design.Venturi.ThroatDiameter)*1000.0,
+		float64(design.Venturi.InletDiameter)*1000.0+ventWallMM,
+		float64(design.Venturi.ThroatDiameter)*1000.0+ventWallMM,
 		float64(design.Venturi.ConvergingLength)*1000.0,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantDiv, err := cad.ComputeFrustumDevelopment(
-		float64(design.Venturi.ThroatDiameter)*1000.0,
-		float64(design.Venturi.OutletDiameter)*1000.0,
+		float64(design.Venturi.ThroatDiameter)*1000.0+ventWallMM,
+		float64(design.Venturi.OutletDiameter)*1000.0+ventWallMM,
 		float64(design.Venturi.DivergingLength)*1000.0,
 	)
 	if err != nil {
