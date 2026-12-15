@@ -88,9 +88,9 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 	const (
 		dumpTDSLimitGL      = 150.0 // g/L safe operating ceiling (well below 360 g/L NaCl saturation)
 		dumpSpecificGravity = 1.100 // 150 g/L NaCl at 20 C: rho_20 = 1.0978 g/cm^3 -> SG_20/20 = 1.100 (CRC Handbook 104th Ed.; 1.105 is 157.5 g/L)
-		hclMWKgPerMol       = 0.03646094
-		naclMWGPerMol       = 58.4428
-		nahco3MWGPerMol     = 84.0066
+		hclMWKgPerMol       = model.HClMWKgPerMol
+		naclMWGPerMol       = model.NaClMWKgPerMol * 1000.0
+		nahco3MWGPerMol     = model.NaHCO3MWKgPerMol * 1000.0
 	)
 
 	sumpGal := workingSumpVolumeGal(cots, design)
@@ -106,7 +106,7 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 
 	// HCl neutralized during active peak salting, plus SO2 neutralized across the full firing
 	// for solid sulfur-bearing fuels (coal, peat, ag-biomass).
-	const so2MWKgPerMol = 0.0640638
+	const so2MWKgPerMol = model.SO2MWKgPerMol
 	nHClRemovedMolS := design.QuenchedGas.MolarFlowMolPerSec * design.QuenchedGas.HCl * design.PackedBed.HClRemovalEfficiency
 	nSO2RemovedMolS := design.QuenchedGas.MolarFlowMolPerSec * design.QuenchedGas.SO2 * design.PackedBed.SO2RemovalEfficiency
 	hclNeutralizedKg := nHClRemovedMolS * hclMWKgPerMol * 3600.0 * saltingHrs
@@ -137,8 +137,13 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 
 	initialChargeLbs := 0.0
 	if bakingSodaLbs > 0 {
-		// Pre-charge sump to pH 8.0-8.5 (~35% of firing demand, min 2.5 lbs, capped by 0.12 lb/gal solubility comfort).
-		initialChargeLbs = round1(math.Max(2.5, math.Min(bakingSodaLbs*0.35, sumpGal*0.12)))
+		// Pre-charge sump to pH 8.0-8.5 (~35% of firing demand, min 2.5 lbs when total >= 2.5 lbs,
+		// capped at total firing demand & 0.12 lb/gal solubility comfort so initialCharge never exceeds bakingSodaLbs).
+		targetInit := math.Min(bakingSodaLbs*0.35, sumpGal*0.12)
+		if targetInit < 2.5 {
+			targetInit = math.Min(bakingSodaLbs, math.Min(2.5, sumpGal*0.12))
+		}
+		initialChargeLbs = round1(targetInit)
 	}
 
 	// Dissolved-solids TDS increase per firing [g/L]:
@@ -146,7 +151,7 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 	//   Condensable NaCl fume partitioned in the kiln (fFume) and captured in Stage 2 -> NaCl(aq)
 	//   SO2 + 2 NaHCO3 -> Na2SO3(aq) + H2O + 2 CO2(g)
 	// Plus 15% unreacted NaHCO3 buffer and soluble wood/coal/peat ash salts.
-	const na2so3MWGPerMol = 126.043
+	const na2so3MWGPerMol = model.Na2SO3MWKgPerMol * 1000.0
 	saltRateLbsHr := design.Input.EffectiveSaltRateLbsPerHr()
 	fHCl, fFume, _ := design.Input.EffectiveChlorineSplit()
 	capturedFumeMolS := 0.0
@@ -229,17 +234,19 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 	)
 	evapLiters := evapMakeupGal * litersPerUSGal
 	totalFiringWaterL := round1(recircMakeupGal * litersPerUSGal)
-	fitsSingle200L := evapLiters <= safeDrumDrawdownL && totalFiringWaterL <= refDrumLiters
+	// Mid-firing refills depend strictly on mid-firing evaporative drawdown vs 150 L usable heel
+	// (post-firing sump dump/refill occurs after cooldown, not mid-firing).
+	fitsSingle200L := evapLiters <= safeDrumDrawdownL
 	midFiringRefills := 0
 	refillIntervalHrs := 0.0
 	var drumRefillAlert string
 	if fitsSingle200L {
 		drumRefillAlert = fmt.Sprintf(
-			"SINGLE 200 L (55 GAL) DRUM SUFFICIENT (0 MID-FIRING REFILLS): Evaporates ~%.0f L (%.1f gal) over %.1f hrs (total budget ~%.0f L w/ sump amortization), preserving >=50 L pump-suction heel against cavitation.",
+			"SINGLE 200 L (55 GAL) DRUM SUFFICIENT (0 MID-FIRING REFILLS): Evaporates ~%.0f L (%.1f gal) over %.1f hrs (total budget ~%.0f L w/ post-firing sump amortization), preserving >=50 L pump-suction heel against cavitation.",
 			evapLiters, evapMakeupGalRounded, firingHrs, totalFiringWaterL,
 		)
 	} else {
-		excessL := math.Max(1.0, evapLiters-safeDrumDrawdownL)
+		excessL := evapLiters - safeDrumDrawdownL
 		midFiringRefills = int(math.Ceil(excessL / safeDrumDrawdownL))
 		if midFiringRefills < 1 {
 			midFiringRefills = 1
@@ -281,7 +288,7 @@ func BuildRecirculationPlan(project StudioProject, design model.ScrubberDesign, 
 		}
 	}
 	dumpTriggers = append(dumpTriggers,
-		"MANDATORY POTW PRETREATMENT & HEAVY-METAL RULE (40 CFR 403.5 & IPC 702.5): Cool <= 140 F (60 C), confirm pH 6.5–8.5, and DO NOT discharge untested salt/glaze/coal brine to a septic system or sanitary sewer without local POTW approval & dissolved heavy-metal (Cu, Cr, Co, Pb, Cd, Zn, Ba) / chloride assay (100 um filter bags remove 0% of dissolved metal chlorides!).",
+		"MANDATORY POTW PRETREATMENT & HEAVY-METAL RULE (40 CFR 403.5 federal floor pH >= 5.0; typical local POTW pH 6.5–8.5; IPC 702.5 drain <= 140 F): Cool <= 140 F (60 C), confirm pH 6.5–8.5, and DO NOT discharge untested salt/glaze/coal brine to a septic system or sanitary sewer without local POTW approval & dissolved heavy-metal (Cu, Cr, Co, Pb, Cd, Zn, Ba) / chloride assay (100 um filter bags remove 0% of dissolved metal chlorides!).",
 	)
 
 	var sackNote string

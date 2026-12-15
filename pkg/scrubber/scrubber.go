@@ -66,14 +66,14 @@ const (
 	biomassAgCombH2OPerMolC  = 0.68
 	biomassAgMoistH2OPerMolC = 0.181
 
-	sulfurMWKgPerMol = 0.032065
+	sulfurMWKgPerMol = model.SulfurMWKgPerMol
 
 	// Atmospheric air molar N2/O2 ratio (79% N2 / 21% O2).
 	airN2PerO2 = 0.79 / 0.21
 
 	// Salt volatilization stoichiometry: 2 NaCl + H2O + SiO2 -> Na2SiO3 + 2 HCl (1 mol HCl per mol NaCl).
-	naclMWKgPerMol = 0.0584428
-	hclMWKgPerMol  = 0.0364609
+	naclMWKgPerMol = model.NaClMWKgPerMol
+	hclMWKgPerMol  = model.HClMWKgPerMol
 )
 
 // StudioSaltKilnResearchNote summarizes the physical basis and uncertainty bounds of the studio
@@ -90,7 +90,10 @@ var refPeakDeltaTK = float64(model.FahrenheitToKelvin(2400.0)) - 293.15
 // For example, a 6 cu.ft. portable fast-fire wood kiln reaching Cone 10 (2381 F) in 3.0 hours burns
 // two wheelbarrows of wood (~3.31x higher hourly fuel & flue-gas rate than a 12-14 hr schedule).
 func FastFireThermalMultiplier(input model.DesignInput) float64 {
-	if input.FiringDurationHours <= 0 {
+	if math.IsNaN(input.FiringDurationHours) || math.IsInf(input.FiringDurationHours, 0) || input.FiringDurationHours <= 0 {
+		return 1.0
+	}
+	if math.IsNaN(input.PeakExitTempF) || math.IsInf(input.PeakExitTempF, 0) {
 		return 1.0
 	}
 	fuel := input.FuelType
@@ -102,7 +105,7 @@ func FastFireThermalMultiplier(input model.DesignInput) float64 {
 		refRampFPerHr = 210.0 // solid-fuel / wood studio ramp baseline
 	}
 	tAmbF := input.AmbientTempK.Fahrenheit()
-	if !math.IsNaN(tAmbF) && tAmbF < -40.0 || tAmbF > 140.0 {
+	if math.IsNaN(tAmbF) || math.IsInf(tAmbF, 0) || tAmbF < -40.0 || tAmbF > 140.0 {
 		tAmbF = 68.0
 	}
 	deltaTF := math.Max(300.0, input.PeakExitTempF-tAmbF)
@@ -111,7 +114,7 @@ func FastFireThermalMultiplier(input model.DesignInput) float64 {
 		return 1.0
 	}
 	mult := math.Pow(nominalHours/math.Max(input.FiringDurationHours, 1.0), 0.92)
-	if mult < 1.0 {
+	if math.IsNaN(mult) || mult < 1.0 {
 		return 1.0
 	}
 	if mult > 4.2 {
@@ -355,33 +358,35 @@ func (d *Designer) Design(input model.DesignInput) (model.ScrubberDesign, error)
 			packedRes.ColumnToPackingRatio, packedRes.ColumnDiameter.Inches(), packedRes.PackingDiameter.Inches(),
 			packedRes.HClOutletCentralPPM, packedRes.HClOutletPlus30PPM))
 	}
-	if quenchRes.TotalSprayWaterGPM < quenchRes.SprayHardware.SoftwareTripGPM*1.25 {
-		warnings = append(warnings, fmt.Sprintf("Nominal quench spray water (%.2f GPM) has thin margin above the %.2f GPM software low-flow interlock (header max %.2f GPM, mode=%s).",
-			quenchRes.TotalSprayWaterGPM, quenchRes.SprayHardware.SoftwareTripGPM, quenchRes.SprayHardware.HeaderCapacityGPM, quenchRes.SprayHardware.SprayMode))
+	if quenchRes.SprayHardware.FloorSprayGPM > 0 && quenchRes.SprayHardware.FloorSprayGPM < quenchRes.SprayHardware.SoftwareTripGPM*1.15 {
+		warnings = append(warnings, fmt.Sprintf("Controlled quench spray floor (%.2f GPM) has thin margin above the %.2f GPM software low-flow interlock (header max %.2f GPM, mode=%s).",
+			quenchRes.SprayHardware.FloorSprayGPM, quenchRes.SprayHardware.SoftwareTripGPM, quenchRes.SprayHardware.HeaderCapacityGPM, quenchRes.SprayHardware.SprayMode))
 	}
 	if packedRes.SO2InletPPM > 10.0 {
-		warnings = append(warnings, fmt.Sprintf("SULFUR / H2SO4 DEW POINT (%.0f ppm SO2 in -> %.0f ppm out, %.1f%% capture): ~1.5%% SO2->SO3 oxidation raises the sulfuric-acid dew point to ~%.0f F (vs 184 F water/HCl) — protect pre-quench flues with refractory masonry or ceramic coating and neutralize sulfite/bisulfite in an alkaline pH 7.5-8.5 sump.",
-			packedRes.SO2InletPPM, packedRes.SO2OutletPPM, packedRes.SO2RemovalEfficiency*100.0, packedRes.SulfurAcidDewPointF))
+		quenchTempF := quenchRes.OutletTemp.Fahrenheit()
+		warnings = append(warnings, fmt.Sprintf("SULFUR / H2SO4 DEW POINT (%.0f ppm SO2 in -> %.0f ppm out, %.1f%% capture): ~1.5%% SO2->SO3 oxidation raises the sulfuric-acid dew point to ~%.0f F (vs %.0f F water/HCl saturation) — protect pre-quench flues with refractory masonry or ceramic coating and neutralize sulfite/bisulfite in an alkaline pH 7.5-8.5 sump.",
+			packedRes.SO2InletPPM, packedRes.SO2OutletPPM, packedRes.SO2RemovalEfficiency*100.0, packedRes.SulfurAcidDewPointF, quenchTempF))
 		if input.SumpPHTarget < 7.5 {
-			warnings = append(warnings, fmt.Sprintf("SO2 LOW-PH EQUILIBRIUM PINCH WARNING (SumpPHTarget=%.1f < 7.5, Goldberg & Parker 1985): At ~184 F hot-sump conditions (H_SO2=0.213 M/atm, pKa2=7.54), bisulfite HSO3- exerts high equilibrium SO2 back-pressure below pH 7.2 (210+ ppmv at pH 6.0) — maintain sump pH >= 7.8-8.2 for effective SO2 scrubbing!",
-				input.SumpPHTarget))
+			yEqPH6 := ComputeSO2EquilibriumBackPressurePPM(float64(quenchedGas.Temperature), float64(quenchedGas.Pressure), 6.0, 0.20)
+			warnings = append(warnings, fmt.Sprintf("SO2 LOW-PH EQUILIBRIUM PINCH WARNING (SumpPHTarget=%.1f < 7.5, Goldberg & Parker 1985): At %.0f F hot-sump conditions, bisulfite HSO3- exerts high equilibrium SO2 back-pressure below pH 7.2 (~%.0f ppmv at pH 6.0, 0.20 M S(IV)) — maintain sump pH >= 7.8-8.2 for effective SO2 scrubbing!",
+				input.SumpPHTarget, quenchTempF, yEqPH6))
 		}
 	}
 	if model.IsSolidDirtyFuel(input.FuelType) {
 		warnings = append(warnings, fmt.Sprintf("TAR & HEAVY FLY-ASH FOULING GUARD (%s): Coal, peat/turf, and ag-biomass emit sticky phenolic/coal tars and 8-20%% fly ash that plug fine packing — install a hot (>750 C) secondary-air masonry smoke-burner/afterburner throat ahead of Stage 1 and skim tar/ash from Sump Pool #1.", input.FuelType))
 	}
 	if input.ExcessAirFraction <= 0.20 {
-		warnings = append(warnings, "REDUCTION CARBON MONOXIDE (CO) LIFE-SAFETY WARNING: Sub-stoichiometric reduction stages generate 10,000-50,000 ppm (1-5%) unburned CO (NIOSH IDLH = 1,200 ppm). Wet scrubbers absorb ~0% of insoluble CO while quenching exhaust to ~172-184 F (extinguishing chimney-top flame burnout and thermal plume buoyancy) — site strictly outdoors with vertical stack termination above rooflines, use >750 C pre-quench secondary-air oxidation outside heavy reduction waves, and operate calibrated CO alarms.")
+		warnings = append(warnings, "REDUCTION CARBON MONOXIDE (CO) LIFE-SAFETY WARNING: Sub-stoichiometric reduction stages generate 10,000-50,000 ppm (1-5%) unburned CO (NIOSH IDLH = 1,200 ppm). Wet scrubbers absorb ~0% of insoluble CO while quenching exhaust to ~165-184 F (extinguishing chimney-top flame burnout and thermal plume buoyancy) — site strictly outdoors with vertical stack termination above rooflines, use >750 C pre-quench secondary-air oxidation outside heavy reduction waves, and operate calibrated CO alarms.")
 	}
 	if input.PeakExitTempF > 1650.0 {
 		clearIDIn := ductDiam.Inches()
 		outerShellODIn := clearIDIn + 5.0
-		warnings = append(warnings, fmt.Sprintf("REFRACTORY HOT-DUCT CLEAR-ID REQUIREMENT (%.0f F INLET): Bare 14-ga 316L stainless loses structural strength and oxidizes rapidly above 1,600-1,700 F (melting ~2,500 F) — line the kiln-to-Stage-1 transition flue and bypass tee with >=2.5\" insulating firebrick (IFB) or castable refractory up to the wetted quench zone, maintaining >=%.1f\" CLEAR INSIDE BORE (requires >=%.1f\" outer steel casing OD; NEVER line 2.5\" refractory inside a %.1f\" pipe or the bore chokes and dP spikes >300x!).",
+		warnings = append(warnings, fmt.Sprintf("REFRACTORY HOT-DUCT CLEAR-ID REQUIREMENT (%.0f F INLET): Bare 14-ga 316L stainless loses structural strength and oxidizes rapidly above 1,600-1,700 F (solidus-liquidus 2,550-2,615 F) — line the kiln-to-Stage-1 transition flue and bypass tee with >=2.5\" insulating firebrick (IFB) or castable refractory up to the wetted quench zone, maintaining >=%.1f\" CLEAR INSIDE BORE (requires >=%.1f\" outer steel casing OD; NEVER line 2.5\" refractory inside a %.1f\" pipe or the bore chokes and dP spikes >300x!).",
 			input.PeakExitTempF, clearIDIn, outerShellODIn, clearIDIn))
 	}
 	if blowerRes.ColdStartupShaftPowerHP > blowerRes.RecommendedMotorHP {
-		warnings = append(warnings, fmt.Sprintf("COLD-AIR STARTUP DENSITY OVERLOAD GUARD: Cold dry ambient air at light-off requires %.2f BHP at full RPM (vs %.2f BHP on hot 184 F humid gas, %.2f HP motor) — limit VFD frequency <=75%% Hz (or throttle blast gate) until quench gas warms above 150 F.",
-			blowerRes.ColdStartupShaftPowerHP, blowerRes.ShaftPowerHP, blowerRes.RecommendedMotorHP))
+		warnings = append(warnings, fmt.Sprintf("COLD-AIR STARTUP DENSITY OVERLOAD GUARD: Cold dry ambient air at light-off requires %.2f BHP at full RPM (vs %.2f BHP on hot %.0f F humid gas, %.2f HP motor) — limit VFD frequency <=75%% Hz (or throttle blast gate) until quench gas warms above 150 F.",
+			blowerRes.ColdStartupShaftPowerHP, blowerRes.ShaftPowerHP, quenchRes.OutletTemp.Fahrenheit(), blowerRes.RecommendedMotorHP))
 	}
 
 	emissions := ComputeStackEmissionsSummary(input, quenchedGas, outletGas, venturiRes, packedRes)
@@ -485,9 +490,15 @@ func ComputeStackEmissionsSummary(
 
 	saltGramsPerHr := float64(model.LbsPerHrToKgPerSec(saltRateLbsHr)) * 3600.0 * 1000.0
 	saltMolsPerHr := saltGramsPerHr / (naclMWKgPerMol * 1000.0)
-	nGasInForPPM := outletGas.MolarFlowMolPerSec
+	// Use pre-absorption quenchedGas molar flow for inlet PPM and post-absorption outletGas
+	// molar flow for stack PPM so both match PackedBed.HClInletPPM and OutletGas.HCl*1e6.
+	nGasInForPPM := quenchedGas.MolarFlowMolPerSec
 	if nGasInForPPM <= 0 {
-		nGasInForPPM = quenchedGas.MolarFlowMolPerSec
+		nGasInForPPM = outletGas.MolarFlowMolPerSec
+	}
+	nGasOutForPPM := outletGas.MolarFlowMolPerSec
+	if nGasOutForPPM <= 0 {
+		nGasOutForPPM = nGasInForPPM
 	}
 
 	evalBound := func(label string, fHCl, fFume, fRet float64) model.SaltPartitionEmissionBound {
@@ -497,7 +508,7 @@ func ComputeStackEmissionsSummary(
 		if nGasInForPPM > 0 {
 			nHClMolS := (saltMolsPerHr * fHCl) / 3600.0
 			hclInPPM = (nHClMolS / nGasInForPPM) * 1e6
-			hclOutPPM = hclInPPM * (1.0 - hclRemovalEff)
+			hclOutPPM = (nHClMolS * (1.0 - hclRemovalEff) / nGasOutForPPM) * 1e6
 		}
 		if dscmPerHr > 0 {
 			hclMgDSCM = (hclStackGHr * 1000.0) / dscmPerHr

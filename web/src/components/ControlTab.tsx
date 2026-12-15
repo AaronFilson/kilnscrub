@@ -164,7 +164,7 @@ export function ControlTab({
   const minFlowGPM =
     config?.safety?.min_water_flow_m3_s && config.safety.min_water_flow_m3_s > 0
       ? config.safety.min_water_flow_m3_s * 15850.323141489
-      : 0.25;
+      : 0.67;
   const minSumpPH = config?.safety?.min_sump_ph ?? 6.5;
   const maxSumpPH = config?.safety?.max_sump_ph ?? 9.5;
   const roundedMaxTempF = Math.round(maxTempF * 100) / 100;
@@ -409,6 +409,11 @@ export function ControlTab({
                 }): Positive kiln pressure keeps ID Blower VFD running (${fmt((status.commands.blower_vfd ?? 0) * 100, 0)}%) — fan never trips off on positive kiln pressure.`
               : `Aligned hardwired + software CPVC cutoff: ${fmt(maxTempF, 0)}°F · Min quench flow: ${fmt(minFlowGPM, 2)} GPM · De-energize-to-trip fail-safe polarity active.`}
         </div>
+        {status?.latch_persist_error && (
+          <div style={{ marginTop: 6, color: "#fca5a5", fontSize: 12, fontWeight: 600 }}>
+            ⚠ Interlock Latch Persistence Error: {status.latch_persist_error} (trip state may not survive daemon restart!)
+          </div>
+        )}
         {errorMsg && (
           <div style={{ marginTop: 6, color: "#fca5a5", fontSize: 12 }}>
             Error: {errorMsg}
@@ -437,7 +442,7 @@ export function ControlTab({
           <div className="kpi-card" style={{ ["--kpi-accent" as string]: "var(--accent-packed)" }}>
             <div className="kpi-label">Sump pH</div>
             <div className="kpi-value">{fmt(status.readings.sump_ph, 2)}</div>
-            <div className="kpi-sub">Target band: {fmt(minSumpPH, 1)} – {fmt(maxSumpPH, 1)}</div>
+            <div className="kpi-sub">Alarm bounds: {fmt(minSumpPH, 1)} – {fmt(maxSumpPH, 1)} (target 7.5–8.5)</div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label">VFD / Spray Valve</div>

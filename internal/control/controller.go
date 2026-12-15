@@ -500,8 +500,12 @@ func (c *Controller) ResetInterlock() error {
 	c.status.Commands.TripReason = model.TripNone
 	if c.phWarning {
 		c.status.State = StateWarning
+		c.status.WarningReason = model.WarnSumpPH
+		c.status.WarningReasons = []string{model.WarnSumpPH}
 	} else {
 		c.status.State = StateNormal
+		c.status.WarningReason = ""
+		c.status.WarningReasons = nil
 	}
 	return nil
 }
@@ -568,6 +572,9 @@ func (c *Controller) SetSetpoints(targetDraftInWC *float64, quenchSetpointF *flo
 		return c.cfg, fmt.Errorf("invalid setpoint update: %w", err)
 	}
 	c.cfg = next
+	if quenchSetpointF != nil {
+		c.quenchBias = computeQuenchBias(next)
+	}
 	return c.cfg, nil
 }
 

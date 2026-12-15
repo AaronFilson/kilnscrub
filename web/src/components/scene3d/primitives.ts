@@ -344,54 +344,65 @@ export function addBypassDamperTee(
   addBoltedFlange(g, 0, ductR * 1.05, 0, "y", riserR, matFlange, matBolt, matGasket, 8);
   addBoltedFlange(g, 0, riserH, 0, "y", riserR, matFlange, matBolt, matGasket, 8);
 
-  // Conical weather rain cap on standoffs
-  const cap = new THREE.Mesh(
-    new THREE.ConeGeometry(riserR * 1.48, 0.09, 20),
+  // Hinged Refractory Top Dump Cap (ACGIH VS-99-01: NO conical furnace rain cap;
+  // Olsen / NFPA 211: NO sheet-metal butterfly blade inside 2,400 F flue — dump cap sits
+  // atop the riser and springs OPEN on power loss / 200 F trip via external cool Belimo linkage!)
+  const capGroup = new THREE.Group();
+  capGroup.position.set(-riserR * 1.05, riserH + 0.025, 0);
+  capGroup.rotation.z = 0.12; // slightly cracked visually to show hinged lid geometry
+  const dumpCap = new THREE.Mesh(
+    new THREE.CylinderGeometry(riserR * 1.16, riserR * 1.18, 0.038, 24),
     matFlange
   );
-  cap.position.y = riserH + 0.14;
-  g.add(cap);
-  for (const ang of [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3]) {
-    const leg = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.006, 0.006, 0.11, 6),
-      matBolt
-    );
-    leg.position.set(Math.cos(ang) * riserR * 0.9, riserH + 0.055, Math.sin(ang) * riserR * 0.9);
-    g.add(leg);
-  }
-
-  // Internal butterfly damper blade (closed in normal scrub mode, fails OPEN on 200°F trip)
-  const blade = new THREE.Mesh(
-    new THREE.CylinderGeometry(riserR * 0.88, riserR * 0.88, 0.012, 20),
+  dumpCap.position.set(riserR * 1.05, 0, 0);
+  capGroup.add(dumpCap);
+  const hingePin = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.012, 0.012, riserR * 0.7, 10),
+    matDark
+  );
+  hingePin.rotation.x = Math.PI / 2;
+  capGroup.add(hingePin);
+  // External counterweight arm on hinge side
+  const cwArm = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008, 0.008, 0.22, 8),
+    matDark
+  );
+  cwArm.rotation.z = Math.PI / 2.2;
+  cwArm.position.set(-0.10, 0.02, 0);
+  capGroup.add(cwArm);
+  const weight = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.026, 0.026, 0.036, 12),
     matSafetyRed
   );
-  blade.position.y = ductR * 1.65;
-  blade.rotation.z = 0.16;
-  g.add(blade);
+  weight.rotation.x = Math.PI / 2;
+  weight.position.set(-0.20, 0.04, 0);
+  capGroup.add(weight);
+  g.add(capGroup);
 
-  // External 24VDC spring-return fail-open actuator box + red counterweight lever
+  // External cool-zone 24VDC Belimo spring-return actuator on >=12" (0.31 m) thermal standoff bracket
+  const standoffZ = riserR + 0.31;
+  const standoffArm = new THREE.Mesh(
+    new THREE.BoxGeometry(0.04, 0.03, 0.31),
+    matDark
+  );
+  standoffArm.position.set(0, ductR * 1.55, riserR + 0.155);
+  g.add(standoffArm);
+
   const actBox = new THREE.Mesh(
     new THREE.BoxGeometry(0.09, 0.11, 0.08),
     matSafetyRed
   );
-  actBox.position.set(0, ductR * 1.65, riserR + 0.06);
+  actBox.position.set(0, ductR * 1.55, standoffZ + 0.04);
   g.add(actBox);
 
-  const lever = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.008, 0.008, 0.18, 8),
-    matDark
+  // Stainless pull-cable / linkage rod from cool actuator up to dump-cap hinge lever
+  const linkH = Math.max(0.15, riserH - ductR * 1.55);
+  const linkRod = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.005, 0.005, linkH, 8),
+    matBolt
   );
-  lever.rotation.z = Math.PI / 3;
-  lever.position.set(0.07, ductR * 1.65 + 0.03, riserR + 0.105);
-  g.add(lever);
-
-  const weight = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.024, 0.024, 0.032, 12),
-    matSafetyRed
-  );
-  weight.rotation.x = Math.PI / 2;
-  weight.position.set(0.14, ductR * 1.65 + 0.065, riserR + 0.105);
-  g.add(weight);
+  linkRod.position.set(0, ductR * 1.55 + linkH * 0.5, standoffZ);
+  g.add(linkRod);
 
   parent.add(g);
   return g;

@@ -503,8 +503,8 @@ func (e *Exporter) ExportSTL(design model.ScrubberDesign) ([]byte, error) {
 	}
 	mesh.addCylinder(vec3{xPacked, 0, sumpH}, vec3{xPacked, 0, zColTop}, colR, stlSegments)
 
-	// Mid-column bolted service flange between packing zone and demister section.
-	zDemisterBase := clamp(zColTop-demisterH-0.15*colH, sumpH+0.4*packH, zColTop-2.0*colFlangeT)
+	// Mid-column bolted service flange between packing zone and demister section (matches DXF datum colH - 250 mm - demisterH).
+	zDemisterBase := clamp(zColTop-250.0-demisterH, sumpH+0.4*packH, zColTop-2.0*colFlangeT)
 	if zDemisterBase > sumpH+2.0*colFlangeT && zDemisterBase < zColTop-2.0*colFlangeT {
 		mesh.addFlangeRing(vec3{xPacked, 0, zDemisterBase}, vec3{0, 0, 1}, colFlangeOD, colFlangeT, stlSegments)
 	}
@@ -537,8 +537,17 @@ func (e *Exporter) ExportSTL(design model.ScrubberDesign) ([]byte, error) {
 	mesh.addPipeElbow(vec3{xHorizEnd, 0, zOverhead}, vec3{1, 0, 0}, vec3{0, 0, -1}, stackR, bendR, 10, stlSegments)
 	zDropTop := zOverhead - bendR
 	ySuctionOffset := -(0.5*blowerW + stackR + 60.0)
-	// Offset drop into suction plenum aligned with blower -Y suction eye.
-	mesh.addCylinder(vec3{xBlower, 0, zDropTop}, vec3{xBlower, ySuctionOffset, zBlowerCenter}, stackR, stlSegments)
+	// Cleanly elbowed vertical drop -> horizontal -Y offset -> vertical drop -> 90-deg turn into +Y blower suction eye.
+	if zDropTop > zBlowerCenter+2.0*bendR {
+		zTurnY := zBlowerCenter + bendR
+		mesh.addCylinder(vec3{xBlower, 0, zDropTop}, vec3{xBlower, 0, zTurnY}, stackR, stlSegments)
+		mesh.addPipeElbow(vec3{xBlower, 0, zTurnY}, vec3{0, 0, -1}, vec3{0, -1, 0}, stackR, bendR, 10, stlSegments)
+		if math.Abs(ySuctionOffset) > bendR+5.0 {
+			mesh.addCylinder(vec3{xBlower, -bendR, zBlowerCenter}, vec3{xBlower, ySuctionOffset, zBlowerCenter}, stackR, stlSegments)
+		}
+	} else {
+		mesh.addCylinder(vec3{xBlower, 0, zDropTop}, vec3{xBlower, ySuctionOffset, zBlowerCenter}, stackR, stlSegments)
+	}
 	// Suction inlet collar entering blower housing along +Y.
 	mesh.addCylinder(vec3{xBlower, ySuctionOffset, zBlowerCenter}, vec3{xBlower, -0.5 * blowerW, zBlowerCenter}, stackR, stlSegments)
 	mesh.addFlangeRing(vec3{xBlower, -0.5*blowerW - 0.35*stackR, zBlowerCenter}, vec3{0, 1, 0}, g.flangeStack.OD*toMM, g.flangeStack.Thickness*toMM, stlSegments)
@@ -565,21 +574,26 @@ func (e *Exporter) ExportSTL(design model.ScrubberDesign) ([]byte, error) {
 		pedH,
 	)
 
-	// Tangential rectangular outlet transition rising vertically (+Z) from outer scroll +X edge.
-	outWidthX := math.Max(100.0, scrollREnd-scrollRStart+0.35*wheelD)
+	// Tangential rectangular outlet transition rising vertically (+Z) from outer scroll +X cutoff tongue,
+	// keeping inner -X wall strictly outside the impeller (0.50*wheelD) and round stack base within the flange.
+	outWidthX := math.Max(90.0, scrollREnd-scrollRStart+0.04*wheelD)
 	outDepthY := 0.90 * blowerW
 	outHeightZ := math.Max(220.0, 0.85*wheelD)
 	xOutlet := xBlower + scrollREnd - 0.5*outWidthX
 	zOutletBase := zBlowerCenter
 	mesh.addBox(vec3{xOutlet, 0, zOutletBase + 0.5*outHeightZ}, outWidthX, outDepthY, outHeightZ)
 	// Rectangular discharge flange at top of outlet transition.
-	mesh.addBox(vec3{xOutlet, 0, zOutletBase + outHeightZ + 12.0}, outWidthX+60.0, outDepthY+60.0, 24.0)
-	// Short round discharge stack transition above outlet flange.
-	outStackR := math.Max(0.85*stackR, 0.38*math.Min(outWidthX, outDepthY))
+	flangeW := outWidthX + 60.0
+	flangeD := outDepthY + 60.0
+	mesh.addBox(vec3{xOutlet, 0, zOutletBase + outHeightZ + 12.0}, flangeW, flangeD, 24.0)
+	// Short round discharge stack transition seated cleanly inside the rectangular discharge flange.
+	maxBaseR := 0.46 * math.Min(flangeW, flangeD)
+	outStackR := math.Min(maxBaseR/1.12, math.Max(0.70*stackR, 0.38*math.Min(outWidthX, outDepthY)))
+	outBaseR := math.Min(maxBaseR, 1.12*outStackR)
 	mesh.addFrustum(
 		vec3{xOutlet, 0, zOutletBase + outHeightZ + 24.0},
 		vec3{xOutlet, 0, zOutletBase + outHeightZ + 24.0 + 0.5*outHeightZ},
-		1.15*outStackR,
+		outBaseR,
 		outStackR,
 		stlSegments,
 		true,

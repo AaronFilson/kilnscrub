@@ -276,12 +276,16 @@ func ansi150FlangeNote(nomIn float64) string {
 		return `ANSI/ASME B16.5 Class 150 16" lap-joint flange: 23.50" OD, 16× 1" studs on 21.25" BCD`
 	case nomIn <= 18.5:
 		return `ANSI/ASME B16.5 Class 150 18" lap-joint flange: 25.00" OD, 16× 1-1/8" studs on 22.75" BCD`
-	default:
+	case nomIn <= 20.5:
+		return `ANSI/ASME B16.5 Class 150 20" lap-joint flange: 27.50" OD, 20× 1-1/8" studs on 25.00" BCD`
+	case nomIn <= 24.5:
 		return `ANSI/ASME B16.5 Class 150 24" lap-joint flange: 32.00" OD, 20× 1-1/4" studs on 29.50" BCD`
+	default:
+		return `ANSI/ASME B16.47 Series A Class 150 30" flange: 38.75" OD, 28× 1-1/4" studs on 36.00" BCD`
 	}
 }
 
-// ansi150FlangeOD returns the ASME B16.5 Class 150 flange outside diameter in inches.
+// ansi150FlangeOD returns the ASME B16.5 / B16.47 Class 150 flange outside diameter in inches.
 func ansi150FlangeOD(nomIn float64) float64 {
 	switch {
 	case nomIn <= 6.5:
@@ -302,8 +306,10 @@ func ansi150FlangeOD(nomIn float64) float64 {
 		return 27.5
 	case nomIn <= 24.5:
 		return 32.0
+	case nomIn <= 30.5:
+		return 38.75
 	default:
-		return round1(nomIn + 7.5)
+		return round1(nomIn + 8.75)
 	}
 }
 
@@ -317,8 +323,14 @@ func breakerAndGaugeForAmps(amps float64) (breaker int, gauge string) {
 		return 40, "8 AWG THHN/THWN-2 Copper"
 	case amps <= 50.0:
 		return 50, "6 AWG THHN/THWN-2 Copper"
+	case amps <= 60.0:
+		return 60, "6 AWG THHN/THWN-2 Copper"
+	case amps <= 70.0:
+		return 70, "4 AWG THHN/THWN-2 Copper"
+	case amps <= 80.0:
+		return 80, "3 AWG THHN/THWN-2 Copper"
 	default:
-		return 60, "4 AWG THHN/THWN-2 Copper"
+		return 100, "2 AWG THHN/THWN-2 Copper"
 	}
 }
 
@@ -336,36 +348,46 @@ func buildElectricalSchedule(
 		panelDest = "UL 508A NEMA 4X Pre-Wired Panel (Through-Door Disconnect)"
 	}
 
-	// E2 blower destination adapts to eductor & blower drive selection.
-	blowerTo := fmt.Sprintf("Stage 4 Radial Blower Motor (%.2g HP)", arch.BlowerDrive.MotorHP)
+	// E2 blower destination adapts to eductor & blower drive selection (NEC 430.22 motor lead ampacity >=125% FLC).
+	blowerHP := arch.BlowerDrive.MotorHP
+	if arch.Eductor.Enabled && p.BlowerDriveOption == BlowerDriveIndustrialRadialVFD && arch.Eductor.DryFanMotorHP > 0 {
+		blowerHP = arch.Eductor.DryFanMotorHP
+	}
+	blowerTo := fmt.Sprintf("Stage 4 Radial Blower Motor (%.2g HP)", blowerHP)
 	blowerConduit := `3/4" LFMC Wet-Location (Shielded VFD Cable)`
 	blowerWire := "14/4 AWG Shielded VFD Cable (3-Ph + Ground)"
-	if arch.BlowerDrive.MotorHP >= 3.0 {
+	switch {
+	case blowerHP >= 10.0:
+		blowerWire = "8/4 AWG Shielded VFD Cable (3-Ph + Ground)"
+	case blowerHP >= 7.5:
+		blowerWire = "10/4 AWG Shielded VFD Cable (3-Ph + Ground)"
+	case blowerHP >= 3.0:
 		blowerWire = "12/4 AWG Shielded VFD Cable (3-Ph + Ground)"
 	}
-	blowerAmps := round1(math.Max(2.2, arch.BlowerDrive.MotorHP*3.6))
+	blowerAmps := round1(math.Max(2.2, blowerHP*3.6))
 	blowerVolts := 230
-	if urban.Electrical.RequiredVoltage == 120 && arch.BlowerDrive.MotorHP <= 0.5 {
+	if urban.Electrical.RequiredVoltage == 120 && blowerHP <= 0.5 {
 		blowerVolts = 230 // GS21-10P5 outputs 230V 3-phase to 3-phase motor from 120V 1-ph input
 	}
 	blowerNotes := "Run shielded VFD motor cable in dedicated metallic/LFMC conduit >=12\" away from sensor & 24VDC control wiring to prevent EMI."
 	switch {
 	case arch.Eductor.Enabled && p.BlowerDriveOption == BlowerDriveIndustrialRadialVFD:
-		blowerTo = fmt.Sprintf("Dry-Air Eductor Motive Blower Motor (%.2g HP)", arch.Eductor.DryFanMotorHP)
-		blowerAmps = round1(math.Max(2.8, arch.Eductor.DryFanMotorHP*3.6))
+		blowerTo = fmt.Sprintf("Dry-Air Eductor Motive Blower Motor (%.2g HP)", blowerHP)
+		blowerAmps = round1(math.Max(2.8, blowerHP*3.6))
 		blowerNotes = "Dry ambient motive fan mounted upstream of vertical downflow eductor; shielded VFD cable separated >=12\" from sensor leads."
 	case p.BlowerDriveOption == BlowerDriveDualBypassBlowers:
 		blowerTo = "2× Parallel Ametek Lamb 3-Stage Tangential Bypass Blowers"
 		blowerVolts = arch.BlowerDrive.Voltage
-		blowerAmps = round1(math.Max(8.0, arch.BlowerDrive.MotorHP*6.5))
-		blowerWire = "12 AWG THHN/THWN-2 Copper (Staged Relay Feed)"
-		blowerNotes = "Dedicated staging relay feed to dual parallel tangential bypass blowers; keep tangential motor cooling vents clear."
+		blowerAmps = round1(math.Max(8.0, blowerHP*6.5))
+		_, dualGauge := breakerAndGaugeForAmps(blowerAmps * 1.25)
+		blowerWire = dualGauge + " (Staged Relay Feed)"
+		blowerNotes = "Dedicated staging relay feed to dual parallel tangential bypass blowers (split onto two 120V 20A circuits if 120V >16A); keep tangential motor cooling vents clear."
 	case p.BlowerDriveOption == BlowerDriveRegenSideChannel:
-		blowerTo = fmt.Sprintf("Side-Channel Regenerative Ring Blower (%.2g HP)", arch.BlowerDrive.MotorHP)
+		blowerTo = fmt.Sprintf("Side-Channel Regenerative Ring Blower (%.2g HP)", blowerHP)
 		blowerNotes = "High-static ring blower feed; maintain bleed/relief blast gate and motor overload protection."
 	case p.BlowerDriveOption == BlowerDriveCompressorAirAtomize:
-		blowerTo = fmt.Sprintf("Medium-Pressure Air-Atomized Radial Blower (%.2g HP)", arch.BlowerDrive.MotorHP)
-		blowerNotes = "Lower-static radial blower enabled by 25 um twin-fluid air-atomizing nozzle; shielded VFD cable in dedicated LFMC."
+		blowerTo = fmt.Sprintf("Medium-Pressure Air-Atomized Radial Blower (%.2g HP)", blowerHP)
+		blowerNotes = "Lower-static radial blower enabled by ~80 um co-current twin-fluid air-atomizing nozzle; shielded VFD cable in dedicated LFMC."
 	case p.BlowerDriveOption == BlowerDriveCompressorEductor:
 		blowerTo = "Existing Shop Air Compressor Feed (No Stage 4 Blower Motor)"
 		blowerVolts = arch.BlowerDrive.Voltage
@@ -402,13 +424,17 @@ func buildElectricalSchedule(
 		safetyNotes = "Independent FM/UL-listed NFPA 86 1/16-DIN 200 F excess-temperature limit controller + hardwired 24VDC de-energize-to-trip safety relay drives spring-return fail-open bypass damper (+ linked fail-closed Stage 1 isolation), VFD Safe-Torque-Off, and pilot stack light/alarm horn."
 	}
 
-	pumpAmps := 3.0
-	pumpTo := "Stage 3 Magnetic-Drive Recirculation Pump"
-	pumpNotes := "Dedicated 120V GFCI circuit for flooded-suction sealless mag-drive pump; mount weatherproof GFCI receptacle or hardwire in LFMC."
+	aux120From := panelDest
+	if urban.Electrical.RequiredVoltage >= 230 {
+		aux120From = "Studio 120V GFCI Sub-Feed (or Split-Phase Neutral / Control Transformer in " + panelDest + ")"
+	}
+	pumpAmps := 4.5
+	pumpTo := "Stage 3 Magnetic-Drive Recirculation Pump + Stage 1 60-80 PSI Quench Booster Pump"
+	pumpNotes := "Dedicated 120V GFCI circuit for flooded-suction sealless mag-drive pump & 60-80 PSI quench atomization booster; mount weatherproof GFCI receptacle or hardwire in LFMC."
 	if !p.SharedBaffledSump {
-		pumpAmps = 5.5
-		pumpTo = "Dual Sump Magnetic-Drive Recirculation Pumps (2×)"
-		pumpNotes = "Feeds both dedicated ash-settling and absorber mag-drive pumps on 120V GFCI protection."
+		pumpAmps = 7.0
+		pumpTo = "Dual Sump Magnetic-Drive Recirculation Pumps (2×) + Stage 1 60-80 PSI Quench Booster"
+		pumpNotes = "Feeds both dedicated ash-settling and absorber mag-drive pumps plus Stage 1 quench booster on 120V GFCI protection."
 	}
 
 	sensorLabel := "Sensor & Modbus RS-485 Shielded Instrumentation Loop"
@@ -470,8 +496,8 @@ func buildElectricalSchedule(
 		},
 		{
 			ID:           "E4",
-			Label:        "Recirculation Pump 120V GFCI Circuit",
-			From:         panelDest,
+			Label:        "Recirculation & Quench Booster Pumps 120V GFCI Circuit",
+			From:         aux120From,
 			To:           pumpTo,
 			Voltage:      120,
 			Amps:         pumpAmps,
@@ -508,7 +534,7 @@ func buildElectricalSchedule(
 		circuits = append(circuits, ElectricalCircuit{
 			ID:           "E6",
 			Label:        fmt.Sprintf("Plume Dilution Squirrel-Cage Fan (%.0f CFM, 120V)", cfm),
-			From:         panelDest,
+			From:         aux120From,
 			To:           fmt.Sprintf(`Downstream %.0f CFM Plume Diluter Fan + %.0f" HV Cone`, cfm, coneIn),
 			Voltage:      120,
 			Amps:         dilAmps,
@@ -523,23 +549,41 @@ func buildElectricalSchedule(
 
 	if isDeluxe && p.DeluxeCondensingReclaimer {
 		eco := computeDeluxeEcoPhysics(p, design)
-		recBreaker := 15
-		if eco.condAmps240V > 12.0 {
-			recBreaker = 20
+		if eco.condKW > 0 {
+			recBreaker := 15
+			if eco.condAmps240V > 12.0 {
+				recBreaker = 20
+			}
+			circuits = append(circuits, ElectricalCircuit{
+				ID:           "E7",
+				Label:        fmt.Sprintf("Outdoor Fin-Fan Dry-Cooler & Reclaimer Glycol Circulator (%.2f kW, 240V)", eco.condParasiticKW),
+				From:         panelDest,
+				To:           fmt.Sprintf("Outdoor %.0f CFM EC Dry-Cooler Fans + %.1f GPM Hydronic Glycol Pump", eco.dryCoolerCFM, eco.condCoolantGPM),
+				Voltage:      240,
+				Amps:         eco.condAmps240V,
+				BreakerAmps:  recBreaker,
+				WireGauge:    "12 AWG THHN/THWN-2 Copper",
+				Conduit:      `1/2" LFMC Wet-Location`,
+				NECRef:       "NEC 430.22 / 210.8(F) / 440.14",
+				IsSafetyLoop: false,
+				Notes:        fmt.Sprintf("Feeds outdoor closed-loop fin-fan dry cooler (%.0f CFM) and %.1f GPM hydronic circulator pump rejecting %.1f kW from the %.0f F condensing plume abater; provide outdoor local sight disconnect.", eco.dryCoolerCFM, eco.condCoolantGPM, eco.condKW, eco.condExitF),
+			})
 		}
+	}
+	if isDeluxe && p.DeluxeStage1HeatRecovery {
 		circuits = append(circuits, ElectricalCircuit{
-			ID:           "E7",
-			Label:        fmt.Sprintf("Outdoor Fin-Fan Dry-Cooler & Reclaimer Glycol Circulator (%.2f kW, 240V)", eco.condParasiticKW),
-			From:         panelDest,
-			To:           fmt.Sprintf("Outdoor %.0f CFM EC Dry-Cooler Fans + %.1f GPM Hydronic Glycol Pump", eco.dryCoolerCFM, eco.condCoolantGPM),
-			Voltage:      240,
-			Amps:         eco.condAmps240V,
-			BreakerAmps:  recBreaker,
+			ID:           "E9",
+			Label:        "Stage 1 Hydronic Heat-Recovery Circulator Pump (120V GFCI)",
+			From:         aux120From,
+			To:           "Stage 1 Water-Jacket Closed-Loop Hydronic Circulator & Flow Switch",
+			Voltage:      120,
+			Amps:         1.5,
+			BreakerAmps:  15,
 			WireGauge:    "12 AWG THHN/THWN-2 Copper",
 			Conduit:      `1/2" LFMC Wet-Location`,
-			NECRef:       "NEC 430.22 / 210.8(F) / 440.14",
+			NECRef:       "NEC 210.8(F) / NFPA 86",
 			IsSafetyLoop: false,
-			Notes:        fmt.Sprintf("Feeds outdoor closed-loop fin-fan dry cooler (%.0f CFM) and %.1f GPM hydronic circulator pump rejecting %.1f kW from the 150 F condensing plume abater; provide outdoor local sight disconnect.", eco.dryCoolerCFM, eco.condCoolantGPM, eco.condKW),
+			Notes:        "Continuous hydronic circulator for Stage 1 ASME water-jacket pre-cooler; loss of hydronic flow trips E3 NFPA 86 bypass damper.",
 		})
 	}
 
@@ -587,7 +631,12 @@ func buildPlumbingSchedule(
 			recircGPM, recircGPM/float64(maxInt(arch.ParallelBed.PipeCount, 1)), arch.ParallelBed.PipeCount, arch.ParallelBed.PipeNominalIn)
 	}
 
-	totalPumpGPM := round2(recircGPM + quenchGPM + venturiGPM)
+	quenchHeaderGPM := design.Quench.SprayHardware.HeaderCapacityGPM
+	if quenchHeaderGPM <= 0 {
+		quenchHeaderGPM = quenchGPM
+	}
+	quenchHeaderGPM = round2(quenchHeaderGPM)
+	totalPumpGPM := round2(recircGPM + quenchHeaderGPM + venturiGPM)
 	evapGPM := round2(design.Quench.EvaporatedWaterGPM)
 	gravityReturnGPM := round2(math.Max(recircGPM, totalPumpGPM-evapGPM))
 
@@ -635,17 +684,17 @@ func buildPlumbingSchedule(
 			FlowGPM:        totalPumpGPM,
 			PressurePSI:    2.0,
 			ValvesFittings: "Bulkhead Fitting, True-Union Isolation Ball Valve, " + p2Strainer,
-			Notes:          fmt.Sprintf("Total shared suction = %.2f GPM (Stage 1 %.2f + Stage 2 %.2f + Stage 3 %.2f GPM). Mount pump below sump minimum liquid level for positive flooded suction (mag-drive pumps must NEVER run dry).", totalPumpGPM, quenchGPM, venturiGPM, recircGPM),
+			Notes:          fmt.Sprintf("Total shared suction = %.2f GPM (Stage 1 P3 %.2f + Stage 2 P4 %.2f + Stage 3 P5 %.2f GPM). Mount mag-drive pump & 60-80 PSI quench booster below sump minimum liquid level for positive flooded suction (never run dry).", totalPumpGPM, quenchHeaderGPM, venturiGPM, recircGPM),
 		},
 		{
 			ID:             "P3",
-			Label:          "Constant-Pressure 60 PSI Quench Spray Header -> Flow Interlocks -> Stage 1 Quench",
+			Label:          "Constant-Pressure 60-80 PSI Quench Booster Header -> Flow Interlocks -> Stage 1 Quench",
 			Fluid:          "Pressurized Quench Spray Liquor / Makeup (>=60 PSI Atomization)",
-			From:           fmt.Sprintf("60-80 PSI Quench Header (%s: %.2f GPM max, %.2f GPM floor)", design.Quench.SprayHardware.SprayMode, design.Quench.SprayHardware.HeaderCapacityGPM, design.Quench.SprayHardware.FloorSprayGPM),
+			From:           fmt.Sprintf("Dedicated 60-80 PSI Diaphragm Booster Pump (%s: %.2f GPM max, %.2f GPM floor)", design.Quench.SprayHardware.SprayMode, quenchHeaderGPM, design.Quench.SprayHardware.FloorSprayGPM),
 			To:             fmt.Sprintf("Stage 1 Quench Spray Nozzles (%d primary + %d trim)", design.Quench.SprayHardware.PrimaryNozzleCount, design.Quench.SprayHardware.TrimNozzleCount),
 			SizeIn:         0.75,
 			Material:       quenchHoseMat,
-			FlowGPM:        design.Quench.SprayHardware.HeaderCapacityGPM,
+			FlowGPM:        quenchHeaderGPM,
 			PressurePSI:    65.0,
 			ValvesFittings: fmt.Sprintf("Check Valve, %s, Inline Flowmeter (%.2f GPM Trip), 0-100 PSI Gauge, %s", design.Quench.SprayHardware.FormatSwitchDevice(), design.Quench.SprayHardware.SoftwareTripGPM, design.Quench.SprayHardware.ValveCharacteristic),
 			Notes:          fmt.Sprintf("Stage 1 spray mode=%s: %.2f GPM unvalved primary (>=60 PSI fine atomization) + %.2f GPM fail-OPEN valved trim (%s).", design.Quench.SprayHardware.SprayMode, design.Quench.SprayHardware.PrimaryUnvalvedGPM, design.Quench.SprayHardware.TrimMaxGPM, design.Quench.SprayHardware.FormatHierarchy(design.Quench.EvaporatedWaterGPM)),
@@ -671,13 +720,13 @@ func buildPlumbingSchedule(
 			Label:          "Shop Compressor Air Line -> Twin-Fluid Venturi Nozzle",
 			Fluid:          fmt.Sprintf("Clean Regulated Shop Air (%.1f SCFM @ 40 PSI)", arch.Compressor.AtomizeSCFMNeeded),
 			From:           fmt.Sprintf("Studio Shop Air Compressor (%.0f SCFM)", arch.Compressor.AvailableSCFM),
-			To:             "Stage 2 Twin-Fluid 25 um Air-Atomizing Venturi Nozzle",
+			To:             "Stage 2 Co-Current Twin-Fluid ~80 um Air-Atomizing Venturi Nozzle (Spraying Systems 1/2J)",
 			SizeIn:         0.375,
 			Material:       `3/8" Industrial Rubber/PU Air Hose + 316L Swivel Fitting`,
 			FlowGPM:        0.0,
 			PressurePSI:    40.0,
 			ValvesFittings: "Coalescing Filter/Moisture Trap, 40 PSI Regulator, Gauge, Check Valve",
-			Notes:          fmt.Sprintf("Produces 25 um SMD droplets at 48 m/s throat velocity (active twin-fluid d50=%.2f um parity), cutting total static dP by %.1f inWC.", activeTwinFluidD50Microns(design), arch.Compressor.AtomizeDPSavedInWC),
+			Notes:          fmt.Sprintf("Produces ~80 um SMD droplets co-currently at 48 m/s throat velocity (Yung-Calvert d50=%.2f um, ALR~0.08 per Lorenzetto & Lefebvre 1977), cutting total static dP by %.1f inWC.", activeTwinFluidD50Microns(design), arch.Compressor.AtomizeDPSavedInWC),
 		})
 	}
 
@@ -725,41 +774,45 @@ func buildPlumbingSchedule(
 
 	if isDeluxe && p.DeluxeCondensingReclaimer {
 		eco := computeDeluxeEcoPhysics(p, design)
-		condPipeIn := 1.25
-		if eco.condCoolantGPM >= 22.0 {
-			condPipeIn = 1.5
+		if eco.condKW > 0 {
+			condPipeIn := 1.25
+			condPipeLabel := `1-1/4"`
+			if eco.condCoolantGPM >= 22.0 {
+				condPipeIn = 1.5
+				condPipeLabel = `1-1/2"`
+			}
+			lines = append(lines,
+				PlumbingLine{
+					ID:             "P8",
+					Label:          "Condensing Reclaimer Acidic Condensate Return -> Alkaline Sump",
+					Fluid:          fmt.Sprintf("Reclaimed Warm Acidic Condensate (%.0f F, pH 2.5-3.5)", eco.condExitF),
+					From:           "SiC / Ceramic-Enamel Condenser Shell Bottom Trap",
+					To:             "Stage 3 Buffered NaHCO3 Sump (Neutralization & Makeup)",
+					SizeIn:         1.0,
+					Material:       `1" Sch 80 CPVC Gravity Drain + Deep Barometric U-Trap (ZERO 316L SS)`,
+					FlowGPM:        round2(design.Quench.EvaporatedWaterGPM * eco.condWaterFrac),
+					PressurePSI:    1.0,
+					ValvesFittings: `1" Sch 80 CPVC Deep P-Trap Seal, Cleanout Union, Sample Valve`,
+					Notes:          "Routes reclaimed acidic steam condensate strictly via Sch 80 CPVC (no bare stainless steel in warm chloride condensate) directly into the alkaline sump, slashing potable makeup water.",
+				},
+				PlumbingLine{
+					ID:             "P9",
+					Label:          fmt.Sprintf("Closed-Loop Condenser Hydronic Glycol Loop (%.1f GPM -> Outdoor Dry-Cooler)", eco.condCoolantGPM),
+					Fluid:          "30% Inhibited Propylene-Glycol / Water Coolant (100 F Supply / 128 F Return)",
+					From:           fmt.Sprintf("Condenser Tube Bundle (%.1f m^2 LMTD HX)", eco.condAreaM2),
+					To:             fmt.Sprintf("Outdoor %.0f CFM Fin-Fan Dry-Cooler & Hydronic Circulator", eco.dryCoolerCFM),
+					SizeIn:         condPipeIn,
+					Material:       condPipeLabel + ` Copper / Sch 80 CPVC Insulated Hydronic Loop`,
+					FlowGPM:        eco.condCoolantGPM,
+					PressurePSI:    22.0,
+					ValvesFittings: "ASME 30 psig PRV, Diaphragm Expansion Tank, Air Separator, Flow Switch, Isolation Valves",
+					Notes:          fmt.Sprintf("Rejects %.1f kW latent+sensible condensing heat across %.1f m^2 counter-current ceramic/SiC surface to the outdoor dry-cooler (zero cooling-tower evaporation).", eco.condKW, eco.condAreaM2),
+				},
+			)
 		}
-		lines = append(lines,
-			PlumbingLine{
-				ID:             "P8",
-				Label:          "Condensing Reclaimer Acidic Condensate Return -> Alkaline Sump",
-				Fluid:          "Reclaimed Warm Acidic Condensate (150 F, pH 2.5-3.5)",
-				From:           "SiC / Ceramic-Enamel Condenser Shell Bottom Trap",
-				To:             "Stage 3 Buffered NaHCO3 Sump (Neutralization & Makeup)",
-				SizeIn:         1.0,
-				Material:       `1" Sch 80 CPVC Gravity Drain + Deep Barometric U-Trap (ZERO 316L SS)`,
-				FlowGPM:        round2(design.Quench.EvaporatedWaterGPM * eco.waterSavedFrac),
-				PressurePSI:    1.0,
-				ValvesFittings: `1" Sch 80 CPVC Deep P-Trap Seal, Cleanout Union, Sample Valve`,
-				Notes:          "Routes reclaimed acidic steam condensate strictly via Sch 80 CPVC (no bare stainless steel in warm chloride condensate) directly into the alkaline sump, slashing potable makeup water.",
-			},
-			PlumbingLine{
-				ID:             "P9",
-				Label:          fmt.Sprintf("Closed-Loop Condenser Hydronic Glycol Loop (%.1f GPM -> Outdoor Dry-Cooler)", eco.condCoolantGPM),
-				Fluid:          "30% Inhibited Propylene-Glycol / Water Coolant (100 F Supply / 128 F Return)",
-				From:           fmt.Sprintf("Condenser Tube Bundle (%.1f m^2 LMTD HX)", eco.condAreaM2),
-				To:             fmt.Sprintf("Outdoor %.0f CFM Fin-Fan Dry-Cooler & Hydronic Circulator", eco.dryCoolerCFM),
-				SizeIn:         condPipeIn,
-				Material:       `1-1/2" Copper / Sch 80 CPVC Insulated Hydronic Loop`,
-				FlowGPM:        eco.condCoolantGPM,
-				PressurePSI:    22.0,
-				ValvesFittings: "ASME 30 psig PRV, Diaphragm Expansion Tank, Air Separator, Flow Switch, Isolation Valves",
-				Notes:          fmt.Sprintf("Rejects %.1f kW latent+sensible condensing heat across %.1f m^2 counter-current ceramic/SiC surface to the outdoor dry-cooler (zero cooling-tower evaporation).", eco.condKW, eco.condAreaM2),
-			},
-		)
 	}
 
-	pumpType := "Seal-Less Mag-Drive Recirculation Pump (PP/EPDM, March / Little Giant TE-MD)"
+	pumpType := "Seal-Less Mag-Drive Recirculation Pump (35 ft / 15 PSI for P4/P5) + 60-80 PSI Quench Booster (P3)"
 	headFt := 35.0
 	pumpHP := 0.25
 	if recircGPM > 10.0 {
@@ -768,7 +821,7 @@ func buildPlumbingSchedule(
 	strainer := `50-Mesh Inline CPVC/PP Y-Strainer (Clean Before Every Firing)`
 	drainSpec := `2" Sump Drain Ball Valve -> Cool <=140 F (IPC 702.5) + Verify pH 6.5-8.5 (40 CFR 403.5)`
 	if isDeluxe {
-		pumpType = "Heavy-Duty Magnetic-Drive Sealless Chemical Pump (PVDF/Ceramic, Iwaki MD / March)"
+		pumpType = "Heavy-Duty PVDF/Ceramic Mag-Drive Recirc Pump (45 ft / 19.5 PSI for P4/P5) + 60-80 PSI Quench Booster (P3)"
 		headFt = 45.0
 		if pumpHP < 0.5 {
 			pumpHP = 0.5
@@ -791,7 +844,7 @@ func buildPlumbingSchedule(
 		SuctionSizeIn:     suctionSizeIn,
 		DischargeSizeIn:   dischargeSizeIn,
 		Strainer:          strainer,
-		BackflowPreventer: `IPC Section 608 Certified ASSE 1013 RPZ or Engineered >=1" Vertical Air-Gap Break Tank`,
+		BackflowPreventer: `ASME A112.1.2 / IPC Section 608 >=1.5" (>=2x Pipe ID) Vertical Air-Gap Break Tank (or Indoor ASSE 1013 RPZ)`,
 		DrainSpec:         drainSpec,
 	}
 
@@ -1024,6 +1077,7 @@ type deluxeEcoPhysics struct {
 	dryCoolerCFM    float64
 	condParasiticKW float64
 	condAmps240V    float64
+	condWaterFrac   float64
 	vtCostUSD       float64
 	vtWeightKg      float64
 	waterSavedFrac  float64
@@ -1116,7 +1170,9 @@ func computeDeluxeEcoPhysics(p StudioProject, design model.ScrubberDesign) delux
 	if p.DeluxeCondensingReclaimer {
 		// Partial-condensing ceramic-enamel / sintered-SiC tube heat exchanger cooling
 		// saturated exhaust (~184 F) down to a realistic 150 F (65.6 C) using an outdoor
-		// closed-loop dry-cooler / 95 F cooling-water loop.
+		// closed-loop dry-cooler / 100 F cooling-water loop.
+		// Enforce 1st & 2nd laws strictly: if Stage 3 exhaust is ALREADY <= 150 F (e.g.
+		// dry-fan eductor dilution ~139 F), zero condensation or cooling occurs (never fabricate >=10 kW).
 		const targetCondExitF = 150.0
 		pAmb := float64(design.Input.AmbientPressurePa)
 		if pAmb <= 0 {
@@ -1127,62 +1183,74 @@ func computeDeluxeEcoPhysics(p StudioProject, design model.ScrubberDesign) delux
 			tOutK = 357.6
 		}
 		tCondK := float64(model.FahrenheitToKelvin(targetCondExitF))
-		mH2O := design.OutletGas.MolarFlowMolPerSec * design.OutletGas.H2O * 0.01801528
+		mH2O := design.OutletGas.MolarFlowMolPerSec * design.OutletGas.H2O * model.WaterMWKgPerMol
 		mTotal := float64(design.OutletGas.MassFlow)
 		if mTotal <= 0 {
 			mTotal = math.Max(mH2O*2.0, 0.04)
 		}
 		mDry := math.Max(1e-4, mTotal-mH2O)
 		w2 := humidityRatioSat(model.Kelvin(tCondK), pAmb)
-		mH2OEff := math.Max(mDry*w2*1.08, mH2O-evapKgS*s1WaterFrac)
-		mCondKgS := math.Max(0.002, mH2OEff-mDry*w2)
-
-		qCondKW := mCondKgS*2340.0 + (mDry*1.01+mH2OEff*1.89)*math.Max(0.0, tOutK-tCondK)
-		out.condKW = round1(math.Max(10.0, qCondKW))
-		out.condExitF = targetCondExitF
-
-		// Counter-current LMTD condensing HX + closed-loop 30% glycol coolant (100 F -> 128 F)
-		// + outdoor EC fin-fan dry-cooler (85 F ambient -> 107 F air exit) sizing (D6 / F21).
-		const (
-			tCoolInK  = 310.9278 // 100.0 F supply from outdoor dry-cooler
-			tCoolOutK = 326.4833 // 128.0 F return to outdoor dry-cooler (dT_c = 15.56 K)
-			cpCoolKJ  = 3.95     // 30% inhibited propylene-glycol / water [kJ/(kg*K)]
-			rhoCool   = 1015.0   // kg/m^3
-			uCondWM2K = 115.0    // W/(m^2*K) Colburn-Hougen steam/non-condensable film over SiC/enamel tubes
-			ftCross   = 0.92     // multi-pass cross-counterflow LMTD correction factor
-			dTAirK    = 12.22    // 22 F air rise across outdoor fin-fan dry-cooler
-		)
-		dt1 := math.Max(6.0, tOutK-tCoolOutK)
-		dt2 := math.Max(5.0, tCondK-tCoolInK)
-		var lmtdK float64
-		if math.Abs(dt1-dt2) < 0.2 {
-			lmtdK = 0.5 * (dt1 + dt2)
-		} else {
-			lmtdK = (dt1 - dt2) / math.Log(dt1/dt2)
+		mH2OEff := math.Max(0.0, mH2O-evapKgS*s1WaterFrac)
+		mCondKgS := 0.0
+		qCondKW := 0.0
+		if tOutK > tCondK+0.5 {
+			mCondKgS = math.Max(0.0, mH2OEff-mDry*w2)
+			qCondKW = mCondKgS*2340.0 + (mDry*1.01+mH2OEff*1.89)*(tOutK-tCondK)
 		}
-		out.condAreaM2 = round1((out.condKW * 1000.0) / (uCondWM2K * ftCross * lmtdK))
-		mCoolKgS := out.condKW / (cpCoolKJ * (tCoolOutK - tCoolInK))
-		qCoolM3S := mCoolKgS / rhoCool
-		out.condCoolantGPM = round1(model.CubicMetersPerSec(qCoolM3S).GPM())
 
-		mAirKgS := out.condKW / (1.006 * dTAirK)
-		qAirM3S := mAirKgS / 1.16 // 85 F dry air density [kg/m^3]
-		out.dryCoolerCFM = math.Round(model.CubicMetersPerSec(qAirM3S).CFM()/100.0) * 100.0
+		if qCondKW > 0.25 {
+			out.condKW = round1(qCondKW)
+			out.condExitF = targetCondExitF
 
-		// Parasitic electrical power: outdoor EC condenser fan(s) (~0.45 inWC = 112 Pa @ 58% eff)
-		// + closed-loop hydronic circulator pump (~20 PSI = 138 kPa loop drop @ 48% wire-to-water eff).
-		pFanKW := (qAirM3S * 112.0 / 0.58) / 1000.0
-		pPumpKW := (qCoolM3S * 138000.0 / 0.48) / 1000.0
-		out.condParasiticKW = round2(math.Max(0.35, pFanKW+pPumpKW))
-		out.condAmps240V = round1((out.condParasiticKW * 1000.0) / (240.0 * 0.94))
+			// Counter-current LMTD condensing HX + closed-loop 30% glycol coolant (100 F -> 128 F)
+			// + outdoor EC fin-fan dry-cooler (85 F ambient -> 107 F air exit) sizing (D6 / F21).
+			const (
+				tCoolInK  = 310.9278 // 100.0 F supply from outdoor dry-cooler
+				tCoolOutK = 326.4833 // 128.0 F return to outdoor dry-cooler (dT_c = 15.56 K)
+				cpCoolKJ  = 3.95     // 30% inhibited propylene-glycol / water [kJ/(kg*K)]
+				rhoCool   = 1015.0   // kg/m^3
+				uCondWM2K = 115.0    // W/(m^2*K) Colburn-Hougen steam/non-condensable film over SiC/enamel tubes
+				ftCross   = 0.92     // multi-pass cross-counterflow LMTD correction factor
+				dTAirK    = 12.22    // 22 F air rise across outdoor fin-fan dry-cooler
+			)
+			dt1 := math.Max(6.0, tOutK-tCoolOutK)
+			dt2 := math.Max(5.0, tCondK-tCoolInK)
+			var lmtdK float64
+			if math.Abs(dt1-dt2) < 0.2 {
+				lmtdK = 0.5 * (dt1 + dt2)
+			} else {
+				lmtdK = (dt1 - dt2) / math.Log(dt1/dt2)
+			}
+			out.condAreaM2 = round1((out.condKW * 1000.0) / (uCondWM2K * ftCross * lmtdK))
+			mCoolKgS := out.condKW / (cpCoolKJ * (tCoolOutK - tCoolInK))
+			qCoolM3S := mCoolKgS / rhoCool
+			out.condCoolantGPM = round1(model.CubicMetersPerSec(qCoolM3S).GPM())
 
-		remEvapKgS := math.Max(1e-4, evapKgS*(1.0-s1WaterFrac))
-		condFracOfRem := math.Min(0.68, math.Max(0.45, mCondKgS/remEvapKgS))
-		out.condCostUSD = round2(1550.0 + 38.0*out.condAreaM2 + 14.0*out.condKW)
-		out.condWeightKg = round1(32.0 + 1.15*out.condAreaM2)
-		out.ecoCostUSD += out.condCostUSD
-		out.waterSavedFrac += condFracOfRem * (1.0 - out.waterSavedFrac)
-		out.recoveredKW += out.condKW
+			mAirKgS := out.condKW / (1.006 * dTAirK)
+			qAirM3S := mAirKgS / 1.16 // 85 F dry air density [kg/m^3]
+			out.dryCoolerCFM = math.Max(200.0, math.Round(model.CubicMetersPerSec(qAirM3S).CFM()/100.0)*100.0)
+
+			// Parasitic electrical power: outdoor EC condenser fan(s) (~0.45 inWC = 112 Pa @ 58% eff)
+			// + closed-loop hydronic circulator pump (~20 PSI = 138 kPa loop drop @ 48% wire-to-water eff).
+			pFanKW := (qAirM3S * 112.0 / 0.58) / 1000.0
+			pPumpKW := (qCoolM3S * 138000.0 / 0.48) / 1000.0
+			out.condParasiticKW = round2(math.Max(0.15, pFanKW+pPumpKW))
+			out.condAmps240V = round1((out.condParasiticKW * 1000.0) / (240.0 * 0.94))
+
+			remEvapKgS := math.Max(1e-4, evapKgS*(1.0-s1WaterFrac))
+			condFracOfRem := math.Min(0.85, math.Max(0.0, mCondKgS/remEvapKgS))
+			out.condWaterFrac = math.Min(1.0, mCondKgS/math.Max(evapKgS, 1e-6))
+			out.condCostUSD = round2(1550.0 + 38.0*out.condAreaM2 + 14.0*out.condKW)
+			out.condWeightKg = round1(32.0 + 1.15*out.condAreaM2)
+			out.ecoCostUSD += out.condCostUSD
+			out.waterSavedFrac += condFracOfRem * (1.0 - out.waterSavedFrac)
+			out.recoveredKW += out.condKW
+		} else {
+			// Already at or below 150 F (e.g., Eductor dilution): no active condensing duty.
+			out.condKW = 0.0
+			out.condExitF = round1(model.Kelvin(tOutK).Fahrenheit())
+			out.condWaterFrac = 0.0
+		}
 	}
 
 	if p.DeluxeVariableThroatVFD {
@@ -1254,8 +1322,12 @@ func buildDeluxeSpec(
 		ecoHighlights = append(ecoHighlights, fmt.Sprintf("Stage 1 Water-Jacket Pre-Cooler (+$%.0f): harvests ~%.1f kW sensible heat below the inlet flue before spray nozzles, cutting evaporative water loss ~30-40%% and blower load ~6%% (includes ASME PRV, expansion tank & hydronic flow switch wired into E3 NFPA 86 bypass)", eco.s1CostUSD, eco.s1KW))
 	}
 	if isDeluxe && p.DeluxeCondensingReclaimer {
-		ecoHighlights = append(ecoHighlights, fmt.Sprintf("Ceramic-Coated / Sintered-SiC Condensing Plume Abater & Acid-Condensate Reclaimer (+$%.0f): %.1f m^2 counter-current vitreous ceramic-enamel / SiC tube bundle in ceramic-lined FRP shell (ZERO bare 316L SS in warm pH 2.5-3.5 chloride condensate!) cools saturated exhaust to %.0f F via %.1f GPM glycol loop & %.0f CFM outdoor fin-fan dry-cooler (+%.2f kW / %.1f A @ 240V), rejecting ~%.1f kW, routing acidic condensate via CPVC to the alkaline sump, and slashing winter steam plume",
-			eco.condCostUSD, eco.condAreaM2, eco.condExitF, eco.condCoolantGPM, eco.dryCoolerCFM, eco.condParasiticKW, eco.condAmps240V, eco.condKW))
+		if eco.condKW > 0 {
+			ecoHighlights = append(ecoHighlights, fmt.Sprintf("Ceramic-Coated / Sintered-SiC Condensing Plume Abater & Acid-Condensate Reclaimer (+$%.0f): %.1f m^2 counter-current vitreous ceramic-enamel / SiC tube bundle in ceramic-lined FRP shell (ZERO bare 316L SS in warm pH 2.5-3.5 chloride condensate!) cools saturated exhaust to %.0f F via %.1f GPM glycol loop & %.0f CFM outdoor fin-fan dry-cooler (+%.2f kW / %.1f A @ 240V), rejecting ~%.1f kW, routing acidic condensate via CPVC to the alkaline sump, and slashing winter steam plume",
+				eco.condCostUSD, eco.condAreaM2, eco.condExitF, eco.condCoolantGPM, eco.dryCoolerCFM, eco.condParasiticKW, eco.condAmps240V, eco.condKW))
+		} else {
+			ecoHighlights = append(ecoHighlights, fmt.Sprintf("Condensing Reclaimer Not Needed / Zero Duty: Stage 3 outlet gas is already %.1f F (<=150 F target due to eductor dilution or low kiln heat load), so a 150 F water/glycol condenser cannot extract latent heat (0.0 kW / $0).", eco.condExitF))
+		}
 	}
 	if isDeluxe && p.DeluxeVariableThroatVFD {
 		ecoHighlights = append(ecoHighlights, fmt.Sprintf("Auto Variable-Throat Venturi + VFD Turndown (+$%.0f): widens single-throat venturi during %.1f non-salting hrs (dP ~19 -> ~3.8 inWC), cutting firing blower electricity by an assumed ~%.0f%% (~48%% VFD RPM turndown profile) and off-peak noise -10 dBA", eco.vtCostUSD, eco.nonSaltHrs, eco.vfdSaveFrac*100.0))
@@ -1268,8 +1340,9 @@ func buildDeluxeSpec(
 	ecoSummary := ""
 	if eco.ecoCostUSD > 0 {
 		parasiticClause := ""
-		if isDeluxe && p.DeluxeCondensingReclaimer {
-			parasiticClause = fmt.Sprintf(" (outdoor dry-cooler + glycol pump draws %.2f kW / +%.1f A @ 240V during active condensing)", eco.condParasiticKW, eco.condAmps240V)
+		if isDeluxe && p.DeluxeCondensingReclaimer && eco.condKW > 0 {
+			parasiticKWh := round1(eco.condParasiticKW * p.FiringDurationHours * EffectiveFiringLoadFactor(design.Input))
+			parasiticClause = fmt.Sprintf(" (outdoor dry-cooler + glycol pump draws %.2f kW / +%.1f A @ 240V ≈ %.1f kWh/firing -> net %+.1f kWh/firing)", eco.condParasiticKW, eco.condAmps240V, parasiticKWh, energySavedKWh-parasiticKWh)
 		}
 		ecoSummary = fmt.Sprintf(
 			"Deluxe Eco Upgrades (+$%.0f): saves ~%.1f gal/firing (%.0f%% of %.1f gal firing evaporation reclaimed), assumed ~%.1f kWh/firing (%.0f%% blower electricity saved), and rejects/recovers ~%.1f kW condensing/sensible heat%s.",
@@ -1567,24 +1640,26 @@ func BuildShopPlan(
 	}
 
 	// Build exact Cut Sheet (pipe cut lengths + unfolded cylinder/frustum flat patterns via pkg/cad).
+	flueShellODIn := ductIn
 	clearIDNote := ""
 	if design.Input.PeakExitTempF > 1650.0 {
-		clearIDNote = fmt.Sprintf(" CLEAR INSIDE BORE = %.1f\" after >=2.5\" IFB/castable refractory lining (outer steel shell >=%.1f\" OD — NEVER line 2.5\" refractory inside a %.1f\" pipe!).", ductIn, ductIn+5.0, ductIn)
+		flueShellODIn = ductIn + 5.0
+		clearIDNote = fmt.Sprintf(" CLEAR INSIDE BORE = %.1f\" after >=2.5\" IFB/castable refractory lining (outer steel shell >=%.1f\" OD -> flat wrap %.2f\" — NEVER line 2.5\" refractory inside a %.1f\" pipe!).", ductIn, flueShellODIn, math.Pi*flueShellODIn, ductIn)
 	}
-	flueCutNotes := fmt.Sprintf(`Cut %.1f" clear-ID flue to %.1f" length (inner bore flat wrap %.2f" × %.1f"); add NFPA 91 cleanout hatch.%s`, ductIn, ductLenIn, math.Pi*ductIn, ductLenIn, clearIDNote)
+	flueCutNotes := fmt.Sprintf(`Roll/cut %.1f" outer casing (%.1f" clear bore) × %.1f" length (casing flat wrap %.2f" × %.1f"); add NFPA 91 cleanout hatch.%s`, flueShellODIn, ductIn, ductLenIn, math.Pi*flueShellODIn, ductLenIn, clearIDNote)
 	quenchCutNotes := fmt.Sprintf(`%.1f" dia × %.1f" tall shell (flat sheet %.2f" × %.1f"). Drill %d top spray ports.`, quenchDiaIn, quenchHIn, math.Pi*quenchDiaIn, quenchHIn, maxInt(design.Quench.NozzleCount, 2))
 	if isDeluxe {
-		flueCutNotes += fmt.Sprintf(" Wrap with 1\" ceramic-fiber + SS jacket; %s.", ansi150FlangeNote(ductIn))
+		flueCutNotes += fmt.Sprintf(" Wrap with 1\" ceramic-fiber + SS jacket; %s.", ansi150FlangeNote(flueShellODIn))
 		quenchCutNotes += fmt.Sprintf(" Back-purged TIG seam; add borosilicate sight-glass & bolted NFPA 91 cleanout door; %s.", ansi150FlangeNote(quenchDiaIn))
 	}
 
 	cutList := []CutSheetItem{
 		{
 			PartNum:      1,
-			Name:         "Inlet Hot Flue Duct Pipe",
+			Name:         "Inlet Hot Flue Duct Outer Casing",
 			Shape:        "pipe",
 			Material:     cots.QuenchVessel.Material,
-			FlatWidthIn:  round2(math.Pi * ductIn),
+			FlatWidthIn:  round2(math.Pi * flueShellODIn),
 			FlatHeightIn: ductLenIn,
 			Qty:          1,
 			Notes:        flueCutNotes,
@@ -1709,7 +1784,13 @@ func BuildShopPlan(
 		topRedH := round1(math.Max(6.0, (colDiaIn-ductIn)*0.9))
 		colCutNotes := fmt.Sprintf(`%.1f" nom × %.1f" tall absorber shell; support grate at 12" above inlet, packing depth %.1f".`, colDiaIn, colHIn, design.PackedBed.PackingHeight.Inches())
 		if isDeluxe {
-			colCutNotes += fmt.Sprintf(" Add bolted 12\" packing manway, borosilicate sight glass, structural gusset rings & removable demister cassette; %s.", ansi150FlangeNote(colDiaIn))
+			accessPort := `removable top-head flange access`
+			if colDiaIn >= 18.0 {
+				accessPort = `bolted 12" packing manway`
+			} else if colDiaIn >= 12.0 {
+				accessPort = `bolted 8" packing handhole`
+			}
+			colCutNotes += fmt.Sprintf(" Add %s, borosilicate sight glass, structural gusset rings & removable demister cassette; %s.", accessPort, ansi150FlangeNote(colDiaIn))
 		}
 		cutList = append(cutList,
 			CutSheetItem{
@@ -1845,7 +1926,7 @@ func BuildShopPlan(
 				Notes:          "Hydronic flow loss trips E3 NFPA 86 safety relay to open bypass damper so jacket water cannot boil dry during a power outage.",
 			})
 		}
-		if p.DeluxeCondensingReclaimer {
+		if p.DeluxeCondensingReclaimer && eco.condKW > 0 {
 			parts = append(parts, PlanPart{
 				Num:          nextNum,
 				ID:           "deluxe_condensing_reclaimer",
@@ -2116,6 +2197,37 @@ func buildLocalCeramicShopPlan(
 		}
 	}
 
+	part5 := PlanPart{
+		Num:          5,
+		ID:           "brick_baffled_sump",
+		Label:        "Plastered Brick / Glazed-Tile Baffled Settling Sump",
+		Stage:        "Stage 3 Sump",
+		Material:     "Cement-Plastered Brick / Glazed Stoneware Tile Baffled Basin",
+		DimensionsIn: `36" L × 24" W × 24" D (~55 gal / 208 L working volume)`,
+		DimensionsMM: "915 mm × 610 mm × 610 mm (~208 L)",
+		SKU:          "LOCAL-BRICK-SUMP",
+		Qty:          1,
+		CostUSD:      round2(cots.SumpTank.UnitCostUSD * 0.35),
+		Notes:        fmt.Sprintf("Weir baffle traps settled wood ash & lime/alkali sediment; dose %.2f kg %s (%s) per firing.", fr.AlkaliKgPerFiring, fr.AlkaliName, fr.AlkaliFormula),
+	}
+	if !fr.HasOverheadTank {
+		part5 = PlanPart{
+			Num:          5,
+			ID:           "sump_pool_1_skimmer",
+			Label:        "Ground-Level Plastered Brick Sump Pool #1 (Ash & Tar Skimmer Basin)",
+			Stage:        "Ground Sump Pool #1",
+			Material:     "Cement-Plastered Firebrick Basin (~48 gal / 180 L working volume)",
+			DimensionsIn: `42" L × 28" W × 20" D (~48 gal / 180 L)`,
+			DimensionsMM: "1065 mm × 710 mm × 510 mm (~180 L Pool #1)",
+			SKU:          "LOCAL-SUMP-POOL-1",
+			Qty:          1,
+			CostUSD:      round2(cots.SumpTank.UnitCostUSD * 0.45),
+			Notes:        fmt.Sprintf("Receives hot gas under 0.5\" S-vane skimmer and traps settled ash/tar; dose %.2f kg %s (%s) per firing.", fr.AlkaliKgPerFiring, fr.AlkaliName, fr.AlkaliFormula),
+		}
+		part6.Label = "Ground-Level Plastered Brick Sump Pool #2 (Flooded Ejector Weir Basin — 0 Tower)"
+		part6.CostUSD = round2(cots.SumpTank.UnitCostUSD * 0.55)
+	}
+
 	parts := []PlanPart{
 		{
 			Num:          1,
@@ -2145,19 +2257,7 @@ func buildLocalCeramicShopPlan(
 		},
 		part3,
 		part4,
-		{
-			Num:          5,
-			ID:           "brick_baffled_sump",
-			Label:        "Plastered Brick / Glazed-Tile Baffled Settling Sump",
-			Stage:        "Stage 3 Sump",
-			Material:     "Cement-Plastered Brick / Glazed Stoneware Tile Baffled Basin",
-			DimensionsIn: `36" L × 24" W × 24" D (~55 gal / 208 L working volume)`,
-			DimensionsMM: "915 mm × 610 mm × 610 mm (~208 L)",
-			SKU:          "LOCAL-BRICK-SUMP",
-			Qty:          1,
-			CostUSD:      round2(cots.SumpTank.UnitCostUSD * 0.35),
-			Notes:        fmt.Sprintf("Weir baffle traps settled wood ash & lime/alkali sediment; dose %.2f kg %s (%s) per firing.", fr.AlkaliKgPerFiring, fr.AlkaliName, fr.AlkaliFormula),
-		},
+		part5,
 		part6,
 		part7,
 		{
@@ -2223,6 +2323,20 @@ func buildLocalCeramicShopPlan(
 			boilerLabel = "Stage 2B: Certified Non-IBR (<=25 L) / KEBS Commercial Baby Steam Boiler + PRV & Sight Glass (60 psig)"
 			boilerDimsIn = `<=25 L certified baby boiler (60 psig) + 75 psig PRV, fusible plug, sight glass & check valve`
 			boilerDimsMM = "<=25 L non-IBR / KEBS baby boiler (4.14 barg) + certified safety trim"
+		}
+		switch fr.BoilerSource {
+		case LocalBoilerStage1FeedwaterPreheater:
+			boilerLabel += " + 0 psig Stage 1 Feedwater Economizer"
+		case LocalBoilerKilnExhaustCoil:
+			boilerSKU = "LOCAL-FLUE-COIL-20PSIG"
+			boilerLabel = "Stage 2B: Kiln-Flue SiC-Muffled <2 L Seamless 316L Monotube Steam Coil (20 psig LP)"
+			boilerDimsIn = `3/8" seamless 316L monotube (<2 L) behind SiC radiation muffle + 25 psig PRV & check valve`
+			boilerDimsMM = "10 mm seamless 316L flue coil (<2 L, SiC-shielded) + certified PRV"
+		case LocalBoilerStage1WaterJacket:
+			boilerSKU = "LOCAL-S1-JACKET-BOILER"
+			boilerLabel = fmt.Sprintf("Stage 2B: ASME/IBR-Certified <=25 L Stage 1 Pressurized Water-Jacket Boiler (%.0f psig, UG-28 Stiffeners)", fr.SteamPressurePSIG)
+			boilerDimsIn = `<=25 L ASME/IBR annular water jacket on upper Stage 1 w/ UG-28 stiffener rings, PRV & sight glass`
+			boilerDimsMM = "<=25 L ASME/IBR Stage 1 annular jacket boiler (UG-28 stiffened) + certified trim"
 		}
 		parts = append(parts,
 			PlanPart{

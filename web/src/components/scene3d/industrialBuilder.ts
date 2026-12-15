@@ -188,9 +188,9 @@ export function buildIndustrialAssembly(
     qBase.position.set(qx, 0.03, qz);
     qGroup.add(qBase);
 
-    // Top spray water manifold + multi-nozzle lances (driven by design.quench.nozzle_count)
-    const nozCount = clamp(q.nozzle_count || 2, 1, 4);
-    const lanceTopY = qH - 0.14;
+    // Top spray water manifold + connected radial arms & vertical nozzle lances (no floating tips!)
+    const nozCount = clamp(q.nozzle_count || 2, 1, 5);
+    const lanceTopY = qH - 0.22;
     const lanceBotY = qH - 0.34;
     const headerBar = new THREE.Mesh(
       new THREE.CylinderGeometry(0.018, 0.018, 0.28, 12),
@@ -205,6 +205,23 @@ export function buildIndustrialAssembly(
       const offR = nozCount === 1 ? 0 : qR * 0.28;
       const nx = qx + Math.cos(ang) * offR;
       const nz = qz + Math.sin(ang) * offR;
+      if (offR > 0.005) {
+        const arm = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.010, 0.010, offR, 8),
+          mats.ssSolid
+        );
+        arm.rotation.z = Math.PI / 2;
+        arm.rotation.y = -ang;
+        arm.position.set(qx + Math.cos(ang) * offR * 0.5, lanceTopY, qz + Math.sin(ang) * offR * 0.5);
+        qGroup.add(arm);
+      }
+      const dropLen = Math.max(0.04, lanceTopY - lanceBotY);
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.009, 0.009, dropLen, 8),
+        mats.ssSolid
+      );
+      stem.position.set(nx, lanceBotY + dropLen * 0.5, nz);
+      qGroup.add(stem);
       const tip = new THREE.Mesh(
         new THREE.CylinderGeometry(0.022, 0.015, 0.055, 12),
         mats.brass
@@ -336,38 +353,43 @@ export function buildIndustrialAssembly(
               ? clamp(bundleR * (count8 <= 3 ? 0.26 : count8 === 4 ? 0.23 : 0.19), 0.055, 0.102)
               : clamp(bundleR * 0.175, 0.046, 0.062);
 
+      const maxRingR = Math.max(0.04, bundleR - pipeR * 1.32);
       const positions: Array<[number, number]> = pipeNomIn === 8 ? [] : [[0, 0]];
       if (pipeNomIn === 2) {
         const innerN = 6;
         const outerN = Math.min(12, Math.max(8, rawCount - 7));
+        const rIn = Math.min(bundleR * 0.36, maxRingR * 0.50);
+        const rOut = Math.min(bundleR * 0.76, maxRingR);
         for (let k = 0; k < innerN; k++) {
           const ang = (k / innerN) * Math.PI * 2;
-          positions.push([Math.cos(ang) * bundleR * 0.36, Math.sin(ang) * bundleR * 0.36]);
+          positions.push([Math.cos(ang) * rIn, Math.sin(ang) * rIn]);
         }
         for (let k = 0; k < outerN; k++) {
           const ang = (k / outerN) * Math.PI * 2 + 0.25;
-          positions.push([Math.cos(ang) * bundleR * 0.76, Math.sin(ang) * bundleR * 0.76]);
+          positions.push([Math.cos(ang) * rOut, Math.sin(ang) * rOut]);
         }
       } else if (pipeNomIn === 3) {
         const innerN = 5;
         const outerN = Math.min(10, Math.max(7, rawCount - 6));
+        const rIn = Math.min(bundleR * 0.38, maxRingR * 0.50);
+        const rOut = Math.min(bundleR * 0.76, maxRingR);
         for (let k = 0; k < innerN; k++) {
           const ang = (k / innerN) * Math.PI * 2;
-          positions.push([Math.cos(ang) * bundleR * 0.38, Math.sin(ang) * bundleR * 0.38]);
+          positions.push([Math.cos(ang) * rIn, Math.sin(ang) * rIn]);
         }
         for (let k = 0; k < outerN; k++) {
           const ang = (k / outerN) * Math.PI * 2 + 0.3;
-          positions.push([Math.cos(ang) * bundleR * 0.76, Math.sin(ang) * bundleR * 0.76]);
+          positions.push([Math.cos(ang) * rOut, Math.sin(ang) * rOut]);
         }
       } else if (pipeNomIn === 8) {
-        const ringR = bundleR * (count8 === 2 ? 0.44 : 0.55);
+        const ringR = Math.min(bundleR * (count8 === 2 ? 0.44 : 0.55), maxRingR);
         for (let k = 0; k < count8; k++) {
           const ang = (k / count8) * Math.PI * 2;
           positions.push([Math.cos(ang) * ringR, Math.sin(ang) * ringR]);
         }
       } else {
         const outerN = Math.max(6, Math.min(10, rawCount - 1));
-        const ringR = bundleR * 0.66;
+        const ringR = Math.min(bundleR * 0.66, maxRingR);
         for (let k = 0; k < outerN; k++) {
           const ang = (k / outerN) * Math.PI * 2;
           positions.push([Math.cos(ang) * ringR, Math.sin(ang) * ringR]);
@@ -511,19 +533,25 @@ export function buildIndustrialAssembly(
     stackR: number,
     stackH: number
   ) => {
+    // Reserve clean vertical slots for Silencer -> Deluxe Condenser -> Plume Diluter Tee (zero overlap!)
+    const hasCondStack = isDeluxe && !!project.deluxe_condensing_reclaimer && showSystems;
+    const effStackH = stackH + (hasCondStack ? (hasDiluter ? 0.78 : 0.48) : showSystems && hasDiluter ? 0.28 : 0);
     const stackMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(stackR, stackR, stackH, 28, 1, true),
+      new THREE.CylinderGeometry(stackR, stackR, effStackH, 28, 1, true),
       mats.blower
     );
-    stackMesh.position.set(sx, baseY + stackH * 0.5, sz);
+    stackMesh.position.set(sx, baseY + effStackH * 0.5, sz);
     parent.add(stackMesh);
-    let exitY = baseY + stackH;
+    let exitY = baseY + effStackH;
     let extraRight = 0;
     let diluterEntry: THREE.Vector3 | null = null;
-    let diluterTeeY = baseY + stackH * 0.42;
+    let diluterTeeY = baseY + effStackH * 0.42;
 
     if (hasDiluter) {
-      diluterTeeY = baseY + stackH * 0.42;
+      const silTopOffset = showSystems ? Math.min(stackH * 0.52, 0.56) + 0.14 : 0;
+      const condTopOffset = hasCondStack ? silTopOffset + 0.62 : silTopOffset;
+      diluterTeeY = baseY + Math.min(effStackH - 0.14, Math.max(effStackH * 0.52, condTopOffset + 0.14));
+      const dilDir = isCompact && !isEductor ? -1 : 1;
       const dilR = stackR * 0.72;
       const teeLen = stackR + 0.26;
       const teeStub = new THREE.Mesh(
@@ -531,13 +559,13 @@ export function buildIndustrialAssembly(
         mats.diluter
       );
       teeStub.rotation.z = Math.PI / 2;
-      teeStub.position.set(sx + teeLen * 0.5, diluterTeeY, sz);
+      teeStub.position.set(sx + dilDir * teeLen * 0.5, diluterTeeY, sz);
       parent.add(teeStub);
-      addBoltedFlange(parent, sx + stackR + 0.04, diluterTeeY, sz, "x", dilR, mats.flange, mats.bolt, mats.gasket, 6);
-      addBoltedFlange(parent, sx + teeLen - 0.02, diluterTeeY, sz, "x", dilR, mats.flange, mats.bolt, mats.gasket, 6);
+      addBoltedFlange(parent, sx + dilDir * (stackR + 0.04), diluterTeeY, sz, "x", dilR, mats.flange, mats.bolt, mats.gasket, 6);
+      addBoltedFlange(parent, sx + dilDir * (teeLen - 0.02), diluterTeeY, sz, "x", dilR, mats.flange, mats.bolt, mats.gasket, 6);
 
       const sqR = Math.max(0.11, dilR * 1.55);
-      const sqX = sx + teeLen + sqR * 0.75;
+      const sqX = sx + dilDir * (teeLen + sqR * 0.75);
       const sqY = diluterTeeY - sqR * 0.15;
       const sqHousing = new THREE.Mesh(
         new THREE.CylinderGeometry(sqR, sqR, dilR * 1.7, 24),
@@ -569,22 +597,22 @@ export function buildIndustrialAssembly(
       diluterImpellerMesh = dWheel;
 
       diluterEntry = new THREE.Vector3(sqX, sqY, sz + dilR * 1.05);
-      extraRight = teeLen + sqR * 1.75;
+      extraRight = dilDir > 0 ? teeLen + sqR * 1.75 : 0;
 
       const hvH = 0.26;
-      addBoltedFlange(parent, sx, baseY + stackH, sz, "y", stackR, mats.blowerFlange, mats.bolt, mats.gasket, 8);
+      addBoltedFlange(parent, sx, baseY + effStackH, sz, "y", stackR, mats.blowerFlange, mats.bolt, mats.gasket, 8);
       const hvCone = new THREE.Mesh(
         new THREE.CylinderGeometry(stackR * 0.64, stackR, hvH, 28, 1, true),
         mats.diluter
       );
-      hvCone.position.set(sx, baseY + stackH + hvH * 0.5, sz);
+      hvCone.position.set(sx, baseY + effStackH + hvH * 0.5, sz);
       parent.add(hvCone);
       const hvLip = new THREE.Mesh(
         new THREE.TorusGeometry(stackR * 0.64, 0.010, 10, 28),
         mats.blowerFlange
       );
       hvLip.rotation.x = Math.PI / 2;
-      hvLip.position.set(sx, baseY + stackH + hvH, sz);
+      hvLip.position.set(sx, baseY + effStackH + hvH, sz);
       parent.add(hvLip);
       exitY += hvH;
     } else {
@@ -593,7 +621,7 @@ export function buildIndustrialAssembly(
         mats.blowerFlange
       );
       exitLip.rotation.x = Math.PI / 2;
-      exitLip.position.set(sx, baseY + stackH, sz);
+      exitLip.position.set(sx, baseY + effStackH, sz);
       parent.add(exitLip);
     }
     return { exitY, extraRight, diluterEntry, diluterTeeY };
@@ -809,20 +837,21 @@ export function buildIndustrialAssembly(
       0.017,
       mats.hoseSupply
     );
+    // Gravity return drains sloping strictly DOWNHILL from raised tower drain bosses into settling sump
     addHose(
       [
-        new THREE.Vector3(sqX, beamH + 0.10, sqZ + cfg.qR * 0.7),
-        new THREE.Vector3(sumpPosX - sumpTankW * 0.32, beamH + 0.24, sumpPosZ - sumpTankD * 0.3),
-        new THREE.Vector3(sumpPosX - sumpTankW * 0.32, beamH + sumpTankH * 0.88, sumpPosZ),
+        new THREE.Vector3(sqX, beamH + 0.42, sqZ + cfg.qR * 0.72),
+        new THREE.Vector3(sumpPosX - sumpTankW * 0.32, beamH + 0.30, sumpPosZ - sumpTankD * 0.32),
+        new THREE.Vector3(sumpPosX - sumpTankW * 0.32, beamH + 0.22, sumpPosZ),
       ],
       0.024,
       mats.hoseReturn
     );
     addHose(
       [
-        new THREE.Vector3(spX, beamH + 0.10, spZ + spR * 0.7),
-        new THREE.Vector3(sumpPosX + sumpTankW * 0.22, beamH + 0.24, sumpPosZ - sumpTankD * 0.25),
-        new THREE.Vector3(sumpPosX + sumpTankW * 0.22, beamH + sumpTankH * 0.88, sumpPosZ),
+        new THREE.Vector3(spX, beamH + 0.44, spZ + spR * 0.72),
+        new THREE.Vector3(sumpPosX + sumpTankW * 0.22, beamH + 0.32, sumpPosZ - sumpTankD * 0.28),
+        new THREE.Vector3(sumpPosX + sumpTankW * 0.22, beamH + 0.22, sumpPosZ),
       ],
       0.024,
       mats.hoseReturn
@@ -1180,7 +1209,8 @@ export function buildIndustrialAssembly(
     const dryVol = computeVoluteProfiles(dryWheelR, teeR * 0.85, dryWallT);
     const dryStackLocalX = (dryVol.xIn + dryVol.rMax) * 0.5;
     const dryNozzleH = 0.24;
-    const dryFanY = teeY + teeH * 0.5 + dryNozzleH + dryVol.yDis + 0.04;
+    // Seat dry-fan transition flush onto top flange of eductor tee (zero 30 mm air gap!)
+    const dryFanY = teeY + teeH * 0.5 + dryNozzleH + dryVol.yDis;
     const dryFanX = teeX + dryStackLocalX;
 
     const dryFanGroup = new THREE.Group();
@@ -1242,11 +1272,12 @@ export function buildIndustrialAssembly(
     dmBody.rotation.x = Math.PI / 2;
     dmBody.position.z = dmZ;
     dryFanGroup.add(dmBody);
+    const postH = Math.max(0.10, dryFanY - dmR * 0.90);
     const supportPost = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, dryFanY - dryWheelR * 0.5, 0.08),
+      new THREE.BoxGeometry(0.08, postH, 0.08),
       mats.darkSteel
     );
-    supportPost.position.set(0, -(dryFanY + dryWheelR * 0.5) * 0.5, dmZ);
+    supportPost.position.set(0, -dryFanY + postH * 0.5, dmZ);
     dryFanGroup.add(supportPost);
     assemblyGroup.add(dryFanGroup);
 
@@ -1768,14 +1799,27 @@ export function buildIndustrialAssembly(
   const stackBaseLocalY = isCompEductor ? 0.32 : vol.yDis + 0.012 + transH;
 
   if (isCompEductor) {
-    // Compact Inline 316L Stainless Compressed-Air Amplifier / Eductor + FRL Regulator (NO scroll or electric motor!)
+    // Compact Inline 316L Stainless Compressed-Air Amplifier / Eductor + FRL Regulator (connected seamlessly to suction elbow & stack!)
+    const suctSleeve = new THREE.Mesh(
+      new THREE.CylinderGeometry(ductR * 0.96, ductR * 0.96, eyeZ + 0.04, 20),
+      mats.cpvcSolid
+    );
+    suctSleeve.rotation.x = Math.PI / 2;
+    suctSleeve.position.set(0, 0, eyeZ * 0.5);
+    blowerGroup.add(suctSleeve);
+    const suctElbow = new THREE.Mesh(
+      new THREE.SphereGeometry(ductR * 1.02, 18, 16),
+      mats.cpvcSolid
+    );
+    suctElbow.position.set(0, 0, 0);
+    blowerGroup.add(suctElbow);
     const ampCollar = new THREE.Mesh(
-      new THREE.CylinderGeometry(stackR * 1.48, stackR * 1.48, 0.22, 24),
+      new THREE.CylinderGeometry(stackR * 1.48, stackR * 1.48, stackBaseLocalY - 0.04, 24),
       mats.steamerSS
     );
-    ampCollar.position.set(0, 0.18, 0);
+    ampCollar.position.set(0, stackBaseLocalY * 0.5 + 0.02, 0);
     blowerGroup.add(ampCollar);
-    addBoltedFlange(blowerGroup, 0, 0.06, 0, "y", stackR, mats.flange, mats.bolt, mats.gasket, 8);
+    addBoltedFlange(blowerGroup, 0, 0.04, 0, "y", stackR, mats.flange, mats.bolt, mats.gasket, 8);
     addBoltedFlange(blowerGroup, 0, stackBaseLocalY, 0, "y", stackR, mats.flange, mats.bolt, mats.gasket, 8);
     const frlBox = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.16, 14), mats.conduit);
     frlBox.position.set(stackR * 1.9, 0.18, 0.12);
@@ -1788,17 +1832,34 @@ export function buildIndustrialAssembly(
     ped.position.set(0, -bY * 0.5, 0);
     blowerGroup.add(ped);
   } else if (isDualBypass) {
-    // 2× Parallel Vertical 3-Stage Tangential Bypass Blowers (Ametek Lamb) on Y-Manifold
+    // 2× Parallel Vertical 3-Stage Tangential Bypass Blowers (Ametek Lamb) on Y-Manifold (connected to suction & stack!)
+    const suctStub = new THREE.Mesh(
+      new THREE.CylinderGeometry(ductR * 0.96, ductR * 0.96, eyeZ + 0.04, 20),
+      mats.cpvcSolid
+    );
+    suctStub.rotation.x = Math.PI / 2;
+    suctStub.position.set(0, 0, eyeZ * 0.5);
+    blowerGroup.add(suctStub);
     const mani = new THREE.Mesh(new THREE.BoxGeometry(wheelR * 2.1, 0.18, scrollW * 1.15), mats.cpvcSolid);
     mani.position.set(stackLocalX * 0.5, 0.02, 0);
     blowerGroup.add(mani);
     for (const dx of [-wheelR * 0.52, wheelR * 0.52]) {
+      const cx = stackLocalX * 0.5 + dx;
       const fanCan = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.20, 20), mats.steamerSS);
-      fanCan.position.set(stackLocalX * 0.5 + dx, 0.22, 0);
+      fanCan.position.set(cx, 0.22, 0);
       blowerGroup.add(fanCan);
       const motorCan = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.082, 0.18, 18), mats.motor);
-      motorCan.position.set(stackLocalX * 0.5 + dx, 0.41, 0);
+      motorCan.position.set(cx, 0.41, 0);
       blowerGroup.add(motorCan);
+      // Tangential discharge duct from each bypass fan housing up into the Y-merge stack collector
+      const brCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(cx, 0.22, 0.09),
+        new THREE.Vector3((cx + stackLocalX) * 0.5, stackBaseLocalY - 0.24, 0.06),
+        new THREE.Vector3(stackLocalX, stackBaseLocalY - 0.16, 0),
+      ]);
+      blowerGroup.add(
+        new THREE.Mesh(new THREE.TubeGeometry(brCurve, 18, Math.min(0.055, stackR * 0.72), 12, false), mats.blower)
+      );
     }
     const yMerge = new THREE.Mesh(new THREE.CylinderGeometry(stackR, stackR * 1.35, 0.24, 24), mats.blower);
     yMerge.position.set(stackLocalX, stackBaseLocalY - 0.12, 0);
@@ -1808,7 +1869,14 @@ export function buildIndustrialAssembly(
     ped.position.set(stackLocalX * 0.5, -bY * 0.5 - 0.04, 0);
     blowerGroup.add(ped);
   } else if (isRegenRing) {
-    // Die-Cast Aluminum Side-Channel Regenerative Ring Blower (Toroidal Finned Ring + Rear TEFC Motor)
+    // Die-Cast Aluminum Side-Channel Regenerative Ring Blower (connected to front suction & tangential stack discharge!)
+    const ringSuct = new THREE.Mesh(
+      new THREE.CylinderGeometry(ductR * 0.96, ductR * 0.96, Math.max(0.06, eyeZ - wheelR * 0.14), 20),
+      mats.cpvcSolid
+    );
+    ringSuct.rotation.x = Math.PI / 2;
+    ringSuct.position.set(0, 0, (eyeZ + wheelR * 0.14) * 0.5);
+    blowerGroup.add(ringSuct);
     const torusShell = new THREE.Mesh(new THREE.TorusGeometry(wheelR * 0.72, wheelR * 0.28, 18, 32), mats.steamerSS);
     blowerGroup.add(torusShell);
     const hubDisk = new THREE.Mesh(new THREE.CylinderGeometry(wheelR * 0.52, wheelR * 0.52, wheelR * 0.36, 24), mats.blowerDark);
@@ -1821,6 +1889,14 @@ export function buildIndustrialAssembly(
     motorBody.rotation.x = Math.PI / 2;
     motorBody.position.z = motorCenterZ * 0.78;
     blowerGroup.add(motorBody);
+    // Horizontal tangential discharge stub joining torus rim cleanly to vertical silencer/stack riser
+    const ringJoin = new THREE.Mesh(
+      new THREE.CylinderGeometry(stackR * 0.95, stackR * 0.95, Math.max(0.08, Math.abs(stackLocalX - wheelR * 0.65) + 0.08), 16),
+      mats.steamerSS
+    );
+    ringJoin.rotation.z = Math.PI / 2;
+    ringJoin.position.set((wheelR * 0.65 + stackLocalX) * 0.5, 0.08, 0);
+    blowerGroup.add(ringJoin);
     const silOut = new THREE.Mesh(new THREE.CylinderGeometry(stackR, stackR * 1.12, stackBaseLocalY, 20), mats.steamerSS);
     silOut.position.set(stackLocalX, stackBaseLocalY * 0.5, 0);
     blowerGroup.add(silOut);

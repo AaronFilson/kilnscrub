@@ -84,13 +84,28 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 	}
 	quenchShellArea := math.Pi * g.quenchDia * g.quenchH
 	quenchCapsArea := 2.0 * 0.25 * math.Pi * g.quenchDia * g.quenchDia
-	ductArea := math.Pi * g.ductDia * g.ductTotalLen
+	// Above 1,650 F, hot inlet flue requires >=2.5" (63.5 mm) insulating refractory lining outside
+	// clear bore -> outer steel casing diameter = clear ID + 5.0" (+127 mm) per scrubber.go:376-380.
+	needsRefractoryDuct := design.Input.PeakExitTempF > 1650.0
+	ductShellDia := g.ductDia
+	if needsRefractoryDuct {
+		ductShellDia = g.ductDia + 0.127
+	}
+	ductArea := math.Pi * ductShellDia * g.ductTotalLen
 	quenchSheetM2 := round2((quenchShellArea + quenchCapsArea + ductArea) * 1.15) // 15% scrap/nesting allowance
 	quenchSheetWeightKg := round2(quenchSheetM2 * g.quenchWall * quenchDensity)
 
 	quenchFlangeQty := 4.0 // 2 tower end flanges + 2 inlet duct flanges
 	quenchFlangeWeightKg := round2(2.0*flangeRingWeightKg(g.flangeQuench, quenchDensity) +
 		2.0*flangeRingWeightKg(g.flangeDuct, quenchDensity))
+
+	var refractoryVolM3, refractoryWeightKg, refractoryCostUSD float64
+	if needsRefractoryDuct {
+		// Annular volume of 63.5 mm (2.5") insulating castable / IFB lining over ductTotalLen.
+		refractoryVolM3 = 0.25 * math.Pi * (ductShellDia*ductShellDia - g.ductDia*g.ductDia) * g.ductTotalLen
+		refractoryWeightKg = round2(refractoryVolM3 * 950.0) // ~950 kg/m^3 lightweight 2,300 F insulating castable
+		refractoryCostUSD = round2(math.Max(140.0, refractoryWeightKg*3.20))
+	}
 
 	// --- Stage 2: Wet Venturi Scrubber (316L SS or Alloy C-276) ---
 	ventDensity := density316LSS
@@ -111,22 +126,31 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 	ventFlangeWeightKg := round2(2.0*flangeRingWeightKg(g.flangeVentIn, ventDensity) +
 		2.0*flangeRingWeightKg(g.flangeVentOut, ventDensity))
 
-	// --- Stage 3: Packed-Bed Absorber Column + Sump + Packing + Demister (CPVC/PP) ---
+	// --- Stage 3: Packed-Bed Absorber Column + Sump + Packing + Demister (CPVC/PP/FRP) ---
+	colDensity := densityCPVC
+	colLower := strings.ToLower(colMat)
+	switch {
+	case strings.Contains(colLower, "frp") || strings.Contains(colLower, "derakane"):
+		colDensity = 1850.0 // Derakane vinyl-ester FRP (~1.85 g/cm^3)
+	case strings.Contains(colLower, "polypropylene") && !strings.Contains(colLower, "cpvc"):
+		colDensity = densityPP
+	}
 	// ColumnHeight already includes sumpH, so subtract sumpH from the upper shell to avoid double-counting.
 	upperColH := math.Max(0.25, g.colH-g.sumpH)
 	colShellArea := math.Pi * g.colDia * upperColH
 	reducerArea := frustumLateralArea(g.colDia, g.stackDia, g.reducerH)
 	stackArea := math.Pi * g.stackDia * g.stackRiserH
 	colSheetM2 := round2((colShellArea + reducerArea + stackArea) * 1.12)
-	colSheetWeightKg := round2(colSheetM2 * g.colWall * densityCPVC)
+	colSheetWeightKg := round2(colSheetM2 * g.colWall * colDensity)
 
 	sumpArea := math.Pi*g.colDia*g.sumpH + 0.25*math.Pi*g.colDia*g.colDia
-	sumpWeightKg := round2(sumpArea * g.colWall * densityCPVC * 1.25) // includes baffles & support plate
+	sumpWeightKg := round2(sumpArea * g.colWall * colDensity * 1.25) // includes baffles & support plate
 	sumpVolGal := g.sumpVol / model.CubicMetersPerUSGallon
 
-	colFlangeQty := 4.0 // sump, mid-service, top column, stack
-	colFlangeWeightKg := round2(3.0*flangeRingWeightKg(g.flangeColumn, densityCPVC) +
-		1.0*flangeRingWeightKg(g.flangeStack, densityCPVC))
+	// Matches DXF & STL: 4x column flanges (base, sump, mid-service, top) + 2x stack flanges.
+	colFlangeQty := 6.0
+	colFlangeWeightKg := round2(4.0*flangeRingWeightKg(g.flangeColumn, colDensity) +
+		2.0*flangeRingWeightKg(g.flangeStack, colDensity))
 
 	packingVolM3 := math.Round(g.packVol*1000.0) / 1000.0
 	if packingVolM3 < 0.001 {
@@ -134,10 +158,12 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 	}
 	packingMaterial := "Polypropylene (PP)"
 	packingBulkDensity := bulkDensityPallPP
+	packingUnitCost := 950.0
 	packingLower := strings.ToLower(packingSpec)
 	if strings.Contains(packingLower, "ceramic") || strings.Contains(packingLower, "stoneware") || strings.Contains(packingLower, "raschig") {
 		packingMaterial = "Unglazed Stoneware Ceramic"
 		packingBulkDensity = 740.0 // ~46 lb/cu.ft.
+		packingUnitCost = 1150.0   // ~$32.5/cu.ft. industrial chemical stoneware Raschig rings
 	}
 	packingWeightKg := round2(g.packVol * packingBulkDensity)
 
@@ -176,23 +202,34 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 	damperWeightKg := round2(12.0 + 24.0*g.ductDia)
 
 	// --- Gaskets & 316 SS Fasteners ---
-	// Count one bolt set and one full-face gasket per mated flange joint (not per individual face).
-	totalFlangePairs := 7.0 // duct, quench top/bot, venturi in/out, column mid, stack
-	gasketWeightKg := round2(totalFlangePairs * 0.35)
+	// Separate dry hot-flue ceramic-fiber gaskets (>=2,300 F; NEVER PTFE/Viton on 2,400 F flue)
+	// from wet downstream PTFE/Viton chemical gaskets (<=200 F service).
+	hotFlangePairs := 2.0 // kiln-to-duct inlet & hot quench inlet
+	wetFlangePairs := 5.0 // quench outlet, venturi in/out, column mid/top, stack (7 total mated joints)
+	hotGasketWeightKg := round2(hotFlangePairs * 0.40)
+	wetGasketWeightKg := round2(wetFlangePairs * 0.35)
 
+	// Match ASME B16.5 Class 150 / AWWA C207 bolt holes (5/8" to 1-1/4" studs; NEVER undersized M10/M12).
 	totalBolts := g.flangeDuct.BoltCount + g.flangeQuench.BoltCount +
 		g.flangeVentIn.BoltCount + g.flangeVentOut.BoltCount +
 		2*g.flangeColumn.BoltCount + g.flangeStack.BoltCount
-	fastenerWeightKg := round2(float64(totalBolts) * 0.085)
+	fastenerWeightKg := round2(float64(totalBolts) * 0.38)
 
 	items := []model.BOMItem{
 		{
-			Category:    "Stage 1: Quench Tower",
-			Name:        "Quench Tower & Inlet Flue Duct Sheet",
-			Material:    quenchMat,
-			Quantity:    quenchSheetM2,
-			Unit:        "m2",
-			Spec:        fmt.Sprintf("D=%.0fmm x H=%.0fmm tower + D=%.0fmm x L=%.2fm duct, t=%.2fmm (incl. 15%% allowance)", g.quenchDia*1000, g.quenchH*1000, g.ductDia*1000, g.ductTotalLen, g.quenchWall*1000),
+			Category: "Stage 1: Quench Tower",
+			Name:     "Quench Tower & Inlet Flue Duct Sheet",
+			Material: quenchMat,
+			Quantity: quenchSheetM2,
+			Unit:     "m2",
+			Spec: func() string {
+				if needsRefractoryDuct {
+					return fmt.Sprintf("D=%.0fmm x H=%.0fmm tower + D_casing=%.0fmm (%.0fmm clear ID + 63.5mm lining) x L=%.2fm duct, t=%.2fmm (incl. 15%% allowance)",
+						g.quenchDia*1000, g.quenchH*1000, ductShellDia*1000, g.ductDia*1000, g.ductTotalLen, g.quenchWall*1000)
+				}
+				return fmt.Sprintf("D=%.0fmm x H=%.0fmm tower + D=%.0fmm x L=%.2fm duct, t=%.2fmm (incl. 15%% allowance)",
+					g.quenchDia*1000, g.quenchH*1000, g.ductDia*1000, g.ductTotalLen, g.quenchWall*1000)
+			}(),
 			UnitCostUSD: quenchSheetUnitCost,
 			WeightKg:    quenchSheetWeightKg,
 		},
@@ -252,7 +289,7 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			Material:    colMat,
 			Quantity:    colFlangeQty,
 			Unit:        "ea",
-			Spec:        fmt.Sprintf("3x D%.0fmm column flanges + 1x D%.0fmm stack flange, t=%.1fmm", g.colDia*1000, g.stackDia*1000, g.flangeColumn.Thickness*1000),
+			Spec:        fmt.Sprintf("4x %s (column) + 2x %s (stack), t=%.1fmm", g.flangeColumn.NPSLabel, g.flangeStack.NPSLabel, g.flangeColumn.Thickness*1000),
 			UnitCostUSD: 72.0,
 			WeightKg:    colFlangeWeightKg,
 		},
@@ -263,7 +300,7 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 			Quantity:    packingVolM3,
 			Unit:        "m3",
 			Spec:        fmt.Sprintf("%s, bed height %.2fm, volume %.3f m3 (%.2f cu.ft.)", packingSpec, g.packH, g.packVol, model.CubicMeters(g.packVol).CuFt()),
-			UnitCostUSD: 950.0,
+			UnitCostUSD: packingUnitCost,
 			WeightKg:    packingWeightKg,
 		},
 		{
@@ -381,25 +418,47 @@ func (e *Exporter) GenerateBOM(design model.ScrubberDesign) (model.BOM, error) {
 		},
 		{
 			Category:    "Hardware & Seals",
-			Name:        "Chemical-Resistant Full-Face Flange Gaskets",
-			Material:    "Expanded PTFE / Viton",
-			Quantity:    totalFlangePairs,
+			Name:        "High-Temp Hot-Flue Flange Gaskets (>=2,300 F)",
+			Material:    "Alumina-Silica Ceramic Fiber",
+			Quantity:    hotFlangePairs,
 			Unit:        "ea",
-			Spec:        "3.2mm thick acid/high-temp service gaskets matching all stage flanges",
-			UnitCostUSD: 28.0,
-			WeightKg:    gasketWeightKg,
+			Spec:        "6mm thick >=2,300 F ceramic fiber gaskets for dry hot inlet flue & quench inlet (NO PTFE/Viton on >500 F flue)",
+			UnitCostUSD: 34.0,
+			WeightKg:    hotGasketWeightKg,
 		},
 		{
 			Category:    "Hardware & Seals",
-			Name:        "Flange Fastener Kit (Hex Bolts, Nuts & Washers)",
+			Name:        "Chemical-Resistant Wet-Stage Full-Face Flange Gaskets",
+			Material:    "Expanded PTFE / Viton",
+			Quantity:    wetFlangePairs,
+			Unit:        "ea",
+			Spec:        "3.2mm thick acid-service gaskets for <=200 F wet downstream flanges (quench outlet, venturi, column, stack)",
+			UnitCostUSD: 28.0,
+			WeightKg:    wetGasketWeightKg,
+		},
+		{
+			Category:    "Hardware & Seals",
+			Name:        "ASME B16.5 Flange Fastener Kit (316 SS Studs, Hex Nuts & Heavy Washers)",
 			Material:    "316 Stainless Steel",
 			Quantity:    float64(totalBolts),
 			Unit:        "ea",
-			Spec:        fmt.Sprintf("%d M10/M12 bolt-nut-washer sets for all bolted flanges", totalBolts),
-			UnitCostUSD: 2.25,
+			Spec:        fmt.Sprintf("%d flange-matched ASME B16.5/AWWA C207 stud-nut-washer sets (5/8\"–1-1/4\" matching drilled %.0f–%.0fmm bolt holes across 7 mated joints)", totalBolts, g.flangeDuct.BoltHoleD*1000, g.flangeColumn.BoltHoleD*1000),
+			UnitCostUSD: 5.50,
 			WeightKg:    fastenerWeightKg,
 		},
 	}...)
+	if needsRefractoryDuct {
+		items = append(items, model.BOMItem{
+			Category:    "Stage 1: Quench Tower",
+			Name:        "Hot Inlet Flue Insulating Refractory Lining (>=2,300 F)",
+			Material:    "2,300 F Insulating Castable Refractory / IFB",
+			Quantity:    1,
+			Unit:        "lot",
+			Spec:        fmt.Sprintf("63.5mm (2.5\") refractory lining inside D=%.0fmm steel casing preserving D=%.0fmm clear bore x L=%.2fm (%.3f m3)", ductShellDia*1000, g.ductDia*1000, g.ductTotalLen, refractoryVolM3),
+			UnitCostUSD: refractoryCostUSD,
+			WeightKg:    refractoryWeightKg,
+		})
+	}
 
 	title := fmt.Sprintf("4-Stage Kiln Exhaust Scrubber BOM (%.1f cu.ft. Kiln, %.0f F Peak)",
 		design.Input.KilnVolumeCuFt, design.Input.PeakExitTempF)

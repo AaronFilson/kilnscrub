@@ -219,8 +219,8 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 				d.Venturi.ThroatDiameter.Millimeters(), d.Venturi.DivergingLength.Millimeters())
 		}
 		if p.BlowerDriveOption == BlowerDriveCompressorAirAtomize {
-			fmt.Fprintf(&b, "2. **Twin-Fluid Air-Atomizing Venturi Nozzle (`%.1f SCFM @ 40 PSI`):** Mount the `$75` 316L twin-fluid air-atomizing nozzle cross-flow/counter-current at the venturi throat entry (`%.2f GPM` water + `%.1f SCFM` shop air through an inline regulator & moisture trap) to generate **`25 um` SMD droplets** at reduced `%.0f m/s` throat velocity (active twin-fluid jet shear `v_rel ~75 m/s` achieves Calvert `d50 = %.2f um` parity while slashing total static pressure to `%.1f inWC`).\n",
-				a.Compressor.AtomizeSCFMNeeded, d.Venturi.LiquidFlowGPM, a.Compressor.AtomizeSCFMNeeded, d.Venturi.ThroatVelocity, activeTwinFluidD50Microns(d), a.BlowerDrive.RequiredStaticInWC)
+			fmt.Fprintf(&b, "2. **Twin-Fluid Air-Atomizing Venturi Nozzle (`%.1f SCFM @ 40 PSI`):** Mount the Spraying Systems 1/2J 316L twin-fluid air-atomizing nozzle **strictly co-currently** (never counter-current!) at the venturi throat entry (`%.2f GPM` water + `%.1f SCFM` 100%%-duty shop air through an inline regulator & moisture trap) to generate **`~%.0f um` SMD droplets** (ALR ~0.08 per Lorenzetto & Lefebvre 1977) at `%.0f m/s` throat velocity (Yung-Calvert `d50 = %.2f um`, total static pressure `%.1f inWC`).\n",
+				a.Compressor.AtomizeSCFMNeeded, d.Venturi.LiquidFlowGPM, a.Compressor.AtomizeSCFMNeeded, d.Venturi.DropletDiameter.Microns(), d.Venturi.ThroatVelocity, activeTwinFluidD50Microns(d), a.BlowerDrive.RequiredStaticInWC)
 		} else {
 			fmt.Fprintf(&b, "2. Mount 2 opposed spray injection ports right at the venturi throat entry (`%.2f GPM` liquid flow) so high-velocity `%.0f m/s` gas shears the water into fine droplets that capture submicron ash and salt fume (`d50 = %.2f um`, `%.1f%%` NaCl fume capture at `%.0f%%` annular wall film; `%.1f%%` zero-film EPA-600/2-77-172 Eq. 5-45 ceiling at `d50 = %.2f um` — note zero-film theory predicts cut diameters ~20%% smaller than measured in Parker, Le & Calvert 1982 & Rudnick et al. 1986 pilot tests).\n",
 				d.Venturi.LiquidFlowGPM, d.Venturi.ThroatVelocity, d.Venturi.CutDiameterD50Microns,
@@ -395,7 +395,8 @@ func GenerateBuildGuide(eval StudioEvaluation) string {
 	fmt.Fprintf(&b, "- [ ] **Nozzle Pattern Verification:** Inspect quench (`%.2f GPM`) and venturi (`%.2f GPM`) sprays through inspection port — confirm uniform fine cone coverage with no plugged orifices.\n",
 		d.Quench.TotalSprayWaterGPM, d.Venturi.LiquidFlowGPM)
 	if usesVFD {
-		b.WriteString("- [ ] **Blower Rotation & VFD Ramp:** Confirm NEC 430.102 lockable sight disconnect operates cleanly; jog VFD at 15 Hz to verify correct wheel rotation direction; ramp smoothly to 60 Hz and confirm vibration-free operation.\n")
+		fmt.Fprintf(&b, "- [ ] **Blower Rotation & Cold-Air VFD Ramp (`<= 45 Hz` Cold Guard):** Confirm NEC 430.102 lockable sight disconnect operates cleanly; jog VFD at 15 Hz to verify correct wheel rotation direction; ramp gradually up to **`<= 45 Hz` (`<= 75%%` speed) on cold dense ambient air** and check motor amps (cold 70 F air draws `%.2f BHP` at 60 Hz vs `%.2f BHP` hot — NEVER run full 60 Hz cold without verifying amps stay within motor FLA!).\n",
+			d.Blower.ColdStartupShaftPowerHP, d.Blower.ShaftPowerHP)
 	} else if p.BlowerDriveOption != BlowerDriveCompressorEductor {
 		b.WriteString("- [ ] **Blower Rotation & Damper Trim:** Confirm NEC 430.102 lockable sight disconnect operates cleanly; start blower with bleed/trim damper partially open and verify smooth, vibration-free airflow.\n")
 	}
@@ -643,7 +644,7 @@ func generateLocalCeramicBuildGuide(eval StudioEvaluation) string {
 		b.WriteString("\n### 7.6 Zero-Electricity Steam-Jet Ejector Startup, PRV Check & Condensation Scrubbing\n\n")
 		if fr.DraftMode == LocalDraftSteamEjectorSubsonic {
 			fmt.Fprintf(&b, "- **Certified Low-Pressure Steam Source (`6 psig` / `%.3f barg`):** %s\n", fr.SteamPressureBar, fr.SteamSourceType)
-			fmt.Fprintf(&b, "- **Simple Drilled Brass Converging Orifice (Unchoked Subsonic `Mach < 1.0`, Zero Shock Screech):** Hand-drilled **`%.2f mm`** brass pipe-cap orifice (NO CNC de Laval bell needed!), exit jet **`%.1f m/s` (`Mach %.2f < 1.0`, `~52 dBA @ 3 ft` via Lighthill `v^8` reduction)**, motive steam **`%.1f kg/hr` (`%.1f L/hr` feedwater)**, entrainment **`%.1f:1`**, ejector draft **`%.3f inWC`** -> shrinks chimney down to **`%.1f m` (`%.1f ft`)** with zero electric blower!\n",
+			fmt.Fprintf(&b, "- **Simple Drilled Brass Converging Orifice (Unchoked Subsonic `Mach < 1.0`, Zero Shock Screech):** Hand-drilled **`%.2f mm`** brass pipe-cap orifice (NO CNC de Laval bell needed!), exit jet **`%.1f m/s` (`Mach %.2f < 1.0`, assumed `~52 dBA @ 3 ft` inside brick shroud with zero supersonic shock screech)**, motive steam **`%.1f kg/hr` (`%.1f L/hr` feedwater)**, entrainment **`%.1f:1`**, ejector draft **`%.3f inWC`** -> shrinks chimney down to **`%.1f m` (`%.1f ft`)** with zero electric blower!\n",
 				fr.SteamNozzleThroatMM, fr.SteamNozzleVelMS, fr.SteamNozzleMach, fr.SteamFlowKgHr, fr.SteamWaterLHr,
 				fr.EjectorEntrainmentRatio, fr.EjectorDraftInWC, fr.ChimneyHeightM, fr.ChimneyHeightFt)
 			b.WriteString("- **4.2 m (`13.8 ft` cold / `4.4 m` hot water) Open Water-Column Hydrostatic Relief Standpipe (`S2`):** Physically caps boiler pressure at **`6.0 psig`** with **zero moving parts** — keep standpipe `S2` permanently unvalved and unobstructed, backed up by the factory `10–15 psig` brass PRV & fusible plug.\n")
@@ -763,9 +764,16 @@ func GenerateOperationsChecklist(eval StudioEvaluation) string {
 	b.WriteString("## 2. During Firing (Ramp, High-Fire & Glaze Introduction)\n\n")
 	fmt.Fprintf(&b, "- [ ] **Hold Gentle Kiln Draft (`%.2f inWC`):** Watch the draft gauge/UI — slight negative suction pulls exhaust cleanly into the scrubber without chilling ware or blowing flame out spyholes.\n",
 		d.Input.TargetKilnDraftInWC)
-	fmt.Fprintf(&b, "- [ ] **Watch Quench Outlet Temp (`%.0f - 188 F` normal):** Adiabatic saturation sits near **%.1f F** at peak heat. If outlet temp climbs above `192 F`, inspect quench water pressure immediately; both the hardwired snap-disc and software backup latch at **`200 F`** to protect CPVC.\n",
-		d.Quench.OutletTemp.Fahrenheit(), d.Quench.OutletTemp.Fahrenheit())
-	b.WriteString("- [ ] **Hourly Sump pH & Level Checks:** Dip a pH strip every hour (target **`pH 7.5 - 8.5`**). If pH dips below `7.0`, stir in another 2–3 lbs of bulk baking soda slurry.\n")
+	tOutF := d.Quench.OutletTemp.Fahrenheit()
+	tNormHighF := math.Min(192.0, math.Round(tOutF+5.0))
+	tWarnF := math.Min(195.0, math.Round(tOutF+8.0))
+	fmt.Fprintf(&b, "- [ ] **Watch Quench Outlet Temp (`%.0f - %.0f F` normal):** Adiabatic saturation sits near **%.1f F** at peak heat. If outlet temp climbs above `%.0f F`, inspect quench water pressure immediately; both the hardwired snap-disc and software backup latch at **`200 F`** to protect CPVC.\n",
+		tOutF, tNormHighF, tOutF, tWarnF)
+	if p.VaporGlazeMode == VaporGlazeSoda {
+		b.WriteString("- [ ] **Hourly Sump pH & Level Checks (`soda` mode):** Dip a pH strip every hour — soda-ash (`Na2CO3`) vapor shifts sump alkaline (`pH 10.0 - 11.5`); do NOT add baking soda, and prepare food-grade citric acid / vinegar for post-firing neutralization to `pH 6.5 - 8.5`.\n")
+	} else {
+		b.WriteString("- [ ] **Hourly Sump pH & Level Checks:** Dip a pH strip every hour (target **`pH 7.5 - 8.5`**). If pH dips below `7.0`, stir in another 2–3 lbs of bulk baking soda slurry.\n")
+	}
 	if r.DrumRefillAlert != "" {
 		fmt.Fprintf(&b, "- [ ] **200 L (`55 gal`) Drum Mid-Firing Water Refill Watch:** %s\n", r.DrumRefillAlert)
 	}

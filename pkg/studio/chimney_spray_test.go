@@ -108,12 +108,13 @@ func TestEvaluateChimneyTopSprayPhysicsAndGuideIntegration(t *testing.T) {
 	if cs.FullQuenchFiringLiters <= cs.ReservoirLiters {
 		t.Errorf("expected 14-hr full adiabatic quench water (%.0f L) > 200 L tub", cs.FullQuenchFiringLiters)
 	}
-	// Pure droplet momentum flux in 500x500 mm box is small (<0.02 inWC), whereas down-flue overspray buoyancy loss is significant (>=0.015 inWC).
+	// Pure droplet momentum flux in 500x500 mm box is small (<0.02 inWC); a 300 F (166.67 K) down-flue overspray
+	// column chill across the 4.8 m hot brick chimney yields ~0.007-0.012 inWC buoyancy loss (exact ideal-gas delta-rho).
 	if cs.CounterSprayDragInWC <= 0 || cs.CounterSprayDragInWC > 0.03 {
 		t.Errorf("expected pure droplet momentum drag in (0, 0.03] inWC (no magic constant), got %.3f inWC", cs.CounterSprayDragInWC)
 	}
-	if cs.DownFlueBuoyancyLossInWC < 0.015 {
-		t.Errorf("expected down-flue overspray buoyancy loss >= 0.015 inWC, got %.3f inWC", cs.DownFlueBuoyancyLossInWC)
+	if cs.DownFlueBuoyancyLossInWC < 0.005 || cs.DownFlueBuoyancyLossInWC > 0.025 {
+		t.Errorf("expected down-flue 300 F (166.67 K) overspray buoyancy loss in [0.005, 0.025] inWC, got %.3f inWC", cs.DownFlueBuoyancyLossInWC)
 	}
 	if !strings.Contains(cs.MidFiringDrumRefillNote, "refills") {
 		t.Errorf("expected mid-firing drum refill check note, got %q", cs.MidFiringDrumRefillNote)

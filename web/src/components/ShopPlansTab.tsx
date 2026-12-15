@@ -45,6 +45,7 @@ export function ShopPlansTab({ evaluation, units }: ShopPlansTabProps) {
   const isLocal = plan.build_path === "local_ceramic_masonry";
   const isSteam = !!plan.steam_ejector_enabled;
   const isSumpPoolOnly = isLocal && evaluation.frugal?.has_overhead_tank === false;
+  const isEductor = !isLocal && plan.stage_alignment === "eductor_dry_fan";
 
   return (
     <div className="page-container">
@@ -198,9 +199,33 @@ export function ShopPlansTab({ evaluation, units }: ShopPlansTabProps) {
           {[
             { num: 1, x: 42, y: 155, w: 150, h: 120, color: "#f97316", tag: isLocal ? "REFRACTORY FLUE" : "INLET + 200°F BYPASS" },
             { num: 2, x: 226, y: 135, w: 165, h: 155, color: "#fb923c", tag: isLocal ? "MASONRY QUENCH" : "STAGE 1 QUENCH" },
-            { num: 3, x: 424, y: 155, w: 165, h: 120, color: "#eab308", tag: isSumpPoolOnly ? "0.5\" S-VANE + WEIR" : isSteam ? "STEAM-JET EJECTOR" : "STAGE 2 VENTURI" },
+            {
+              num: isLocal && isSteam && !isSumpPoolOnly ? 11 : 3,
+              x: 424,
+              y: 155,
+              w: 165,
+              h: 120,
+              color: "#eab308",
+              tag: isSumpPoolOnly
+                ? "0.5\" S-VANE + WEIR"
+                : isLocal
+                  ? isSteam
+                    ? "STEAM-JET EJECTOR"
+                    : "BAFFLES & ROSE"
+                  : isEductor
+                    ? "DOWNFLOW EDUCTOR"
+                    : "STAGE 2 VENTURI",
+            },
             { num: 4, x: 622, y: 125, w: 185, h: 175, color: "#10b981", tag: isSumpPoolOnly ? "TROUGH + 2-STG SIEVE" : isLocal ? "WIDE STONEWARE BED" : "STAGE 3 ABSORBER" },
-            { num: isLocal ? 8 : 6, x: 842, y: 130, w: 215, h: 165, color: "#38bdf8", tag: isLocal ? "EXHAUST CHIMNEY" : "STAGE 4 BLOWER + STACK" },
+            {
+              num: isLocal || isEductor ? 8 : 6,
+              x: 842,
+              y: 130,
+              w: 215,
+              h: 165,
+              color: "#38bdf8",
+              tag: isLocal ? "EXHAUST CHIMNEY" : isEductor ? "OUTDOOR STACK (+POS P)" : "STAGE 4 BLOWER + STACK",
+            },
           ].map((bx) => {
             const pt = plan.parts.find((p) => p.num === bx.num);
             const active = selectedPart === bx.num;
@@ -439,7 +464,8 @@ export function ShopPlansTab({ evaluation, units }: ShopPlansTabProps) {
                         {e.from} → {e.to}
                       </td>
                       <td className="unit-literal">
-                        {e.voltage}V · {fmt(e.amps, 1)}A ({e.breaker_amps}A Bkr)
+                        {e.voltage}V · {fmt(e.amps, 1)}A{" "}
+                        {e.breaker_amps > 0 ? `(${e.breaker_amps}A Bkr)` : "(Direct VFD — No Load Bkr)"}
                       </td>
                       <td>
                         {e.wire_gauge} / {e.conduit}

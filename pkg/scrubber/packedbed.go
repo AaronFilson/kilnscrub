@@ -25,12 +25,12 @@ const (
 	chevron3PassVaneLossN        = 6.5    // 3-pass chevron vane pack loss coefficient [velocity heads] (Calvert et al. 1975, EPA-650/2-74-119-b; Perry's 8th ed. Sec. 14; Koch-Glitsch FLEXICHEVRON: N ~ 3-10)
 	chevronCassetteFreeAreaFrac  = 0.35   // Top baffled mist-eliminator cassette free-area contraction ratio accelerating column gas (~1.7 m/s) into chevron impaction window (~4.8 m/s)
 	packedBedMaterialSpec        = "CPVC / Polypropylene"
-	packedBedRefSpecificAreaM2M3 = 207.0     // Specific surface area a_p [m^2/m^3] for 1" (0.0254 m) PP Pall rings (Perry's 8th ed. Table 14-13)
-	packedBedRefNominalDiamM     = 0.0254    // Reference nominal ring size [m] (1 inch)
-	nahco3MWKgPerMol             = 0.0840066 // NaHCO3 molar mass [kg/mol]
-	nahco3ExcessFactor           = 1.15      // 15% excess alkalinity buffer for pH 7.5-8.5 control
-	liquidWaterViscosityPaSec    = 0.001     // 1.0 cP reference viscosity [Pa*s] converting SI Pa*s to centipoise
-	referenceWaterDensityKgM3    = 998.2     // 20 C reference liquid water density [kg/m^3] in Leva (1992) & EPA Eq. 1.19
+	packedBedRefSpecificAreaM2M3 = 207.0                  // Specific surface area a_p [m^2/m^3] for 1" (0.0254 m) PP Pall rings (Perry's 8th ed. Table 14-13)
+	packedBedRefNominalDiamM     = 0.0254                 // Reference nominal ring size [m] (1 inch)
+	nahco3MWKgPerMol             = model.NaHCO3MWKgPerMol // NaHCO3 molar mass [kg/mol]
+	nahco3ExcessFactor           = 1.15                   // 15% excess alkalinity buffer for pH 7.5-8.5 control
+	liquidWaterViscosityPaSec    = 0.001                  // 1.0 cP reference viscosity [Pa*s] converting SI Pa*s to centipoise
+	referenceWaterDensityKgM3    = 998.2                  // 20 C reference liquid water density [kg/m^3] in Leva (1992) & EPA Eq. 1.19
 	// defaultPPCriticalSigmaNM is the Zisman critical surface tension [N/m] of virgin isotactic polypropylene
 	// (30.5 mN/m compiled mean across 29-31 mN/m: Shafrin in Polymer Handbook, 4th ed., Wiley 1999, Sec. VI/521;
 	// Owens & Wendt 1969, J. Appl. Polym. Sci. 13:1741-1747; Accu Dyne Test ASTM D2578; vs Flagiello et al. 2021
@@ -382,11 +382,14 @@ func SO2GasDiffusivityBrokawBlanc(gas model.GasComposition) float64 {
 // ComputeSO2EquilibriumBackPressurePPM computes the vapor-liquid equilibrium SO2 mole fraction [ppmv]
 // over an aqueous sulfite/bisulfite scrubber sump at temperature tempK [K], pressurePa [Pa], sumpPH,
 // and accumulated total dissolved S(IV) concentration totalSIVMolar [mol/L] per Goldberg & Parker
-// (1985, J. Res. Natl. Bur. Stand. 90(5):341-358, Table 3) and Johnstone, Read & Blankmeyer (1938):
+// (1985, J. Res. Natl. Bur. Stand. 90(5):341-358; reference/sources/S04-nist-goldberg-parker-1985-so2.md):
 //
-//   - SO2(g) <=> SO2(aq):         K_H(298.15) = 1.23 mol/(kg*atm),  dH = -26.15 kJ/mol
-//   - SO2(aq) + H2O <=> H+ + HSO3-: K_a1(298.15) = 0.0139 mol/kg,   dH_1 = -17.4 kJ/mol
-//   - HSO3- <=> H+ + SO3^2-:        K_a2(298.15) = 6.5e-8 mol/kg,   dH_2 = -12.1 kJ/mol
+//   - SO2(g) <=> SO2(aq):           K_H(298.15) = 1.23 mol/(kg*bar),    dH   = -26.97 kJ/mol
+//   - SO2(aq) + H2O <=> H+ + HSO3-: K_a1(298.15) = 0.0139 mol/kg,       dH_1 = -17.80 kJ/mol
+//   - HSO3- <=> H+ + SO3^2-:        K_a2(298.15) = 6.72e-8 mol/kg,      dH_2 = -3.65 kJ/mol
+//
+// Converts input totalSIVMolar [mol/L] to molality [mol/kg water] via liquid water density at tempK
+// and converts equilibrium p_SO2 [bar] against total gas pressure in bar (P / 100,000 Pa).
 func ComputeSO2EquilibriumBackPressurePPM(tempK, pressurePa, sumpPH, totalSIVMolar float64) float64 {
 	if totalSIVMolar <= 0 {
 		return 0
@@ -402,16 +405,20 @@ func ComputeSO2EquilibriumBackPressurePPM(tempK, pressurePa, sumpPH, totalSIVMol
 	}
 	invDeltaT := (1.0 / tempK) - (1.0 / 298.15)
 	// van 't Hoff: K(T) = K(298.15) * exp(-(dH / R) * (1/T - 1/298.15))
-	kH := 1.23 * math.Exp((26150.0/model.UniversalGasConst)*invDeltaT)    // mol/(L*atm)
-	ka1 := 0.0139 * math.Exp((17400.0/model.UniversalGasConst)*invDeltaT) // mol/L
-	ka2 := 6.5e-8 * math.Exp((12100.0/model.UniversalGasConst)*invDeltaT) // mol/L
+	kH := 1.23 * math.Exp((26970.0/model.UniversalGasConst)*invDeltaT)    // mol/(kg*bar)
+	ka1 := 0.0139 * math.Exp((17800.0/model.UniversalGasConst)*invDeltaT) // mol/kg
+	ka2 := 6.72e-8 * math.Exp((3650.0/model.UniversalGasConst)*invDeltaT) // mol/kg
+
+	rhoLKgM3, _, _ := thermo.LiquidWaterProperties(model.Kelvin(tempK))
+	rhoWaterKgPerL := math.Max(0.80, rhoLKgM3/1000.0)
+	totalSIVMolal := totalSIVMolar / rhoWaterKgPerL
 
 	hPlus := math.Pow(10.0, -sumpPH)
 	alpha0 := 1.0 / (1.0 + ka1/hPlus + (ka1*ka2)/(hPlus*hPlus))
-	so2Aq := totalSIVMolar * alpha0
-	pSO2Atm := so2Aq / math.Max(kH, 1e-6)
-	pTotalAtm := pressurePa / 101325.0
-	return (pSO2Atm / math.Max(pTotalAtm, 0.1)) * 1e6
+	so2AqMolal := totalSIVMolal * alpha0
+	pSO2Bar := so2AqMolal / math.Max(kH, 1e-6)
+	pTotalBar := pressurePa / 100000.0
+	return (pSO2Bar / math.Max(pTotalBar, 0.1)) * 1e6
 }
 
 // HClGasDiffusivityEPAAirScaled returns the U.S. EPA Air Pollution Control Cost Manual (6th ed.,
@@ -582,10 +589,11 @@ func ComputeBilletSchultesGasHTUForSize(
 // (1960, Chem. Eng. Prog. 56(7):68-74; updated by Bolles & Fair 1982, Chem. Eng. 89(14):109-116, and SI
 // formulation in Sinnott, Coulson & Richardson's Chemical Engineering, Vol. 6, Ch. 11):
 //
-//	H_G = 0.011 * psi_h * Sc_v^0.5 * (D_col / 0.305)^1.11 * (Z / 3.05)^0.33 / (L_w * f_1 * f_2 * f_3)^0.6
+//	H_G = 0.011 * psi_h * Sc_v^0.5 * (D_col / 0.305)^1.11 * (Z / 3.05)^0.33 / (L_w * f_1 * f_2 * f_3)^0.5
 //
 // where L_w is liquid mass flux [kg/(m^2*s)], f_1 = (mu_L/0.001)^0.16, f_2 = (1000/rho_L)^1.25,
 // f_3 = (0.0728/sigma_L)^0.8, and psi_h is Cornell's ring gas-film flooding parameter.
+// Dimensional basis: 0.3048 m/ft / (737.3381 lb/(hr*ft^2) per kg/(m^2*s))^0.5 = 0.011225 ≈ 0.011.
 func ComputeCornellGasHTU(
 	colDiamM, estBedHeightM, nominalPackDiamM, pctFlood float64,
 	liquidMassFluxKgM2S, rhoGas, muGas, dGasM2S, rhoLiquid, muLiquid, sigmaLiquid float64,
@@ -602,7 +610,7 @@ func ComputeCornellGasHTU(
 	f1 := math.Pow(muLiquid/0.001, 0.16)
 	f2 := math.Pow(1000.0/rhoLiquid, 1.25)
 	f3 := math.Pow(0.0728/sigmaLiquid, 0.80)
-	denom := math.Pow(math.Max(0.10, liquidMassFluxKgM2S*f1*f2*f3), 0.60)
+	denom := math.Pow(math.Max(0.10, liquidMassFluxKgM2S*f1*f2*f3), 0.50)
 
 	// Cornell / Sinnott Fig. 11.44-11.45 psi_h for 25 mm Pall/Raschig rings (~80 at <=55% flood,
 	// decreasing slightly in the 60-75% loading regime due to enhanced gas-liquid turbulence, and
@@ -698,11 +706,21 @@ func ComputeVenturiHClPreScrub(quenchedGas model.GasComposition, input model.Des
 	if vTh <= 0 || lg <= 0 {
 		return 0
 	}
+	// Resolve droplet diameter on the exact same precedence as SizeVenturi (venturi.go:510-538).
 	dDrop := float64(input.VenturiDropletDiameter)
-	if input.VenturiAtomizationMode == model.VenturiAtomizationPassiveThroatShear || dDrop <= 0 {
-		dDrop = float64(NukiyamaTanasawaDropletDiameterAtTemp(vTh, lg, quenchedGas.Temperature))
-	} else if input.VenturiAtomizationMode == model.VenturiAtomizationTwinFluidAir {
-		dDrop = 80e-6
+	switch input.VenturiAtomizationMode {
+	case model.VenturiAtomizationFineHydraulicFog:
+		if dDrop <= 0 {
+			dDrop = 50e-6
+		}
+	case model.VenturiAtomizationTwinFluidAir:
+		if dDrop <= 0 {
+			dDrop = 80e-6
+		}
+	default:
+		if input.VenturiAtomizationMode == model.VenturiAtomizationPassiveThroatShear || dDrop <= 0 {
+			dDrop = float64(NukiyamaTanasawaDropletDiameterAtTemp(vTh, lg, quenchedGas.Temperature))
+		}
 	}
 	aTh := float64(quenchedGas.VolumetricFlow) / vTh
 	dTh := math.Sqrt(4.0 * aTh / math.Pi)
@@ -720,9 +738,11 @@ func ComputeVenturiHClPreScrub(quenchedGas model.GasComposition, input model.Des
 	ntuTh := ((shTh * dGasM2S) / dDrop) * aInterfacial * (throatLen / vTh)
 
 	// Zone 2: 7-deg diverging diffuser recovery cone (Johnstone, Field & Tassler 1954; D_out ~ 2.4*D_th).
+	// Exact frustum volume-averaged gas velocity for diameter ratio r = D_out/D_th: v_mean = v_th * 3/(1 + r + r^2).
 	dOut := 2.4 * dTh
-	divLen := (dOut - dTh) / (2.0 * math.Tan(3.5*math.Pi/180.0))
-	vMeanDiff := vTh * 2.0 / (1.0 + (dOut/dTh)*(dOut/dTh))
+	rDiff := dOut / dTh
+	divLen := math.Max(0.20, (dOut-dTh)/(2.0*math.Tan(3.5*math.Pi/180.0)))
+	vMeanDiff := vTh * 3.0 / (1.0 + rDiff + rDiff*rDiff)
 	uSlipDiff := 0.22 * vTh
 	reDiff := (rhoG * uSlipDiff * dDrop) / muG
 	shDiff := 2.0 + 0.6*math.Sqrt(math.Max(0, reDiff))*math.Cbrt(math.Max(0, scG))
@@ -768,8 +788,10 @@ func SizePackedBed(
 	// satisfies Perry's MWR across all kiln sizes.
 	refSpecArea := packedBedRefSpecificAreaM2M3
 	packLower := strings.ToLower(input.PackingName)
-	isCeramicPacking := input.PackingVoidage <= 0.78 ||
-		strings.Contains(packLower, "ceramic") || strings.Contains(packLower, "stoneware") || strings.Contains(packLower, "raschig")
+	isExplicitPlastic := strings.Contains(packLower, "plastic") || strings.Contains(packLower, "polypropylene") ||
+		strings.Contains(packLower, "pp ") || strings.Contains(packLower, "pall") || strings.Contains(packLower, "bio")
+	isExplicitCeramic := strings.Contains(packLower, "ceramic") || strings.Contains(packLower, "stoneware") || strings.Contains(packLower, "raschig")
+	isCeramicPacking := isExplicitCeramic || (!isExplicitPlastic && input.PackingVoidage <= 0.78)
 	if isCeramicPacking {
 		refSpecArea = 190.0 // Perry's Table 14-13 / EPA Table B-1 1" ceramic Raschig ring: 190 m^2/m^3
 	}
@@ -977,20 +999,27 @@ func SizePackedBed(
 			firingHrs = 10.0
 		}
 		sumpLiters := math.Max(60.0, sumpVol*1000.0)
-		// Representative closed-loop sump S(IV) molarity (mid-firing accumulation, floored at 0.05 M).
-		estSIVMolar := math.Max(0.05, 0.5*(nSO2In*firingHrs*3600.0)/sumpLiters)
-		ySO2EqPPM := ComputeSO2EquilibriumBackPressurePPM(float64(quenchedGas.Temperature), pGasPa, input.SumpPHTarget, estSIVMolar)
-
-		if ySO2EqPPM >= so2InletPPM {
-			so2OutletPPM = so2InletPPM
-			so2Eff = 0.0
-		} else {
-			so2OutletPPM = ySO2EqPPM + (so2InletPPM-ySO2EqPPM)*math.Exp(-ntuSO2)
-			so2Eff = 1.0 - (so2OutletPPM / so2InletPPM)
-			if so2Eff > 0.995 {
-				so2Eff = 0.995
-				so2OutletPPM = so2InletPPM * (1.0 - so2Eff)
+		// Couple mid-firing closed-loop sump S(IV) molarity to actual captured SO2 via fixed-point
+		// iteration (prevents unphysical S(IV) accumulation when low-pH VLE pinches so2Eff -> 0).
+		so2EffIter := 1.0 - math.Exp(-ntuSO2)
+		for iter := 0; iter < 5; iter++ {
+			estSIVMolar := math.Max(0.05, 0.5*(nSO2In*so2EffIter*firingHrs*3600.0)/sumpLiters)
+			ySO2EqPPM := ComputeSO2EquilibriumBackPressurePPM(float64(quenchedGas.Temperature), pGasPa, input.SumpPHTarget, estSIVMolar)
+			if ySO2EqPPM >= so2InletPPM {
+				so2OutletPPM = so2InletPPM
+				so2Eff = 0.0
+			} else {
+				so2OutletPPM = ySO2EqPPM + (so2InletPPM-ySO2EqPPM)*math.Exp(-ntuSO2)
+				so2Eff = 1.0 - (so2OutletPPM / so2InletPPM)
+				if so2Eff > 0.995 {
+					so2Eff = 0.995
+					so2OutletPPM = so2InletPPM * (1.0 - so2Eff)
+				}
 			}
+			if math.Abs(so2Eff-so2EffIter) < 1e-4 {
+				break
+			}
+			so2EffIter = 0.5*so2EffIter + 0.5*so2Eff
 		}
 		nSO2Removed = nSO2In * so2Eff
 		sulfurAcidDewF = ComputeSulfurAcidDewPointF(quenchedGas)
@@ -1348,7 +1377,11 @@ func ComputeCombinedNaClFumeCapture(
 	bedSpecArea := input.PackingSpecificArea
 	if bedSpecArea <= 0 && ringDiamM > 0 {
 		refA := packedBedRefSpecificAreaM2M3
-		if voidage <= 0.78 {
+		packLower := strings.ToLower(input.PackingName)
+		isExplicitPlastic := strings.Contains(packLower, "plastic") || strings.Contains(packLower, "polypropylene") ||
+			strings.Contains(packLower, "pp ") || strings.Contains(packLower, "pall") || strings.Contains(packLower, "bio")
+		isExplicitCeramic := strings.Contains(packLower, "ceramic") || strings.Contains(packLower, "stoneware") || strings.Contains(packLower, "raschig")
+		if isExplicitCeramic || (!isExplicitPlastic && voidage <= 0.78) {
 			refA = 190.0
 		}
 		bedSpecArea = refA * (packedBedRefNominalDiamM / ringDiamM)

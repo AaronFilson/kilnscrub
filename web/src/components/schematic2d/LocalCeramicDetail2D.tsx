@@ -162,26 +162,26 @@ export function LocalCeramicDetail2D({
         {/* Stage 0 Passive Secondary-Air Masonry Tar Afterburner (Phase 16) */}
         {(project.local_afterburner || fr?.afterburner_enabled) && (
           <g>
-            <rect x="64" y="178" width="66" height="44" rx="2" fill="rgba(234,88,12,0.28)" stroke="#f59e0b" strokeWidth="1.8" />
-            <line x1="78" y1="180" x2="78" y2="220" stroke="#fbbf24" strokeWidth="2.5" strokeDasharray="5 3" />
-            <line x1="96" y1="180" x2="96" y2="220" stroke="#fbbf24" strokeWidth="2.5" strokeDasharray="5 3" />
-            <line x1="114" y1="180" x2="114" y2="220" stroke="#fbbf24" strokeWidth="2.5" strokeDasharray="5 3" />
+            <rect x="52" y="178" width="52" height="44" rx="2" fill="rgba(234,88,12,0.28)" stroke="#f59e0b" strokeWidth="1.8" />
+            <line x1="64" y1="180" x2="64" y2="220" stroke="#fbbf24" strokeWidth="2.2" strokeDasharray="5 3" />
+            <line x1="78" y1="180" x2="78" y2="220" stroke="#fbbf24" strokeWidth="2.2" strokeDasharray="5 3" />
+            <line x1="92" y1="180" x2="92" y2="220" stroke="#fbbf24" strokeWidth="2.2" strokeDasharray="5 3" />
             {/* Secondary air inlet ports */}
+            <path d="M 70 238 L 70 222" stroke="#38bdf8" strokeWidth="1.8" markerEnd="url(#lArrGas)" />
             <path d="M 86 238 L 86 222" stroke="#38bdf8" strokeWidth="1.8" markerEnd="url(#lArrGas)" />
-            <path d="M 106 238 L 106 222" stroke="#38bdf8" strokeWidth="1.8" markerEnd="url(#lArrGas)" />
-            <text x="97" y="250" textAnchor="middle" fill="#fde68a" fontSize="7.4" fontWeight="700" fontFamily="monospace">
-              STAGE 0: 2° AIR TAR BURNER (&gt;750°C · 0W)
+            <text x="78" y="250" textAnchor="middle" fill="#fde68a" fontSize="7.0" fontWeight="700" fontFamily="monospace">
+              STAGE 0: TAR BURNER (&gt;750°C)
             </text>
           </g>
         )}
 
-        {/* Optional Kiln Exhaust Monotube Coil (20 psig LP ONLY) */}
+        {/* Optional Kiln Exhaust Monotube Coil (20 psig LP ONLY — separated cleanly downstream of Stage 0) */}
         {isSteam && boilerSrc === "kiln_exhaust_coil" && (
           <g>
-            <rect x="76" y="168" width="56" height="64" rx="3" fill="rgba(148,163,184,0.16)" stroke="#cbd5e1" strokeWidth="1.8" />
-            <path d="M 84 182 Q 92 174 100 182 T 116 182 T 124 218" fill="none" stroke="#f8fafc" strokeWidth="2.2" />
-            <rect x="92" y="130" width="24" height="34" rx="4" fill="#1e293b" stroke="#f8fafc" strokeWidth="1.6" />
-            <text x="104" y="123" textAnchor="middle" fill="#fde68a" fontSize="7.5" fontWeight="700" fontFamily="monospace">
+            <rect x="110" y="168" width="46" height="64" rx="3" fill="rgba(148,163,184,0.16)" stroke="#cbd5e1" strokeWidth="1.8" />
+            <path d="M 116 182 Q 123 174 130 182 T 142 182 T 148 218" fill="none" stroke="#f8fafc" strokeWidth="2.2" />
+            <rect x="121" y="130" width="24" height="34" rx="4" fill="#1e293b" stroke="#f8fafc" strokeWidth="1.6" />
+            <text x="133" y="123" textAnchor="middle" fill="#fde68a" fontSize="7.4" fontWeight="700" fontFamily="monospace">
               &lt;2L SiC COIL (20 psig)
             </text>
           </g>
@@ -327,7 +327,7 @@ export function LocalCeramicDetail2D({
               boilerSrc === "stage1_water_jacket"
                 ? `M 250 106 L 250 82 L 324 82 L 324 ${isSumpPoolOnly ? 344 : 316}`
                 : boilerSrc === "kiln_exhaust_coil"
-                  ? `M 104 130 L 104 82 L 324 82 L 324 ${isSumpPoolOnly ? 344 : 316}`
+                  ? `M 133 130 L 133 82 L 324 82 L 324 ${isSumpPoolOnly ? 344 : 316}`
                   : `M 344 112 L 344 96 L 392 96 L 392 252 L 324 252 L 324 ${isSumpPoolOnly ? 344 : 316}`
             }
             fill="none"
@@ -571,7 +571,7 @@ export function LocalCeramicDetail2D({
               {fmt(fr?.gravity_tank_liters, 0)} L OVERHEAD TANK
             </text>
             <text x="1010" y="138" textAnchor="middle" fill="#e0f2fe" fontSize="8" fontWeight="700" fontFamily="monospace">
-              3.5 m ({fmt(fr?.tank_elevation_ft, 1)} ft)
+              {fmt((fr?.tank_elevation_ft || 11.5) * 0.3048, 1)} m ({fmt(fr?.tank_elevation_ft, 1)} ft)
             </text>
             <text x="1010" y="152" textAnchor="middle" fill="#7dd3fc" fontSize="7.6" fontFamily="monospace">
               {fmt(fr?.gravity_head_psi, 2)} PSI Gravity Head
@@ -592,9 +592,9 @@ export function LocalCeramicDetail2D({
               </g>
             )}
 
-            {/* P4: Gravity Downcomer -> Stage 3 Brass Spray Rose + Stage 1 Quench Rose */}
+            {/* P4: Gravity Downcomer -> Stage 3 Brass Spray Rose + Stage 1 Quench Rose (routed clear of S2 standpipe funnel!) */}
             <path d="M 938 164 L 642 164" fill="none" stroke="#22d3ee" strokeWidth="2.6" markerEnd="url(#lArrLiq)" />
-            <path d="M 730 164 L 730 62 L 206 62 L 206 156" fill="none" stroke="#22d3ee" strokeWidth="2.2" markerEnd="url(#lArrLiq)" />
+            <path d="M 730 164 L 730 90 L 206 90 L 206 156" fill="none" stroke="#22d3ee" strokeWidth="2.2" markerEnd="url(#lArrLiq)" />
             <Valve x={906} y={164} color="#22d3ee" label="P4" />
 
             {/* Ground-Level Plastered Brick Baffled Sump */}
@@ -602,7 +602,7 @@ export function LocalCeramicDetail2D({
             <rect x="244" y="494" width="226" height="58" rx="3" fill="url(#locWater)" />
             <line x1="354" y1="478" x2="354" y2="542" stroke="#a8a29e" strokeWidth="4" />
             <text x="357" y="463" textAnchor="middle" fill="#22d3ee" fontSize="8.5" fontWeight="700" fontFamily="monospace">
-              PLASTERED BRICK BAFFLED SUMP (~208 L / 55 gal)
+              PLASTERED BRICK BAFFLED SUMP (~{fmt(evaluation.recirculation.sump_volume_gal * 3.78541, 0)} L / {fmt(evaluation.recirculation.sump_volume_gal, 0)} gal)
             </text>
             <text x="298" y="524" textAnchor="middle" fill="#fde68a" fontSize="7.6" fontWeight="700" fontFamily="monospace">
               ASH WEIR
@@ -658,7 +658,7 @@ export function LocalCeramicDetail2D({
             {/* P3 Lift Riser -> Top of Overhead Gravity Tank */}
             <path d="M 792 518 L 1110 518 L 1110 108 L 1084 108" fill="none" stroke="#22d3ee" strokeWidth="2.4" markerEnd="url(#lArrLiq)" />
             <text x="955" y="512" textAnchor="middle" fill="#7dd3fc" fontSize="7.8" fontWeight="700" fontFamily="monospace">
-              P3: REFILL RISER → 3.5m TANK ({fmt(fr?.spray_flow_lpm, 1)} L/min)
+              P3: REFILL RISER → {fmt((fr?.tank_elevation_ft || 11.5) * 0.3048, 1)}m TANK ({fmt(fr?.spray_flow_lpm, 1)} L/min)
             </text>
           </g>
         )

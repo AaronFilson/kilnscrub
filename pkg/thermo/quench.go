@@ -292,6 +292,11 @@ func SolveAdiabaticQuenchWithMode(
 	if nozzleCount < minQuenchNozzleCount {
 		nozzleCount = minQuenchNozzleCount
 	}
+	// Keep Stage 1 nozzle count lined up with the active SprayHardware header
+	// (e.g., primary_plus_trim primary + trim nozzles) so BOM & fabrication ports never under-drill.
+	if specTotal := spraySpec.PrimaryNozzleCount + spraySpec.TrimNozzleCount; specTotal > nozzleCount {
+		nozzleCount = specTotal
+	}
 
 	// Quench tower pressure drop: inlet/outlet dynamic losses + spray curtain drag.
 	rhoMean := 0.5 * (float64(inletGas.Density) + float64(quenchedGas.Density))

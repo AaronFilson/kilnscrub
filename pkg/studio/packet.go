@@ -69,17 +69,56 @@ func (e *Evaluator) Evaluate(project StudioProject) (StudioEvaluation, error) {
 		return StudioEvaluation{}, fmt.Errorf("studio design: %w", err)
 	}
 
+	// If twin-fluid air atomization is selected but the studio's shop compressor lacks
+	// continuous SCFM capacity, revert active design to baseline radial-blower hydraulics
+	// so eval.Design never reports an unachievable 48 m/s pressure drop alongside an
+	// infeasible BlowerDrive verdict.
+	if !project.IsLocalCeramic() && project.StageAlignment != StageAlignmentEductorDryFan && project.BlowerDriveOption == BlowerDriveCompressorAirAtomize {
+		availSCFM := project.ShopCompressorSCFM
+		if availSCFM <= 0 {
+			availSCFM = 15.0
+		}
+		neededSCFM := round1(math.Max(0.5, SprayingSystems12JAirSCFMPerGPM*design.Venturi.LiquidFlowGPM))
+		if availSCFM < neededSCFM {
+			fallbackProj := project
+			fallbackProj.BlowerDriveOption = BlowerDriveIndustrialRadialVFD
+			if baseD, bErr := e.designer.Design(fallbackProj.EffectiveDesignInput()); bErr == nil {
+				design = baseD
+			}
+		}
+	}
+
+	// Propagate CorrosionTierHeavyC276FRP material upgrades into active ScrubberDesign so
+	// CAD/BOM/DXF exports reflect Hastelloy C-276 and Vinylester FRP rather than 316L/CPVC.
+	if !project.IsLocalCeramic() && project.CorrosionTier == CorrosionTierHeavyC276FRP {
+		design.Quench.Material = "Hastelloy C-276"
+		design.Venturi.Material = "Hastelloy C-276"
+		design.PackedBed.Material = "Vinylester FRP"
+		design.Blower.Material = "Vinylester FRP / Hastelloy C-276"
+	}
+
 	// Propagate dry-fan eductor dilution, enlarged Stage 3 recirculation flow, cooler-column Onda HTU/HCl,
-	// and parallel-manifold irrigated Ergun bed dP/flooding into the active Stage 3 & Stage 4 design
+	// and parallel-manifold irrigated bed dP/flooding into the active Stage 3 & Stage 4 design
 	// before COTS BOM, Urban electrical/acoustics/plume, ShopPlan, and BuildGuide run (G12, F20).
 	if !project.IsLocalCeramic() {
 		edTmp := analyzeEductor(project, design)
+		var pbTmp ParallelBedAnalysis
+		if project.PackedBedLayout == PackedBedLayoutParallelManifold {
+			pbTmp = analyzeParallelBed(project, design, edTmp)
+			if edTmp.Enabled && pbTmp.BedDPInWC > 0 {
+				// Re-solve eductor positive backpressure & dry-fan sizing using the actual parallel-bed dP.
+				edTmp = analyzeEductorWithBedDP(project, design, float64(model.InWCToPascal(pbTmp.BedDPInWC)))
+			}
+		}
 		if edTmp.Enabled {
 			if edTmp.EnlargedBedActualIDIn > 0 {
 				design.PackedBed.ColumnDiameter = model.InchesToMeters(edTmp.EnlargedBedActualIDIn)
 				if design.PackedBed.PackingDiameter > 0 {
 					design.PackedBed.ColumnToPackingRatio = float64(design.PackedBed.ColumnDiameter / design.PackedBed.PackingDiameter)
 				}
+			}
+			if edTmp.stage3PackVolM3 > 0 {
+				design.PackedBed.PackingVolume = model.CubicMeters(edTmp.stage3PackVolM3)
 			}
 			if edTmp.EnlargedRecircGPM > 0 {
 				design.PackedBed.RecirculationFlowGPM = edTmp.EnlargedRecircGPM
@@ -98,12 +137,24 @@ func (e *Evaluator) Evaluate(project StudioProject) (StudioEvaluation, error) {
 			if edTmp.Stage3HTUM > 0 {
 				design.PackedBed.HTU = model.Meters(edTmp.Stage3HTUM)
 			}
+			if edTmp.stage3HTUCentral > 0 {
+				design.PackedBed.HTUCentral = model.Meters(edTmp.stage3HTUCentral)
+				design.PackedBed.HTUPlus30 = model.Meters(edTmp.stage3HTUPlus30)
+			}
 			design.PackedBed.HClInletPPM = edTmp.Stage3HClInletPPM
 			design.PackedBed.HClOutletPPM = edTmp.Stage3HClOutletPPM
 			design.PackedBed.HClOutletCentralPPM = edTmp.Stage3HClOutletCentralPPM
 			design.PackedBed.HClOutletPlus30PPM = edTmp.Stage3HClOutletPlus30PPM
 			if edTmp.Stage3HClRemovalEfficiency > 0 {
 				design.PackedBed.HClRemovalEfficiency = edTmp.Stage3HClRemovalEfficiency
+			}
+			if edTmp.stage3NaHCO3HClKgHr > 0 {
+				design.PackedBed.NaHCO3HClKgPerHr = edTmp.stage3NaHCO3HClKgHr
+			}
+			if edTmp.stage3SO2InletPPM > 0 {
+				design.PackedBed.SO2InletPPM = edTmp.stage3SO2InletPPM
+				design.PackedBed.SO2OutletPPM = edTmp.stage3SO2OutletPPM
+				design.PackedBed.SO2RemovalEfficiency = edTmp.stage3SO2RemovalEff
 			}
 			if edTmp.stage3BedDPPa > 0 {
 				design.PackedBed.BedPressureDrop = model.Pascal(edTmp.stage3BedDPPa)
@@ -117,10 +168,73 @@ func (e *Evaluator) Evaluate(project StudioProject) (StudioEvaluation, error) {
 			if edTmp.stage2Venturi.ThroatDiameter > 0 {
 				design.Venturi = edTmp.stage2Venturi
 			}
-			design.Emissions = scrubber.ComputeStackEmissionsSummary(design.Input, design.QuenchedGas, design.OutletGas, design.Venturi, design.PackedBed)
+			// Sync Stage 4 Blower to dry ambient motive fan duty while preserving upstream suction breakdown
+			// (DuctInWC, QuenchInWC, KilnDraftInWC) for idempotent analyzeEductor calls.
+			if edTmp.MotiveAirCFM > 0 && edTmp.DryFanStaticInWC > 0 {
+				oldFlow := design.Blower.OperatingPoint.Flow
+				oldPress := design.Blower.OperatingPoint.Pressure
+				design.Blower.FlowACFM = edTmp.MotiveAirCFM
+				design.Blower.Flow = model.CFMToCubicMetersPerSec(edTmp.MotiveAirCFM)
+				design.Blower.TotalStaticPressureInWC = edTmp.DryFanStaticInWC
+				design.Blower.TotalStaticPressure = model.InWCToPascal(edTmp.DryFanStaticInWC)
+				design.Blower.StandardAirStaticPressureInWC = edTmp.DryFanStaticInWC
+				design.Blower.StandardAirStaticPressure = model.InWCToPascal(edTmp.DryFanStaticInWC)
+				design.Blower.ShaftPowerHP = edTmp.DryFanShaftHP
+				design.Blower.ShaftPower = model.Watts(edTmp.DryFanShaftHP * model.WattsPerHP)
+				design.Blower.RecommendedMotorHP = edTmp.DryFanMotorHP
+				design.Blower.OperatingPoint = model.CurvePoint{
+					Flow:         design.Blower.Flow,
+					FlowACFM:     design.Blower.FlowACFM,
+					Pressure:     design.Blower.TotalStaticPressure,
+					PressureInWC: design.Blower.TotalStaticPressureInWC,
+				}
+				if oldFlow > 0 && oldPress > 0 {
+					qScale := float64(design.Blower.Flow / oldFlow)
+					pScale := float64(design.Blower.TotalStaticPressure / oldPress)
+					for idx := range design.Blower.FanCurve {
+						pt := design.Blower.FanCurve[idx]
+						pt.Flow = model.CubicMetersPerSec(float64(pt.Flow) * qScale)
+						pt.FlowACFM = pt.Flow.CFM()
+						pt.Pressure = model.Pascal(float64(pt.Pressure) * pScale)
+						pt.PressureInWC = pt.Pressure.InWC()
+						design.Blower.FanCurve[idx] = pt
+					}
+					draftOffsetPa := float64(design.Blower.Breakdown.KilnDraft)
+					dynPa := math.Max(0.0, float64(design.Blower.TotalStaticPressure)-draftOffsetPa)
+					for idx := range design.Blower.SystemCurve {
+						pt := design.Blower.SystemCurve[idx]
+						pt.Flow = model.CubicMetersPerSec(float64(pt.Flow) * qScale)
+						pt.FlowACFM = pt.Flow.CFM()
+						r := float64(pt.Flow / design.Blower.Flow)
+						pt.Pressure = model.Pascal(draftOffsetPa + dynPa*r*r)
+						pt.PressureInWC = pt.Pressure.InWC()
+						design.Blower.SystemCurve[idx] = pt
+					}
+				}
+				design.Blower.Material = "Carbon Steel / Cast Aluminum (Dry Ambient Motive Fan)"
+				design.Blower.Breakdown.PackedBed = model.Pascal(edTmp.stage3BedDPPa)
+				design.Blower.Breakdown.PackedBedInWC = model.Pascal(edTmp.stage3BedDPPa).InWC()
+				design.Blower.Breakdown.Demister = model.Pascal(edTmp.stage3DemisterDPPa)
+				design.Blower.Breakdown.DemisterInWC = model.Pascal(edTmp.stage3DemisterDPPa).InWC()
+				// Stage 2 Eductor Motive-Nozzle & Mixing-Tube Head closes the exact dry-fan static pressure balance
+				// (TotalStaticPressure == Duct + Quench + Venturi/Eductor + PackedBed + Demister + KilnDraft).
+				eductorStage2Pa := design.Blower.TotalStaticPressure -
+					(design.Blower.Breakdown.Duct + design.Blower.Breakdown.Quench +
+						design.Blower.Breakdown.PackedBed + design.Blower.Breakdown.Demister +
+						design.Blower.Breakdown.KilnDraft)
+				if eductorStage2Pa < 0 {
+					eductorStage2Pa = 0
+				}
+				design.Blower.Breakdown.Venturi = eductorStage2Pa
+				design.Blower.Breakdown.VenturiInWC = eductorStage2Pa.InWC()
+			}
+			inletForEmissions := design.QuenchedGas
+			if edTmp.mixedInletGas.MolarFlowMolPerSec > 0 {
+				inletForEmissions = edTmp.mixedInletGas
+			}
+			design.Emissions = scrubber.ComputeStackEmissionsSummary(design.Input, inletForEmissions, design.OutletGas, design.Venturi, design.PackedBed)
 		}
 		if project.PackedBedLayout == PackedBedLayoutParallelManifold {
-			pbTmp := analyzeParallelBed(project, design, edTmp)
 			if pbTmp.BedDPInWC > 0 {
 				newBedPa := model.InWCToPascal(pbTmp.BedDPInWC)
 				design.PackedBed.BedPressureDrop = newBedPa
@@ -135,6 +249,9 @@ func (e *Evaluator) Evaluate(project StudioProject) (StudioEvaluation, error) {
 				if !edTmp.Enabled {
 					if reSized, bErr := scrubber.SizeBlower(design.InletGas, design.OutletGas, design.Quench, design.Venturi, design.PackedBed, design.Input, design.Envelope.DuctDiameter); bErr == nil {
 						design.Blower = reSized
+						if project.CorrosionTier == CorrosionTierHeavyC276FRP {
+							design.Blower.Material = "Vinylester FRP / Hastelloy C-276"
+						}
 					}
 				}
 			}
@@ -210,7 +327,7 @@ type daemonRegisterMap struct {
 	BypassDamperFeedback *daemonRegisterSpec `json:"bypass_damper_feedback,omitempty"`
 	BlowerVFDAddr        uint16              `json:"blower_vfd_addr"`
 	QuenchSprayValveAddr uint16              `json:"quench_spray_valve_addr"`
-	OutputScale          float64             `json:"output_scale"`
+	OutputScale          uint16              `json:"output_scale"`
 	BypassDamperCoilAddr uint16              `json:"bypass_damper_coil_addr"`
 	AlarmLatchCoilAddr   uint16              `json:"alarm_latch_coil_addr"`
 }
@@ -218,8 +335,10 @@ type daemonRegisterMap struct {
 type daemonModbusConfig struct {
 	Device                     string            `json:"device"`
 	BaudRate                   int               `json:"baud_rate"`
+	Parity                     string            `json:"parity,omitempty"`
 	SlaveID                    byte              `json:"slave_id"`
 	TimeoutNs                  time.Duration     `json:"timeout_ns"`
+	MaxRetries                 int               `json:"max_retries,omitempty"`
 	UseHoldingRegisters        bool              `json:"use_holding_registers"`
 	BypassCoilDeenergizeToTrip bool              `json:"bypass_coil_deenergize_to_trip"`
 	Registers                  daemonRegisterMap `json:"registers"`
@@ -312,13 +431,15 @@ func buildDaemonJSON(eval StudioEvaluation) ([]byte, error) {
 		Modbus: daemonModbusConfig{
 			Device:                     "/dev/ttyUSB0",
 			BaudRate:                   19200,
+			Parity:                     "N",
 			SlaveID:                    1,
 			TimeoutNs:                  500 * time.Millisecond,
+			MaxRetries:                 1,
 			UseHoldingRegisters:        false,
 			BypassCoilDeenergizeToTrip: true,
 			Registers: daemonRegisterMap{
 				TempUnit:             "F",
-				DraftPa:              daemonRegisterSpec{Address: 0, Scale: 0.01, Signed: true},
+				DraftPa:              daemonRegisterSpec{Address: 0, Scale: 0.1, Signed: true},
 				QuenchInletTemp:      daemonRegisterSpec{Address: 1, Scale: 0.1, Signed: true},
 				QuenchOutletTemp:     daemonRegisterSpec{Address: 2, Scale: 0.1, Signed: true},
 				WaterFlowGPM:         daemonRegisterSpec{Address: 3, Scale: 0.01, Signed: false},
@@ -379,14 +500,17 @@ func buildPacketReadme(eval StudioEvaluation) []byte {
 		fmt.Fprintf(&b, "Deluxe Eco Flags: CondensingReclaimer=%v | VariableThroatVFD=%v | Stage1HeatRecovery=%v\n",
 			eval.Project.DeluxeCondensingReclaimer, eval.Project.DeluxeVariableThroatVFD, eval.Project.DeluxeStage1HeatRecovery)
 	}
-	fmt.Fprintf(&b, "Stage Options:    %s | %s (%.0f\" pipe) | %s | U-Turn=%v | SharedSump=%v | Controls=%s\n",
-		eval.Project.StageAlignment, eval.Project.PackedBedLayout, eval.Project.ParallelPipeSizeIn, eval.Project.VenturiLayout,
-		eval.Project.CompactFootprint, eval.Project.SharedBaffledSump, eval.Project.ControlTier)
-	fmt.Fprintf(&b, "Budget Options:   Blower=%s (%+.0f USD) | Packing=%s (%+.0f USD) | Shop Compressor=%.0f SCFM (Eductor feasible=%v, Air-Atomize feasible=%v)\n",
-		eval.Project.BlowerDriveOption, eval.ArchitectureOptions.BlowerDrive.CostDeltaUSD,
-		eval.Project.PackingMediaOption, eval.ArchitectureOptions.PackingMedia.CostDeltaUSD,
-		eval.ArchitectureOptions.Compressor.AvailableSCFM,
-		eval.ArchitectureOptions.Compressor.EductorFeasible, eval.ArchitectureOptions.Compressor.AtomizeFeasible)
+	isLocal := eval.Project.IsLocalCeramic()
+	if !isLocal {
+		fmt.Fprintf(&b, "Stage Options:    %s | %s (%.0f\" pipe) | %s | U-Turn=%v | SharedSump=%v | Controls=%s\n",
+			eval.Project.StageAlignment, eval.Project.PackedBedLayout, eval.Project.ParallelPipeSizeIn, eval.Project.VenturiLayout,
+			eval.Project.CompactFootprint, eval.Project.SharedBaffledSump, eval.Project.ControlTier)
+		fmt.Fprintf(&b, "Budget Options:   Blower=%s (%+.0f USD) | Packing=%s (%+.0f USD) | Shop Compressor=%.0f SCFM (Eductor feasible=%v, Air-Atomize feasible=%v)\n",
+			eval.Project.BlowerDriveOption, eval.ArchitectureOptions.BlowerDrive.CostDeltaUSD,
+			eval.Project.PackingMediaOption, eval.ArchitectureOptions.PackingMedia.CostDeltaUSD,
+			eval.ArchitectureOptions.Compressor.AvailableSCFM,
+			eval.ArchitectureOptions.Compressor.EductorFeasible, eval.ArchitectureOptions.Compressor.AtomizeFeasible)
+	}
 	fmt.Fprintf(&b, "Urban Readiness:  %s\n", strings.ToUpper(eval.Urban.OverallStatus))
 	fmt.Fprintf(&b, "Estimated COTS:   $%.2f USD (Delta %+.2f USD vs baseline | %.1f%% of flood)\n",
 		eval.COTS.EstimatedTotalUSD, eval.ArchitectureOptions.CostDeltaUSD, eval.COTS.ActualPercentOfFlood)
@@ -399,10 +523,12 @@ func buildPacketReadme(eval StudioEvaluation) []byte {
 		eval.Recirculation.FiringsBeforeFullDump, eval.Recirculation.DumpSpecificGravity)
 	fmt.Fprintf(&b, "Neighbor Noise:   %.1f dBA at %.0f ft property line (limit %.0f dBA)\n",
 		eval.Urban.Noise.PropertyLineDBA, eval.Urban.Noise.PropertyLineFt, eval.Urban.Noise.UrbanLimitDBA)
-	fmt.Fprintf(&b, "Winter Plume:     ~%.0f ft bare -> ~%.0f ft with %.0f CFM squirrel-cage HV diluter (reheat for 0 ft: %.1f kW)\n",
-		eval.Urban.Plume.BarePlumeLengthFt, eval.Urban.Plume.DilutedPlumeLengthFt,
-		eval.Urban.Plume.DilutionCFMNeeded, eval.Urban.Plume.DilutionReheatKW)
-	fmt.Fprintf(&b, "Bulk Baking Soda: %s\n", eval.Urban.Drain.BulkPackagingLabel)
+	if !isLocal {
+		fmt.Fprintf(&b, "Winter Plume:     ~%.0f ft bare -> ~%.0f ft with %.0f CFM squirrel-cage HV diluter (reheat for 0 ft: %.1f kW)\n",
+			eval.Urban.Plume.BarePlumeLengthFt, eval.Urban.Plume.DilutedPlumeLengthFt,
+			eval.Urban.Plume.DilutionCFMNeeded, eval.Urban.Plume.DilutionReheatKW)
+		fmt.Fprintf(&b, "Bulk Baking Soda: %s\n", eval.Urban.Drain.BulkPackagingLabel)
+	}
 	if eval.Frugal != nil && eval.Frugal.Enabled {
 		fmt.Fprintf(&b, "Local Ceramic:    %s | Draft=%s | Boiler=%s | Pump=%s | Afterburner=%v | Zero-Electricity=%v (%.0f W) | Chimney=%.1f m (%.3f inWC avail vs %.3f inWC req)\n",
 			eval.Frugal.RegionLabel, eval.Frugal.DraftMode, eval.Frugal.BoilerSource, eval.Frugal.PumpMode,
@@ -424,7 +550,6 @@ func buildPacketReadme(eval StudioEvaluation) []byte {
 	}
 	b.WriteString("\n")
 
-	isLocal := eval.Project.IsLocalCeramic()
 	includeDaemon := !isLocal && eval.Project.ControlTier != ControlTierElectromechanicalOnly
 
 	b.WriteString("FILES INCLUDED IN THIS PACKET\n")

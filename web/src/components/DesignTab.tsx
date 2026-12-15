@@ -520,9 +520,11 @@ export function DesignTab({ evaluation, units, active }: DesignTabProps) {
           </div>
           <div className="kpi-sub">
             {isLocal && frugal
-              ? `Draft ${frugal.draft_feasible ? "OK" : "Short"} (${frugal.draft_margin_inwc >= 0 ? "+" : ""}${fmt(frugal.draft_margin_inwc, 2)} inWC)`
+              ? units === "mm"
+                ? `Draft ${frugal.draft_feasible ? "OK" : "Short"} (${frugal.draft_margin_inwc >= 0 ? "+" : ""}${fmt(frugal.draft_margin_inwc * 249.08891, 1)} Pa)`
+                : `Draft ${frugal.draft_feasible ? "OK" : "Short"} (${frugal.draft_margin_inwc >= 0 ? "+" : ""}${fmt(frugal.draft_margin_inwc, 2)} inWC)`
               : units === "mm"
-                ? `Spray ${fmt(design.quench.total_spray_water_gpm * 3.78541, 1)} L/min · ${fmt(activeStaticInWC, 1)} inWC`
+                ? `Spray ${fmt(design.quench.total_spray_water_gpm * 3.78541, 1)} L/min · ${fmt(activeStaticInWC * 249.08891, 0)} Pa`
                 : `Spray ${fmt(design.quench.total_spray_water_gpm, 2)} GPM · ${fmt(activeStaticInWC, 1)} inWC`}
           </div>
         </div>

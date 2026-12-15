@@ -32,7 +32,7 @@ const (
 
 	// Stage 1 Quench spray hardware architectures (D1).
 	QuenchSprayPrimaryPlusTrim = "primary_plus_trim" // Unvalved >=60 PSI primary nozzle(s) + fail-OPEN 4-20 mA valved trim branch
-	QuenchSprayFullyModulated  = "fully_modulated"   // Single spring-return fail-OPEN 4-20 mA valved header (MinOutput >= 0.55)
+	QuenchSprayFullyModulated  = "fully_modulated"   // Single spring-return fail-OPEN 4-20 mA valved header (MinOutput >= 0.65)
 	QuenchSprayFixedOpenLoop   = "fixed_open_loop"   // Unvalved constant-pressure 2.0x header (electromechanical / off-grid)
 
 	// Stage 2 Venturi liquid atomization modes (D5):
@@ -1307,7 +1307,7 @@ const MaxEquipmentQuenchOutletTempF = 200.0
 func DefaultSafetyLimits() SafetyLimits {
 	return SafetyLimits{
 		MaxQuenchOutletTemp: FahrenheitToKelvin(MaxEquipmentQuenchOutletTempF), // 366.48 K ASTM F441 CPVC protection threshold
-		MinWaterFlow:        GPMToCubicMetersPerSec(0.66),                      // 1.15x reference 24 cu.ft. evaporation (0.578 GPM)
+		MinWaterFlow:        GPMToCubicMetersPerSec(0.67),                      // ceil(1.15x reference 24 cu.ft. evaporation 0.577 GPM) = 0.67 GPM matching ComputeQuenchSpraySpec() & kilnscrub.example.json
 		MinSumpPH:           6.5,
 		MaxSumpPH:           9.5,
 		SensorFaultTimeout:  5 * time.Second,

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/AaronFilson/kilnscrub/pkg/model"
+	"github.com/AaronFilson/kilnscrub/pkg/scrubber"
 )
 
 // BypassChimneySpec holds potter-specific high-temperature emergency bypass chimney
@@ -43,12 +44,20 @@ func ComputeBypassChimneySpec(design model.ScrubberDesign) BypassChimneySpec {
 	// Evaluate worst-case natural draft across both high-fire peak trip (~0.75 * PeakExitTempF, 100% mass flow)
 	// and early bisque trip (~600 F mean chimney gas, 40% mass flow) against 95 F (554.67 R) summer ambient.
 	const (
-		baroInHg      = 29.92
 		tSummerAmbR   = 95.0 + 459.67
 		kBypassMinor  = 2.8   // Inlet tee branch + turn + open exit
 		fRefractory   = 0.032 // Refractory brick/castable Darcy friction factor
 		minRoofRuleFt = 12.0  // Practical floor alongside NFPA 211 3-ft roof / 2-ft-in-10-ft ridge rule
 	)
+	pAmbPa := float64(design.Input.AmbientPressurePa)
+	if pAmbPa <= 0 {
+		pAmbPa = float64(model.StandardPressurePa)
+	}
+	baroInHg := pAmbPa / 3386.3886666667 // Exact Pa -> inHg @ 0 C (101325 Pa = 29.921 inHg; scales at altitude!)
+	mwFlue := design.InletGas.MolecularWeight
+	if mwFlue <= 0.015 || mwFlue > 0.045 {
+		mwFlue = model.DryAirMWKgPerMol
+	}
 	targetDraftInWC := math.Max(0.05, math.Abs(design.Input.TargetKilnDraftInWC))
 	mDot := float64(design.InletGas.MassFlow)
 	if mDot <= 0 {
@@ -60,12 +69,12 @@ func ComputeBypassChimneySpec(design model.ScrubberDesign) BypassChimneySpec {
 	evalRegimeHeightFt := func(meanGasF, flowFrac float64) float64 {
 		tMeanR := math.Max(tSummerAmbR+80.0, meanGasF+459.67)
 		tMeanK := tMeanR * (5.0 / 9.0)
-		// ASHRAE Ch. 35 theoretical draft gradient [inWC/ft]: dp/dH = 0.2554 * B * (1/To - 1/Tm).
+		// ASHRAE Ch. 35 theoretical draft gradient [inWC/ft] at actual site barometric pressure B [inHg]:
 		gradInWCPerFt := 0.2554 * baroInHg * (1.0/tSummerAmbR - 1.0/tMeanR)
 		if gradInWCPerFt <= 1e-4 {
 			return minRoofRuleFt
 		}
-		rhoGas := (101325.0 * 0.0285) / (model.UniversalGasConst * tMeanK)
+		rhoGas := (pAmbPa * mwFlue) / (model.UniversalGasConst * tMeanK)
 		vGas := (mDot * flowFrac) / math.Max(rhoGas*areaM2, 1e-6)
 		qDynInWC := model.Pascal(0.5 * rhoGas * vGas * vGas).InWC()
 		fricInWCPerFt := fRefractory * (0.3048 / math.Max(diamM, 0.1)) * qDynInWC
@@ -224,7 +233,13 @@ func PotterMakeupAirNote(project StudioProject, design model.ScrubberDesign, edu
 	if isGasFuel {
 		// Compute physical burner air first (North American Combustion Handbook / Ward Venturi inspiration, zero draft hood);
 		// mention IFGC 304 NFA strictly for listed <=0.5 psig indoor gas rooms and -5 Pa CAZ note only if co-located with domestic draft-hood heaters.
-		heatKW := design.Input.KilnVolumeCuFt * design.Input.EffectiveHeatLoadWattsPerCuFt() / 1000.0
+		tAmbF := design.Input.AmbientTempK.Fahrenheit()
+		if tAmbF < -40 || tAmbF > 140 {
+			tAmbF = 68.0
+		}
+		tempScale := math.Max(0.35, math.Min(1.80, (design.Input.PeakExitTempF-tAmbF)/(2400.0-68.0)))
+		fastMult := scrubber.FastFireThermalMultiplier(design.Input)
+		heatKW := design.Input.KilnVolumeCuFt * design.Input.EffectiveHeatLoadWattsPerCuFt() * tempScale * fastMult / 1000.0
 		btuHr := heatKW * 3412.142
 		ifgcTwoOpenNFAIn2 := math.Ceil(btuHr / 4000.0)
 		clauses = append(clauses, fmt.Sprintf("ENCLOSED KILN-ROOM AIR BALANCE: Burners consume ~%.1f SCFM physical combustion air (zero draft-hood dilution; 1-10 psig Venturi & NFPA 86 process kilns are exempt from residential IFGC 304 per IFGC 101.2.4 / NFPA 54 1.1.1.2 — provide >=%.0f SCFM makeup air if enclosed, or 2x %.0f in^2 outdoor NFA only where local AHJ applies IFGC 304.6.1 to listed <=0.5 psig indoor gas kilns; avoid >-5 Pa depressurization if sharing a garage/basement with a domestic draft-hood water heater).",

@@ -377,31 +377,37 @@ func (i *Interlock) detectHardFaultLocked(readings model.SensorReadings, readErr
 		return model.TripSensorFault
 	}
 
-	// 2. CPVC thermal protection: quench outlet temperature >= MaxQuenchOutletTemp (default 200 F).
+	// 2. Evaluate primary physical hard-fault conditions without returning early so the Belimo -S
+	// auxiliary damper blade proof-switch check (step 5) ALWAYS runs during active emergencies.
+	primaryFault := model.TripNone
+	// 2a. CPVC thermal protection: quench outlet temperature >= MaxQuenchOutletTemp (default 200 F).
 	if readings.QuenchOutletTemp >= i.limits.MaxQuenchOutletTemp {
-		return model.TripHighQuenchTemp
+		primaryFault = model.TripHighQuenchTemp
 	}
-
-	// 3. Quench water loss: water flow < MinWaterFlow (scaled to >= 1.15x design evaporation).
-	if readings.WaterFlow < i.limits.MinWaterFlow {
-		return model.TripWaterLoss
+	// 2b. Quench water loss: water flow < MinWaterFlow (accept SI WaterFlow or fallback WaterFlowGPM).
+	waterFlow := readings.WaterFlow
+	if waterFlow == 0 && readings.WaterFlowGPM > 0 {
+		waterFlow = model.GPMToCubicMetersPerSec(readings.WaterFlowGPM)
 	}
-
-	// 4. Excessive draft magnitude: |DraftPa| > MaxDraftMagnitudePa (widened for positive stoke puffs during stokeHold).
+	if primaryFault == model.TripNone && waterFlow < i.limits.MinWaterFlow {
+		primaryFault = model.TripWaterLoss
+	}
+	// 2c. Excessive draft magnitude: |DraftPa| > MaxDraftMagnitudePa (widened during stokeHold).
 	maxPosDraft := float64(i.limits.MaxDraftMagnitudePa)
 	maxNegDraft := float64(i.limits.MaxDraftMagnitudePa)
 	if stokeHold {
 		maxPosDraft *= 2.5
 		maxNegDraft *= 1.5
 	}
-	if float64(readings.DraftPa) > maxPosDraft || float64(readings.DraftPa) < -maxNegDraft {
-		return model.TripOverDraft
+	if primaryFault == model.TripNone && (float64(readings.DraftPa) > maxPosDraft || float64(readings.DraftPa) < -maxNegDraft) {
+		primaryFault = model.TripOverDraft
 	}
 
 	// 5. Optional Belimo -S auxiliary damper blade proof-switch check with asymmetric transit grace timers:
 	// 65 s grace when opening on spring-return (< 20 s @ >= -20 C, < 60 s @ -30 C), 180 s grace when closing via motor (95 s / 90 deg nominal).
+	// Runs EVEN during an active primary thermal/water-loss/draft trip so a jammed-closed bypass damper escalates promptly.
 	if readings.BypassDamperOpen != nil {
-		wantOpen := i.latched
+		wantOpen := i.latched || primaryFault != model.TripNone
 		if wantOpen != i.damperExpectedOpen {
 			i.damperExpectedOpen = wantOpen
 			i.damperMismatchSince = time.Time{}
@@ -428,7 +434,7 @@ func (i *Interlock) detectHardFaultLocked(readings model.SensorReadings, readErr
 		}
 	}
 
-	return model.TripNone
+	return primaryFault
 }
 
 func readingsAreFinite(r model.SensorReadings) bool {

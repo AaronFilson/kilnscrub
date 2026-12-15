@@ -63,12 +63,25 @@ const (
 	StandardGravity = 9.80665
 	// UniversalGasConst is the molar gas constant R in J/(mol*K).
 	UniversalGasConst = 8.314462618
-	// WaterDensity is liquid water density at ~20 C in kg/m^3.
+	// WaterDensity is liquid water density at ~20 C in kg/m^3 (IAPWS-95: 998.162 kg/m^3).
 	WaterDensity KgPerCubicMeter = 998.2
-	// NaClParticleDensity is solid/condensed NaCl fume density in kg/m^3.
+	// NaClParticleDensity is solid/condensed NaCl fume density in kg/m^3 (crystal NaCl ~2160-2170 kg/m^3).
 	NaClParticleDensity KgPerCubicMeter = 2160.0
-	// WoodAshParticleDensity is typical wood fly ash particulate density in kg/m^3.
+	// WoodAshParticleDensity is typical wood fly ash particulate density in kg/m^3 (2.4-2.5 g/cm^3).
 	WoodAshParticleDensity KgPerCubicMeter = 2400.0
+
+	// Canonical IUPAC / U.S. Standard Atmosphere (1976) molar masses [kg/mol] shared across all packages.
+	DryAirMWKgPerMol = 0.0289644  // U.S. Standard Atmosphere, 1976 Table 3 (28.9644 g/mol)
+	WaterMWKgPerMol  = 0.01801528 // IAPWS-95 / IUPAC H2O
+	NaClMWKgPerMol   = 0.0584428  // IUPAC NaCl (58.44277 g/mol)
+	HClMWKgPerMol    = 0.03646094 // IUPAC HCl
+	SO2MWKgPerMol    = 0.0640638  // IUPAC SO2
+	SulfurMWKgPerMol = 0.032065   // IUPAC S
+	NaHCO3MWKgPerMol = 0.0840066  // IUPAC NaHCO3
+	Na2CO3MWKgPerMol = 0.10598844 // IUPAC Na2CO3
+	CaOH2MWKgPerMol  = 0.0740927  // IUPAC Ca(OH)2
+	K2CO3MWKgPerMol  = 0.1382055  // IUPAC K2CO3
+	Na2SO3MWKgPerMol = 0.1260427  // IUPAC Na2SO3
 )
 
 // Temperature conversions.

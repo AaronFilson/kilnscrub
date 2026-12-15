@@ -858,6 +858,7 @@ func (p StudioProject) EffectiveDesignInput() model.DesignInput {
 			in.PackingDiameter = model.InchesToMeters(1.125)
 			in.PackingVoidage = 0.85
 			in.PackingFactor = 210.0
+			in.PackingSpecificArea = 165.0
 		}
 	}
 	// Phase 16: Propagate regional altitude barometric pressure & ambient temp for Local Ceramic

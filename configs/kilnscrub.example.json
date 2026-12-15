@@ -45,15 +45,17 @@
   "modbus": {
     "device": "/dev/ttyUSB0",
     "baud_rate": 19200,
+    "parity": "N",
     "slave_id": 1,
     "timeout_ns": 500000000,
+    "max_retries": 1,
     "use_holding_registers": false,
     "bypass_coil_deenergize_to_trip": true,
     "registers": {
       "temp_unit": "F",
       "draft_pa": {
         "address": 0,
-        "scale": 0.01,
+        "scale": 0.1,
         "signed": true
       },
       "quench_inlet_temp": {
@@ -112,9 +114,9 @@
       "salt_rate_lbs_per_hr": 2,
       "excess_air_fraction": 0.3,
       "fuel_type": "wood_salt",
-      "venturi_throat_velocity_m_s": 70,
-      "venturi_lg_ratio": 0.0012,
-      "venturi_droplet_diameter_m": 0.000049999999999999996,
+      "venturi_throat_velocity_m_s": 78,
+      "venturi_lg_ratio": 0.002,
+      "venturi_droplet_diameter_m": 0,
       "target_hcl_removal": 0.99,
       "packing_diameter_m": 0.0254,
       "packing_voidage": 0.9,
@@ -123,7 +125,7 @@
       "target_kiln_draft_in_wc": -0.05,
       "ambient_temp_k": 293.15,
       "ambient_pressure_pa": 101325,
-      "spray_water_temp_k": 293.15,
+      "spray_water_temp_k": 288.15,
       "sump_ph_target": 8,
       "duct_length_m": 3,
       "duct_diameter_m": 0,

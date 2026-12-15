@@ -38,6 +38,7 @@ export function reconcileProject(proj) {
     if (next.zero_electricity) {
       next.available_voltage = 0;
       next.include_plume_diluter = false;
+      next.include_silencer = false;
     } else if (next.available_voltage === 0) {
       next.available_voltage = 230;
     }
@@ -84,17 +85,38 @@ export function reconcileProject(proj) {
   }
 
   // Phase 14: Variable-throat VFD strictly requires inline_id_blower + single_throat + VFD drive
+  // Treat omitted/empty stage_alignment or venturi_layout as their inline_id_blower/single_throat defaults.
+  const effAlign = next.stage_alignment || "inline_id_blower";
+  const effVentLayout = next.venturi_layout || "single_throat";
   const hasVFDDrive =
     !next.blower_drive_option ||
     next.blower_drive_option === "industrial_radial_vfd" ||
     next.blower_drive_option === "compressor_air_atomize";
   if (
     next.deluxe_variable_throat_vfd &&
-    (next.stage_alignment !== "inline_id_blower" ||
-      next.venturi_layout !== "single_throat" ||
+    (effAlign !== "inline_id_blower" ||
+      effVentLayout !== "single_throat" ||
       !hasVFDDrive)
   ) {
     next.deluxe_variable_throat_vfd = false;
+  }
+
+  // Keep project.input.* physics basis flags mirrored with top-level project flags so
+  // clearing or changing options never leaves stale nested project.input values behind.
+  if (next.quench_spray_mode !== undefined) {
+    next.input.quench_spray_mode = next.quench_spray_mode;
+  }
+  if (next.venturi_atomization_mode !== undefined) {
+    next.input.venturi_atomization_mode = next.venturi_atomization_mode;
+  }
+  if (next.absorber_htu_basis !== undefined) {
+    next.input.absorber_htu_basis = next.absorber_htu_basis;
+  }
+  if (next.flooding_correlation !== undefined) {
+    next.input.flooding_correlation = next.flooding_correlation;
+  }
+  if (next.credit_upstream_hcl_prescrub !== undefined) {
+    next.input.credit_upstream_hcl_prescrub = !!next.credit_upstream_hcl_prescrub;
   }
 
   const rawHCl = Math.max(0, Number(next.input.salt_to_hcl_fraction) || 0);
