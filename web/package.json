@@ -10,7 +10,7 @@
     "export:go": "next build && node scripts/sync-to-go.mjs"
   },
   "dependencies": {
-    "next": "^16.5.1",
+    "next": "^16.5.3",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "three": "0.170.0"
