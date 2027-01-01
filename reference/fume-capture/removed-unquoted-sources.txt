@@ -1,0 +1,234 @@
+Raw source files removed on 2026-12-27 because no report quotes them. Their extracted text files remain under sources/text/, and each notes file's Sources table gives the citation and the URL they were fetched from.
+
+    187371  Kiln volatile metal capture/sources/raw/A-08-ap42-glass.pdf
+    348118  Kiln volatile metal capture/sources/raw/A-09-us8276403-float-tin-oxide.html
+    886656  Kiln volatile metal capture/sources/raw/A-23-arxiv2109.01195-hoffmann-suboxide-evaporation.pdf
+   2357487  Kiln volatile metal capture/sources/raw/A-24-arxiv2209.11678-egbo-sno-smbe.pdf
+   1061400  Kiln volatile metal capture/sources/raw/A-30-can-glazing-techniques-fg17.pdf
+    133676  Kiln volatile metal capture/sources/raw/A-32-scielo-leite-2003-sintering-undoped-sno2.html
+   2089635  Kiln volatile metal capture/sources/raw/B-07-ap42-bg-11-7-ceramics.pdf
+  10178826  Kiln volatile metal capture/sources/raw/B-10-tib-3476.pdf
+  16684145  Kiln volatile metal capture/sources/raw/B-18-conradt-scholze-1986.pdf
+   8336558  Kiln volatile metal capture/sources/raw/B-20-kasper-2004-flatglass-pm.pdf
+   6913293  Kiln volatile metal capture/sources/raw/B-21-mutsaers-1989-dust.pdf
+    243270  Kiln volatile metal capture/sources/raw/B-33-atsdr-zinc-c4.pdf
+    422544  Kiln volatile metal capture/sources/raw/B-35-atsdr-chromium-c4.pdf
+    120773  Kiln volatile metal capture/sources/raw/B-48-matousek-2001-pbo-sio2.pdf
+   2099869  Kiln volatile metal capture/sources/raw/B-50-maruskova-1997.pdf
+   1055350  Kiln volatile metal capture/sources/raw/B-56-nasa-20030112839.pdf
+  23440032  Kiln volatile metal capture/sources/raw/B-62-adkison-2020-oxide-mbe.pdf
+    437983  Kiln volatile metal capture/sources/raw/B-63-uk-pg3-4-04-lead-glass-frit.pdf
+     36092  Kiln volatile metal capture/sources/raw/B-70-digitalfire-zinc-oxide-material.html
+     31733  Kiln volatile metal capture/sources/raw/B-73-digitalfire-pbo.html
+   1655698  Kiln volatile metal capture/sources/raw/C-08-moro-2008-brick-petcoke.pdf
+    512327  Kiln volatile metal capture/sources/raw/C-09-epa-ref17-c11s07.pdf
+   7745725  Kiln volatile metal capture/sources/raw/C-12-cable-1975-soda-volatilization.pdf
+   4013563  Kiln volatile metal capture/sources/raw/C-15-heide-1986-boron-batch.pdf
+   4850917  Kiln volatile metal capture/sources/raw/C-16-pentzel-1994-eglass-fluoride-boron.pdf
+    914341  Kiln volatile metal capture/sources/raw/C-19-matousek-1998-silikaty.pdf
+    745875  Kiln volatile metal capture/sources/raw/C-21-ammin-1986-71-1420.pdf
+    443606  Kiln volatile metal capture/sources/raw/C-22-ammin-1972-57-246.pdf
+    220838  Kiln volatile metal capture/sources/raw/D-04-ecfr-63-KKKKK.xml
+     31786  Kiln volatile metal capture/sources/raw/D-15-epa-catc-wet-esp-wire-plate.pdf
+    230196  Kiln volatile metal capture/sources/raw/D-24-fr-2007-area-source-final.htm
+    247910  Kiln volatile metal capture/sources/raw/D-31-ifc-ehs-glass-2007.pdf
+    138036  Kiln volatile metal capture/sources/raw/D-33-clearedge-cerafil-2008.pdf
+     69635  Kiln volatile metal capture/sources/raw/D-36-zi-hellmich-roeben-2024.html
+  13826846  Kiln volatile metal capture/sources/raw/E-02-punjak1988-thesis.pdf
+   6954132  Kiln volatile metal capture/sources/raw/E-06-wendt2003-doe.pdf
+    312216  Kiln volatile metal capture/sources/raw/E-07-linak2004-doe.pdf
+   1004270  Kiln volatile metal capture/sources/raw/E-14-wang2018-kcl.pdf
+    858181  Kiln volatile metal capture/sources/raw/E-18-epa1999-esp.pdf
+    474759  Kiln volatile metal capture/sources/raw/E-19-epa1998-baghouse.pdf
+    176449  Kiln volatile metal capture/sources/raw/F-01-29cfr1910-1000.xml
+      7708  Kiln volatile metal capture/sources/raw/F-06-40cfr262-14.xml
+     25856  Kiln volatile metal capture/sources/raw/F-08-40cfr63-RRRRRR.xml
+     10467  Kiln volatile metal capture/sources/raw/F-10-40cfr262-13.xml
+    696140  Kiln volatile metal capture/sources/raw/F-14-niosh-hhe-school-ceramics-2025.pdf
+   5462983  Kiln volatile metal capture/sources/raw/F-15-niosh-hhe-wyoming-hs-1985.pdf
+   3690629  Kiln volatile metal capture/sources/raw/F-16-niosh-safe-studio-article.pdf
+   4188316  Kiln volatile metal capture/sources/raw/F-19-niosh-hhe-glass-sncl4-1974.pdf
+    274974  Kiln volatile metal capture/sources/raw/F-20-npg-tin.html
+    272394  Kiln volatile metal capture/sources/raw/F-21-npg-tin-ii-oxide.html
+    272445  Kiln volatile metal capture/sources/raw/F-22-npg-tin-iv-oxide.html
+    276147  Kiln volatile metal capture/sources/raw/F-23-npg-lead.html
+    274536  Kiln volatile metal capture/sources/raw/F-24-npg-cadmium-dust.html
+    274344  Kiln volatile metal capture/sources/raw/F-25-npg-cadmium-fume.html
+    275194  Kiln volatile metal capture/sources/raw/F-26-npg-zinc-oxide.html
+    274550  Kiln volatile metal capture/sources/raw/F-27-npg-zinc-chloride-fume.html
+    275713  Kiln volatile metal capture/sources/raw/F-28-npg-copper-fume.html
+    275575  Kiln volatile metal capture/sources/raw/F-29-npg-copper-dust.html
+    275576  Kiln volatile metal capture/sources/raw/F-30-npg-manganese.html
+    275164  Kiln volatile metal capture/sources/raw/F-31-npg-chromates.html
+    273866  Kiln volatile metal capture/sources/raw/F-32-npg-chromium-iii.html
+    275189  Kiln volatile metal capture/sources/raw/F-33-npg-selenium.html
+    275854  Kiln volatile metal capture/sources/raw/F-34-npg-antimony.html
+    274816  Kiln volatile metal capture/sources/raw/F-35-npg-arsenic.html
+    275111  Kiln volatile metal capture/sources/raw/F-36-npg-barium-chloride.html
+    274867  Kiln volatile metal capture/sources/raw/F-37-npg-boron-oxide.html
+    272836  Kiln volatile metal capture/sources/raw/F-38-npg-borates-anhydrous.html
+    275360  Kiln volatile metal capture/sources/raw/F-39-npg-sodium-fluoride.html
+    274960  Kiln volatile metal capture/sources/raw/F-40-npg-hydrogen-fluoride.html
+    274771  Kiln volatile metal capture/sources/raw/F-41-npg-hydrogen-chloride.html
+    275134  Kiln volatile metal capture/sources/raw/F-42-npg-sulfur-dioxide.html
+    275349  Kiln volatile metal capture/sources/raw/F-43-npg-vanadium-dust.html
+    274873  Kiln volatile metal capture/sources/raw/F-44-npg-vanadium-fume.html
+    275377  Kiln volatile metal capture/sources/raw/F-45-npg-cobalt.html
+    274070  Kiln volatile metal capture/sources/raw/F-46-npg-nickel.html
+    274425  Kiln volatile metal capture/sources/raw/F-47-npg-carbon-monoxide.html
+    274053  Kiln volatile metal capture/sources/raw/F-48-npg-formaldehyde.html
+    274529  Kiln volatile metal capture/sources/raw/F-49-npg-silver.html
+    274396  Kiln volatile metal capture/sources/raw/F-50-npg-nitrogen-dioxide.html
+    275197  Kiln volatile metal capture/sources/raw/F-51-npg-iron-oxide.html
+    274506  Kiln volatile metal capture/sources/raw/F-52-npg-acrolein.html
+    274962  Kiln volatile metal capture/sources/raw/F-53-npg-silica.html
+    275283  Kiln volatile metal capture/sources/raw/F-54-npg-molybdenum.html
+      6163  Kiln volatile metal capture/sources/raw/F-56-40cfr262-11.xml
+     47537  Kiln volatile metal capture/sources/raw/F-57-40cfr144-subpartG.xml
+    378386  Kiln volatile metal capture/sources/raw/F-59-eu-waste-framework-2008-98.html
+   5884327  Kiln volatile metal capture/sources/raw/F-62-epa-rsl-summary-2024.pdf
+     75835  Kiln volatile metal capture/sources/raw/F-67-dioxin-clay-case-2008.xml
+     85487  Kiln volatile metal capture/sources/raw/F-68-lead-potters-mexico-2022.xml
+    703855  Kiln volatile metal capture/sources/raw/F-69-cpsc-art-craft-safety-guide.pdf
+    161390  Kiln volatile metal capture/sources/raw/F-70-kent-art-safety-ceramics.html
+     70473  Kiln volatile metal capture/sources/raw/F-73-can-kiln-venting.html
+     20375  Kiln volatile metal capture/sources/raw/F-74-digitalfire-chrome-flashing.html
+     29014  Kiln volatile metal capture/sources/raw/F-75-digitalfire-cr2o3.html
+     60068  Kiln volatile metal capture/sources/raw/F-76-digitalfire-flashing.html
+     66695  Kiln volatile metal capture/sources/raw/F-78-can-chrome-oxide.html
+     25431  Kiln volatile metal capture/sources/raw/F-80-digitalfire-gas-kiln-fumes.html
+    374318  Kiln volatile metal capture/sources/raw/F-83-skutt-envirovent2-flyer.pdf
+   3946719  Tin fume in hot metal processes/sources/raw/N-03-niosh-hhe-sanmina-pcb-2009.pdf
+     29515  Tin fume in hot metal processes/sources/raw/N-08-ifa-bia3060-soldering-fume-emission-en.html
+    232451  Tin fume in hot metal processes/sources/raw/N-11-ult-air-purification-electronics.pdf
+    118177  Tin fume in hot metal processes/sources/raw/N-13-hse-sr20-soldering-coshh.pdf
+    101550  Tin fume in hot metal processes/sources/raw/N-14-pmc3603976-ecig-metal-particles.xml
+   1781406  Tin fume in hot metal processes/sources/raw/N-26-escholarship-tin-silver-solder-fume.pdf
+    221225  Tin fume in hot metal processes/sources/raw/N-31-hse-oce4-soldering.pdf
+     14739  Tin fume in hot metal processes/sources/raw/N-35-sdapcd-soldering-operations.pdf
+     71079  Tin fume in hot metal processes/sources/raw/P-02-takahashi2020-cast-iron-fgr.xml
+    575596  Tin fume in hot metal processes/sources/raw/P-05-cena2014-size-distribution-metals.pdf
+    106666  Tin fume in hot metal processes/sources/raw/P-06-lehnert2012-inhalable-respirable-ultrafine.xml
+    163857  Tin fume in hot metal processes/sources/raw/P-07-koivisto2025-welding-emission-determinants.xml
+     94957  Tin fume in hot metal processes/sources/raw/P-10-kirichenko2018-covered-electrodes.xml
+    449452  Tin fume in hot metal processes/sources/raw/P-15-zimmer2002-gmaw-operating-parameters-size.pdf
+   2429175  Tin fume in hot metal processes/sources/raw/P-16-hovde-raynor2007-voltage-wire-feed-fume.pdf
+   7893611  Tin fume in hot metal processes/sources/raw/P-17-usbm-ri9105-mcilwain1987-smaw-electrode-fumes.pdf
+   7431028  Tin fume in hot metal processes/sources/raw/P-18-usbm-ri8793-mcilwain1983-welding-fume-generation.pdf
+    566305  Tin fume in hot metal processes/sources/raw/P-19-richman2011-mn-vs-primary-particle-size.pdf
+  15253265  Tin fume in hot metal processes/sources/raw/P-20-breskey-thesis-ultrafine-welding-fume-shape.pdf
+   2929801  Tin fume in hot metal processes/sources/raw/P-22-antonini1998-how-welding-fumes-affect-welder.pdf
+    137634  Tin fume in hot metal processes/sources/raw/P-23-zimmer2002-influence-of-metallurgy.pdf
+   1390679  Tin fume in hot metal processes/sources/raw/P-26-park2014-spark-discharge-simulated-fume.pdf
+   2225189  Tin fume in hot metal processes/sources/raw/P-27-sriram2015-modifying-process-parameters.pdf
+    282558  Tin fume in hot metal processes/sources/raw/P-30-mff-review.pdf
+   2563659  Tin fume in hot metal processes/sources/raw/P-31-antonini2006-robotic-welding-fume-generator.pdf
+    274452  Tin fume in hot metal processes/sources/raw/P-34-tandon1984-fume-generation-melting-rates-smaw.pdf
+    648639  Tin fume in hot metal processes/sources/raw/P-35-jenkins-eagar2005-chemical-analysis-fume-particles.pdf
+    697959  Tin fume in hot metal processes/sources/raw/P-38-sowards2010-smaw-fume-part2-chemistry.pdf
+    729534  Tin fume in hot metal processes/sources/raw/P-39-gonser2010-high-mn-fume.pdf
+    411690  Tin fume in hot metal processes/sources/raw/P-40-kobayashi1983-chemical-composition-fumes.pdf
+    641169  Tin fume in hot metal processes/sources/raw/P-41-castner1995-gmaw-fume-pulsed-current.pdf
+    467696  Tin fume in hot metal processes/sources/raw/P-42-castner1996-fgr-stainless-nickel-aluminum.pdf
+    512986  Tin fume in hot metal processes/sources/raw/P-43-quimby-ulrich1999-fume-formation-rates-gmaw.pdf
+   1216124  Tin fume in hot metal processes/sources/raw/P-47-gonser-hogan2011-fume-formation-characterization.pdf
+   2391002  Tin fume in hot metal processes/sources/raw/P-48-antonini2014-health-effects-welding-chapter.pdf
+    733970  Tin fume in hot metal processes/sources/raw/P-49-iarc118-welding-exposure-data.pdf
+    165306  Tin fume in hot metal processes/sources/raw/P-50-nsrp0587-fcaw-emission-factors.pdf
+    759943  Tin fume in hot metal processes/sources/raw/P-51-ctc-emission-factors-shipbuilding-electrodes.pdf
+    138980  Tin fume in hot metal processes/sources/raw/P-52-sailabaht2018-art-welding-fume.xml
+     72550  Tin fume in hot metal processes/sources/raw/P-53-yang2018-mass-size-metals-pipeline.xml
+     87027  Tin fume in hot metal processes/sources/raw/P-54-krabbe2022-zn-cu-welding-fume.xml
+    123454  Tin fume in hot metal processes/sources/raw/P-55-adamiec2025-hybrid-laser-arc-fume-morphology.xml
+     98233  Tin fume in hot metal processes/sources/raw/P-56-noskov2020-ufp-laser-additive.xml
+    256844  Tin fume in hot metal processes/sources/raw/P-57-keane2010-mn-species-gmaw-ss.pdf
+    273582  Tin fume in hot metal processes/sources/raw/P-61-dergipark-tin-review.pdf
+   2191674  Tin fume in hot metal processes/sources/raw/Q-07-osti-10151409-sequoyah-plasma-arc.pdf
+    152091  Tin fume in hot metal processes/sources/raw/Q-15-donaldson-thermal-spray-hood-design.html
+   1450711  Tin fume in hot metal processes/sources/raw/Q-16-dguv-209-077-schweissrauche-lueftung.pdf
+     60147  Tin fume in hot metal processes/sources/raw/Q-17-bonthoux-2016-fume-extraction-torch.xml
+   2657890  Tin fume in hot metal processes/sources/raw/Q-21-mdpi-processes-13-1942-laser-cut-np.pdf
+    302605  Tin fume in hot metal processes/sources/raw/Q-31-niosh-hhe-2019-0215-3371.pdf
+    450826  Tin fume in hot metal processes/sources/raw/Q-33-hse-wl15-plasma-cutting.pdf
+   1030221  Tin fume in hot metal processes/sources/raw/R-05-jung-2004-metal-distribution-msw-residues.pdf
+    316849  Tin fume in hot metal processes/sources/raw/R-22-usgs-of01-433-tin-recycling-1998.pdf
+    215716  Tin fume in hot metal processes/sources/raw/R-23-us12492446-yunnan-tin-intermediate-materials.html
+    156171  Tin fume in hot metal processes/sources/raw/S-03-ap42-12-13-steel-foundries-1995.pdf
+    511381  Tin fume in hot metal processes/sources/raw/S-04-ap42-12-5-iron-steel-1995.pdf
+     51880  Tin fume in hot metal processes/sources/raw/S-05-ap42-12-5-1-minimills-2009.pdf
+     27525  Tin fume in hot metal processes/sources/raw/S-08-40cfr63-subpart-TTTTTT-secondary-nonferrous.xml
+    121438  Tin fume in hot metal processes/sources/raw/S-09-40cfr63-subpart-ZZZZZ-iron-steel-foundries-area.xml
+     43948  Tin fume in hot metal processes/sources/raw/S-10-40cfr63-subpart-YYYYY-eaf-area.xml
+   3803594  Tin fume in hot metal processes/sources/raw/S-11-niosh-hhe-75-177-343-hersey-bronze-foundry-1976.pdf
+   5582097  Tin fume in hot metal processes/sources/raw/S-12-niosh-hhe-75-182-334-new-england-foundry-1976.pdf
+   9065823  Tin fume in hot metal processes/sources/raw/S-14-niosh-hhe-79-9-615-arapahoe-aluminum-brass-foundry-1979.pdf
+    808939  Tin fume in hot metal processes/sources/raw/S-15-niosh-walkthrough-central-brass-1988.pdf
+    504366  Tin fume in hot metal processes/sources/raw/S-19-uk-ippc-sg5-galvanising-sector-guidance.pdf
+   1496861  Tin fume in hot metal processes/sources/raw/S-22-niosh-1975-criteria-zinc-oxide.pdf
+     95601  Tin fume in hot metal processes/sources/raw/S-23-niosh-heta-93-1092-2461-unr-rohn-galvanizing.pdf
+   1697624  Tin fume in hot metal processes/sources/raw/S-24-niosh-heta-81-123-856-american-bridge-galvanizing.pdf
+   2191327  Tin fume in hot metal processes/sources/raw/S-30-niosh-hhe-77-82-463-fmc-bearing-babbitt.pdf
+     98740  Tin fume in hot metal processes/sources/raw/S-35-pmc7668239-brass-foundry-lead-body-burden.xml
+   1365929  Tin fume in hot metal processes/sources/raw/S-42-usbm-ri8000-zinc-lead-dusts-iron-foundries-1975.pdf
+    183531  Tin fume in hot metal processes/sources/raw/T-02-us4220118-spray-hood.html
+    277363  Tin fume in hot metal processes/sources/raw/T-06-us6094942-ppg-tin-defects.html
+   4909595  Tin fume in hot metal processes/sources/raw/T-12-cpmi-panici-ruzic-ch18.pdf
+   2934902  Tin fume in hot metal processes/sources/raw/T-15-cpmi-jvsta-stannane-characterization.pdf
+   7735780  Tin fume in hot metal processes/sources/raw/T-16-wuppertal-thesis-stannane.pdf
+   2221615  Tin fume in hot metal processes/sources/raw/T-17-osti1800514-surface-wave-plasma-tin-removal.pdf
+  10923063  Tin fume in hot metal processes/sources/raw/T-18-arxiv2312.01862-euv-vessel-debris-migration.pdf
+    661556  Tin fume in hot metal processes/sources/raw/T-20-tudelft-file-df4cc88e.pdf
+    931556  Tin fume in hot metal processes/sources/raw/T-24-fries-west-1921-chemical-warfare-ia-djvu.txt
+    448977  Tin fume in hot metal processes/sources/raw/T-28-oregon-deq-owens-brockway-haze-ffa.pdf
+    231487  Tin fume in hot metal processes/sources/raw/T-29-us12717238-mitigating-tin-debris.html
+   6292266  Tin fume in hot metal processes/sources/raw/T-30-stm-bref-2006.pdf
+    492966  Tin fume in hot metal processes/sources/raw/T-31-gibbs-1924-clouds-and-smokes-ia-djvu.txt
+    781330  Tin fume in hot metal processes/sources/raw/T-34-who-cicad73-organotins-2006.pdf
+    868357  Tin fume in hot metal processes/sources/raw/T-35-ipc-lg-nitrogen-wave-soldering.pdf
+      3771  Tin loss rates and fume capture/sources/raw/G-06-janaf-C-093-CO.txt
+      3785  Tin loss rates and fume capture/sources/raw/G-07-janaf-C-095-CO2.txt
+      3725  Tin loss rates and fume capture/sources/raw/G-08-janaf-H-064-H2O.txt
+   1967602  Tin loss rates and fume capture/sources/raw/G-51-johari-2011-sno2-nanostructures-thermal-evaporation.pdf
+   1333302  Tin loss rates and fume capture/sources/raw/G-52-pieres-ub-sno2-nanowires-cvd.pdf
+    225175  Tin loss rates and fume capture/sources/raw/G-54-arxiv1406.5862-klimm-wide-band-gap.pdf
+    258598  Tin loss rates and fume capture/sources/raw/G-55-us5401701-ito-sintered-body.html
+    146167  Tin loss rates and fume capture/sources/raw/G-56-us5094787-ito-target-pressurized-oxygen.html
+   2315627  Tin loss rates and fume capture/sources/raw/G-71-burcat-thr-2023.txt
+    497313  Tin loss rates and fume capture/sources/raw/G-74-krikorian-1981-ucrl85553-steam-volatilities.pdf
+      4418  Tin loss rates and fume capture/sources/raw/G-80-chemeo-sncl2-yaws-vapor-pressure.pdf
+     83415  Tin loss rates and fume capture/sources/raw/J-06-pmc7127017-granular-bed-impinger.xml
+    104318  Tin loss rates and fume capture/sources/raw/J-31-wilson1996-moving-granular-bed.pdf
+     95153  Tin loss rates and fume capture/sources/raw/K-02-uk-crematoria-guidance-2025-fluegas.html
+    136756  Tin loss rates and fume capture/sources/raw/K-03-uk-crematoria-guidance-2025-bat.html
+    157650  Tin loss rates and fume capture/sources/raw/K-04-uk-crematoria-guidance-2025-limits.html
+    431388  Tin loss rates and fume capture/sources/raw/K-05-emep-eea-2019-cremation.pdf
+   1718091  Tin loss rates and fume capture/sources/raw/K-07-nussbaumer-iea-t32-aerosol-2017.pdf
+    176298  Tin loss rates and fume capture/sources/raw/K-10-ospar-2003-mercury-crematoria.pdf
+    102834  Tin loss rates and fume capture/sources/raw/K-12-helcom-rec-29-1-crematoria.pdf
+    183531  Tin loss rates and fume capture/sources/raw/K-15-us4220118-spray-hood.html
+   3517770  Tin loss rates and fume capture/sources/raw/K-18-sippula-esp-woodstove-uef.pdf
+    442426  Tin loss rates and fume capture/sources/raw/K-22-takaoka-2010-acp-crematories-mercury.pdf
+   7312538  Tin loss rates and fume capture/sources/raw/K-23-niosh-hhe-75-12-321-cooper-union.pdf
+   1438879  Tin loss rates and fume capture/sources/raw/K-25-parndon-wood-crematorium-emissions-2019.pdf
+   1544656  Tin loss rates and fume capture/sources/raw/K-30-osti-1434002.pdf
+   3559313  Tin loss rates and fume capture/sources/raw/K-31-parisi-dinatale-2024-wet-electrostatic-scrubber.pdf
+    542784  Tin loss rates and fume capture/sources/raw/K-36-uk-pg2-04-13-foundry.pdf
+    583368  Tin loss rates and fume capture/sources/raw/K-38-uk-pg5-03-13-animal-carcase-incineration.pdf
+    114297  Tin loss rates and fume capture/sources/raw/K-39-wa-doh-glassworking-safety.html
+    115505  Tin loss rates and fume capture/sources/raw/K-40-pmc12271550-four-tube-esp-pellet.xml
+    475947  Tin loss rates and fume capture/sources/raw/L-02-cost-sn-hydrolysis.pdf
+   1578672  Tin loss rates and fume capture/sources/raw/L-05-zhang-2018-fesn-spinel-sulfate-isij.pdf
+   3124312  Tin loss rates and fume capture/sources/raw/L-21-water-2021-sncl4-coagulant.pdf
+     53242  Tin loss rates and fume capture/sources/raw/L-33-jps6049139-tin-plating-waste.html
+    190642  Tin loss rates and fume capture/sources/raw/L-35-frischat-2002-tin-float-glass.pdf
+    506040  Tin loss rates and fume capture/sources/raw/L-36-us10421681-alumina-isopipe-tin.html
+     72181  Tin loss rates and fume capture/sources/raw/M-10-pmi-nature-inspired-firing-ferric-chloride.html
+     23787  Tin loss rates and fume capture/sources/raw/M-11-digitalfire-tin-inorganic-compounds-hazard.html
+     66362  Tin loss rates and fume capture/sources/raw/M-12-digitalfire-glossary-salt-firing.html
+     66524  Tin loss rates and fume capture/sources/raw/M-15-can-copper-oxide-reference.html
+     57184  Tin loss rates and fume capture/sources/raw/M-19-digitalfire-glossary-volatiles.html
+     49454  Tin loss rates and fume capture/sources/raw/M-20-digitalfire-oxide-zno.html
+   1511561  Tin loss rates and fume capture/sources/raw/M-22-seger-collected-writings-v1-1902.html
+     61981  Tin loss rates and fume capture/sources/raw/M-24-digitalfire-glossary-raku.html
+     66287  Tin loss rates and fume capture/sources/raw/M-25-can-how-to-use-ceramic-luster-glaze.html
+    111104  Tin loss rates and fume capture/sources/raw/M-26-wa-doh-glass-art-hazards.html
