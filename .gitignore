@@ -43,3 +43,8 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Local evidence store for the fume-capture research: downloaded source files and
+# their extracted texts (about 1.5 GB, mostly copyrighted). Not redistributed; see
+# reference/fume-capture/README.md and reference/fume-capture/source-index.csv.
+research_notes/
